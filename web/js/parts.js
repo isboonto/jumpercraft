@@ -1695,10 +1695,10 @@
   // Drawn in half-size units and scaled ×2 (PLOT_K) so the panel is easy to read and click; the
   // pins then sit 0.2" apart, on every other breadboard hole.
   const PLOT_K = 2;
-  const PLOT_BTN = { x: 44, y: -31, w: 32, h: 9 };   // SHOW PLOT button (half-size units)
+  const PLOT_BTN = { x: 44, y: -31, w: 32, h: 9 };   // "double-click" badge (half-size units)
   const PLOT_SCREEN = { x: 1, y: -58, w: 76, h: 24 };
   WB.defPart('plotter', {
-    label: 'Data plotter', category: 'Instruments', prefix: 'PLT', interact: 'panel',
+    label: 'Data plotter', category: 'Instruments', prefix: 'PLT',
     pins: () => {
       const pins = [];
       for (let c = 1; c <= 4; c++) {
@@ -1708,14 +1708,9 @@
       return pins;
     },
     bbox: () => [-8, -62, 86, 65].map((v) => v * PLOT_K),
-    summary: () => '4 channels · double-click it (or SHOW PLOT) for the graph',
+    summary: () => '4 channels · double-click it for the graph',
     elements: () => [],
-    // the SHOW PLOT button and the little screen open the Plotter tab (while editing too)
-    hit: (lx, ly) => {
-      const x = lx / PLOT_K, y = ly / PLOT_K, inR = (r) => x >= r.x - 1 && x <= r.x + r.w + 1 && y >= r.y - 1 && y <= r.y + r.h + 1;
-      return inR(PLOT_BTN) || inR(PLOT_SCREEN) ? 'show' : null;
-    },
-    panelAction(p, act, app) { if (act === 'show') app.showPlotter(); },
+    // a double-click anywhere on it opens the plot window (a single click selects / drags it)
     dblclick(p, app) { app.showPlotter(); },
     render(p) {
       const C = WB.PLOT_COLORS;
@@ -1736,12 +1731,12 @@
       wave.forEach((d, i) => { traces += `<path d="${d}" stroke="${C[i]}" stroke-width="1" fill="none" stroke-linecap="round"/>`; });
       return `<g transform="scale(${PLOT_K})">${legs}
         <rect x="-7" y="-61" width="84" height="56" rx="3" fill="url(#wbPlastic)" stroke="#0b0b0b" stroke-width=".5"/>
-        <rect x="${sc.x}" y="${sc.y}" width="${sc.w}" height="${sc.h}" rx="1.5" fill="#0f141a" stroke="#2c3440" stroke-width=".4" style="cursor:pointer"/>
+        <rect x="${sc.x}" y="${sc.y}" width="${sc.w}" height="${sc.h}" rx="1.5" fill="#0f141a" stroke="#2c3440" stroke-width=".4"/>
         <path d="M${sc.x},${sc.y + sc.h / 2} H${sc.x + sc.w} M20,${sc.y} V${sc.y + sc.h} M39,${sc.y} V${sc.y + sc.h} M58,${sc.y} V${sc.y + sc.h}" stroke="#223040" stroke-width=".35"/>
         ${traces}
         ${T(3, -27.6, 4, 'DATA PLOTTER', '#e6ebf1', ' font-weight="700" text-anchor="start" letter-spacing=".3"').replace('text-anchor="middle" ', '')}
-        <g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="1.8" fill="#2f7de1" stroke="#1b4f97" stroke-width=".5"/>
-        ${T(b.x + b.w / 2, b.y + 6.1, 3.8, '▶ SHOW PLOT', '#fff', ' font-weight="700"')}</g>
+        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="1.8" fill="#2f7de1" stroke="#1b4f97" stroke-width=".5"/>
+        ${T(b.x + b.w / 2, b.y + 4, 2.9, 'DOUBLE-CLICK', '#fff', ' font-weight="700"')}${T(b.x + b.w / 2, b.y + 7.6, 2.9, 'FOR THE PLOT', '#dbe8ff', ' font-weight="700"')}
         ${labels}</g>`;
     },
   });

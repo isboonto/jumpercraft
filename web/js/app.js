@@ -2093,7 +2093,7 @@
       }
       if (any) WB.Plotter.requestDraw();
     }
-    // Data plotter: double-click it (or its SHOW PLOT button) to open the floating plot window
+    // Data plotter: double-click it to open the floating plot window
     showPlotter() { WB.Plotter.open(); }
     // ⏱ simulation time (toolbar): number + unit; stored in the project as seconds
     simTimeSec() { return this.project.simTime || 0; }
