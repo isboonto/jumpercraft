@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0-beta.6';
+  WB.VERSION = '1.0.0-beta.7';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -268,6 +268,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.0 (beta)</h3>
       <ul>
+        <li>1.0.0-beta.7: <b>more realistic boards</b> — every board is redrawn: shaded PCB with copper-ringed mounting holes, metal USB (USB-B on the UNO R3 and Mega, USB-C on the R4 and UNO Q, Mini-USB on the Nano), black DC jack, black female headers, chips with legs (the ATmega328P in its socket on the UNO R3), crystal, regulator, capacitors, reset button, ICSP headers and SMD LEDs (L, TX, RX, ON). The CYD boards get a glossy screen bezel, metal buttons and USB. Pins and sizes are unchanged, so projects open exactly as before.</li>
         <li>1.0.0-beta.6 (update 2): the plot is now a <b>floating window</b> — double-click the Data plotter (or press SHOW PLOT) to open it; move it by its title bar, resize it from the corner, double-click the title bar to put it back. The Serial Monitor is on its own again. <b>PNG</b> (in the plot window, or File → Export → Data plotter graph) saves the graph as an image. <b>Print</b> shows the Data plotter's graph (with its markers and their readout) instead of a picture of the part.</li>
         <li>1.0.0-beta.6 (update): the Data plotter has a <b>SHOW PLOT</b> button on the part (drawn twice as large), and the graph has <b>time markers</b> (T1, T2, Δt, frequency, values at each marker), <b>value markers</b> (V1, V2, ΔV), <b>zoom</b> (mouse wheel, Shift + wheel, or the − + buttons; drag to pan) and <b>Auto</b> scale (or double-click).</li>
         <li>1.0.0-beta.6: <b>Data plotter</b> (Instruments) — records up to four voltages, each between a <b>+</b> and a <b>−</b> probe (leave − open to measure against GND), over the whole run, and draws them in the new <b>Plotter</b> tab next to the Serial Monitor. Point at the graph to read values; <b>CSV</b> saves the data for MATLAB, Julia, Python or Excel. New <b>⏱ simulation time</b> in the toolbar: the simulation stops by itself after that time (it is saved with the project). <b>↻ Run again</b> (toolbar and Plotter tab) starts over from the beginning. New example: <i>Data plotter: capacitor charging curve</i>.</li>
