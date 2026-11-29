@@ -397,12 +397,14 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
 #plot-info .pi-t { color: #e0b100; } #plot-info .pi-v { color: #c565e0; }
 #plot { width: 100%; display: block; cursor: crosshair; --plot-bg: #0f141a; --plot-grid: #222c39; --plot-fg: #93a0b0; }
 /* toolbar: simulation time and Run again */
-#simtime-box { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
-#simtime-box .ico { color: var(--text); width: 17px; height: 17px; }
-#simtime-box .st-lbl { color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; margin-right: 2px; }
-#toolbar.c3 #simtime-box .st-lbl { display: none; }
-#simtime { width: 58px; padding: 4px 5px; }
-#simtime-unit { padding: 4px 2px; }
+#simtime-box { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 3px 2px 8px; border: 1px solid var(--accent); border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel2)); }
+#simtime-box .ico { color: var(--accent); width: 17px; height: 17px; }
+#simtime-box .st-lbl { color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; margin-right: 1px; }
+#toolbar.c8 #simtime-box .st-lbl { display: none; }
+#simtime { width: 60px; padding: 3px 6px; font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+#simtime::placeholder { color: var(--text); opacity: .85; font-weight: 700; }
+#simtime-unit { padding: 3px 2px; font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
 #btn-rerun { flex-shrink: 0; font-size: 15px; padding: 4px 9px; }
 #serial-form input { flex: 1; min-width: 0; }
 
