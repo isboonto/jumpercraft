@@ -194,6 +194,7 @@
 
     async run(prog) {
       this.t0 = performance.now();
+      this.started = true; // the clock (millis) counts from here; before this the sketch was loading
       try {
         if (prog.setup) await prog.setup();
         while (this.running) {

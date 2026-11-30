@@ -380,6 +380,7 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
   box-shadow: 0 12px 40px rgba(0, 0, 0, .45); overflow: hidden; resize: both; min-width: 360px; min-height: 240px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px);
   right: 24px; bottom: 56px; width: 620px; height: 420px; }
 .float-win[hidden] { display: none; }
+.float-win:focus { outline: none; }
 .fw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; background: var(--panel2, var(--panel)); border-bottom: 1px solid var(--border); cursor: move; user-select: none; touch-action: none; }
 .fw-head .fw-title { font-weight: 600; }
 .fw-head button { padding: 2px 8px; font-size: 12px; cursor: pointer; }

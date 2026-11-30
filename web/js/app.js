@@ -229,7 +229,11 @@
       this.bindUI();
       WB.Plotter.bind(this);
       $('#simtime').addEventListener('change', () => this.readSimTimeUI());
-      $('#simtime').addEventListener('keydown', (e) => { if (e.key === 'Enter') { this.readSimTimeUI(); e.target.blur(); } e.stopPropagation(); });
+      $('#simtime').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { this.readSimTimeUI(); e.target.blur(); }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) e.stopPropagation(); // typing; shortcuts still work
+        else this.readSimTimeUI(); // e.g. Ctrl+Enter: use the number just typed
+      });
       $('#simtime-unit').addEventListener('change', () => this.readSimTimeUI());
       this.syncSimTimeUI();
       let panelPref = null;
@@ -1185,6 +1189,7 @@
       this.transient = {};
       this.code.value = this.project.code;
       this.syncSimTimeUI();
+      WB.Plotter.newProject(this);
       this.clearConsole();
       this.scheduleLiveCheck();
       this.changed();
@@ -2073,6 +2078,7 @@
     capturePlotters() {
       if (!this.sim) return;
       const R = this.results, rt = this.runtime;
+      if (rt && !rt.started) { this.sim.clock = 0; return; } // still compiling / loading the sketch
       const t = (rt ? rt.millis() : performance.now() - this.sim.t0) / 1000;
       if (R && R.analog) { WB.Plotter.requestDraw(); return; }
       this.sim.clock = t;
@@ -2106,7 +2112,8 @@
     readSimTimeUI() {
       const v = parseFloat($('#simtime').value), k = $('#simtime-unit').value === 'ms' ? 1e-3 : 1;
       const s = Number.isFinite(v) && v > 0 ? Math.min(v * k, 3600) : 0;
-      if (s === (this.project.simTime || 0)) return;
+      if (Number.isFinite(v) && v * k > 3600) { this.project.simTime = s; this.syncSimTimeUI(); this.toast('The longest simulation time is 1 hour (3600 s).'); }
+      if (s === (this.project.simTime || 0) && !(Number.isFinite(v) && v * k > 3600)) return;
       this.project.simTime = s;
       this.saveLocal();
       this.updateModified();

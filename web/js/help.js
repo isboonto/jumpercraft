@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0-beta.7';
+  WB.VERSION = '1.0.0-rc.1';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -266,8 +266,9 @@
     about: () => `
       ${aboutHeader()}
       <h3 class="about-h">What's new</h3>
-      <h3>What's new in 1.0 (beta)</h3>
+      <h3>What's new in 1.0 (release candidate)</h3>
       <ul>
+        <li>1.0.0-rc.1: the first <b>release candidate</b> for JumperCraft 1.0 — no new features are planned before 1.0.0, only fixes. Data plotter fixes — the <b>Run for</b> time counts from when the sketch starts (not while it loads) and the graph always reaches the set time; opening another project clears the old recording; a mouse wheel over an empty graph no longer turns auto scale off; printing several plotters scales each graph to its own data; Esc closes the plot window; Ctrl+Enter and other shortcuts work while typing in the Run-for box; a value over 1 hour shows as 3600 s; very long recordings keep sharp edges and exact CSV times.</li>
         <li>1.0.0-beta.7 (update): the Data plotter's window opens with a <b>double-click</b> on the part; a single click now just selects it (and dragging moves it), like any other part.</li>
         <li>1.0.0-beta.7: <b>more realistic boards</b> — every board is redrawn: shaded PCB with copper-ringed mounting holes, metal USB (USB-B on the UNO R3 and Mega, USB-C on the R4 and UNO Q, Mini-USB on the Nano), black DC jack, black female headers, chips with legs (the ATmega328P in its socket on the UNO R3), crystal, regulator, capacitors, reset button, ICSP headers and SMD LEDs (L, TX, RX, ON). The CYD boards get a glossy screen bezel, metal buttons and USB. Pins and sizes are unchanged, so projects open exactly as before.</li>
         <li>1.0.0-beta.6 (update 2): the plot is now a <b>floating window</b> — double-click the Data plotter (or press SHOW PLOT) to open it; move it by its title bar, resize it from the corner, double-click the title bar to put it back. The Serial Monitor is on its own again. <b>PNG</b> (in the plot window, or File → Export → Data plotter graph) saves the graph as an image. <b>Print</b> shows the Data plotter's graph (with its markers and their readout) instead of a picture of the part.</li>

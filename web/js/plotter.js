@@ -29,7 +29,9 @@
     // vals: [v1, v2, v3, v4] for plotter part pid at time t (s); null = channel not connected.
     // hold: values stay constant between samples (DC solves), so changes are drawn as steps.
     push(pid, t, vals, hold) {
-      if (this.limit && t > this.limit + 1e-9) return;
+      // a sample past the set simulation time is kept once, at exactly that time, so the graph
+      // always reaches the end of the run (later ones are dropped)
+      if (this.limit && t > this.limit) t = this.limit;
       for (const s of this.series) {
         if (s.pid !== pid) continue;
         const v = vals[s.ch - 1];
@@ -40,7 +42,7 @@
         // as a vertical step at the right time instead of a slope from the previous sample
         if (hold && n && s.v[n - 1] !== v && t - 1e-6 > s.t[n - 1]) { s.t.push(t - 1e-6); s.v.push(s.v[n - 1]); }
         s.t.push(t); s.v.push(v);
-        if (s.t.length > MAX_POINTS) { s.t = s.t.filter((_, i) => i % 2 === 0); s.v = s.v.filter((_, i) => i % 2 === 0); }
+        if (s.t.length > MAX_POINTS) thin(s);
       }
       if (t > this.tEnd) this.tEnd = t;
     },
@@ -64,7 +66,7 @@
           while (idx[j] < s.t.length && s.t[idx[j]] < t) idx[j]++;
           return idx[j] < s.t.length && s.t[idx[j]] === t ? +s.v[idx[j]].toPrecision(7) : '';
         });
-        rows.push(+t.toPrecision(9) + ',' + cells.join(','));
+        rows.push(Number(t.toFixed(9)) + ',' + cells.join(','));
       }
       return rows.join('\r\n') + '\r\n';
     },
@@ -73,8 +75,8 @@
     // auto: the view follows the recording (0 … end of run, values fitted). Zooming or panning
     // switches auto off and keeps the chosen window; Auto (or a double-click) turns it back on.
     view: { auto: true, x0: 0, x1: 1, y0: -1, y1: 1 },
-    autoRange() {
-      const used = this.series.filter((s) => s.t.length);
+    autoRange(pid) {
+      const used = this.series.filter((s) => s.t.length && (!pid || s.pid === pid));
       let lo = Infinity, hi = -Infinity;
       for (const s of used) for (const v of s.v) { if (v < lo) lo = v; if (v > hi) hi = v; }
       if (!Number.isFinite(lo)) { lo = 0; hi = 5; }
@@ -83,7 +85,7 @@
       if (lo > 0 && lo < (hi - lo) * 0.5) lo = 0; // include 0 V when it's close
       return { x0: 0, x1: Math.max(this.limit || 0, this.tEnd, 1e-3), y0: lo, y1: hi };
     },
-    range() { return this.view.auto ? this.autoRange() : this.view; },
+    range(pid) { return this.view.auto ? this.autoRange(pid) : this.view; },
     setAuto() { this.view.auto = true; this.syncButtons(); this.requestDraw(); },
     // zoom by factor f (<1 = in) around the point (cx, cy) in data units; axis 'x', 'y' or 'xy'
     zoom(f, axis, cx, cy) {
@@ -177,9 +179,10 @@
           ? 'Add a Data plotter (Instruments) and connect its CH+ / CH− probes'
           : this.app.sim ? 'Recording… connect a channel\'s + probe to see its voltage' : 'Press Run to record the plotter\'s channels';
         g.fillText(msg, W / 2, H / 2);
+        if (o.interactive) this._map = null; // nothing to zoom or drag
         return;
       }
-      const r = this.range();
+      const r = this.range(o.pid);
       const X = (t) => L + ((t - r.x0) / (r.x1 - r.x0)) * pw, Y = (v) => T + (1 - (v - r.y0) / (r.y1 - r.y0)) * ph;
       if (o.interactive) this._map = { r, G };
       // grid + labels
@@ -337,6 +340,7 @@
         return { kind: 'pan' };
       };
       cv.addEventListener('pointerdown', (e) => {
+        try { document.getElementById('plot-wrap').focus({ preventScroll: true }); } catch (err) { /* fine */ }
         if (e.button !== 0 || !this._map) return;
         const p = pos(e), d = grab(p);
         if (!d) return;
@@ -385,6 +389,15 @@
       const w = document.getElementById('plot-wrap');
       if (w.hidden) { w.hidden = false; this.restoreGeom(); }
       w.style.zIndex = 70;
+      try { w.focus({ preventScroll: true }); } catch (e) { /* older browsers */ }
+      this.requestDraw();
+    },
+    // another project was opened: drop the old recording, zoom and markers
+    newProject(app) {
+      this.app = app;
+      this.series = []; this.tEnd = 0; this.limit = app.simTimeSec();
+      this.view = { auto: true, x0: 0, x1: 1, y0: -1, y1: 1 }; this.tm = null; this.vm = null; this._map = null;
+      this.syncButtons();
       this.requestDraw();
     },
     close() { document.getElementById('plot-wrap').hidden = true; },
@@ -434,6 +447,14 @@
     },
   });
 
+  // Halve a long recording. Points where the value changes (and the point just before them) are
+  // always kept, so digital edges stay sharp steps; if that is not enough, every other point goes.
+  function thin(s) {
+    const n = s.t.length, keep = [];
+    for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1 || s.v[i] !== s.v[i - 1] || (i + 1 < n && s.v[i + 1] !== s.v[i])) keep.push(i);
+    const idx = keep.length > n * 0.75 ? keep.filter((_, j) => j % 2 === 0) : keep;
+    s.t = idx.map((i) => s.t[i]); s.v = idx.map((i) => s.v[i]);
+  }
   WB.fmtSimTime = (s) => (s < 1 ? +(s * 1000).toPrecision(4) + ' ms' : +s.toPrecision(4) + ' s');
   // first index with a[i] >= x
   function lowerBound(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < x) lo = m + 1; else hi = m; } return lo; }
