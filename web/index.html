@@ -7,31 +7,31 @@
        no inline scripts or event handlers, no eval. Keep in step with "csp" in src-tauri/tauri.conf.json. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
   <title>JumperCraft — breadboard designer &amp; Arduino simulator</title>
-  <link rel="stylesheet" href="css/app.css?v=1.0.0-rc.3-4c7d4054">
+  <link rel="stylesheet" href="css/app.css?v=1.0.0-3487a77c">
   <!-- Preload every script and the solver: with the CSP <meta> above, Chrome/Edge don't look ahead
        for the <script> tags at the end of <body>, so without these they download one at a time
        (8 s on GitHub Pages instead of 2). Keep the list in step with the <script> tags — build.ps1 checks. -->
-  <link rel="preload" href="js/util.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/icons.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/parts.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/parts-more.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/nextion.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/boards.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/cyd.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/circuit.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/native.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/sketch.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/runtime.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/editor.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/router.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/schematic.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/spice.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/examples.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/help.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/plotter.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/update.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="js/app.js?v=1.0.0-rc.3-4c7d4054" as="script">
-  <link rel="preload" href="wasm/wb_core.wasm?v=1.0.0-rc.3-4c7d4054" as="fetch" type="application/wasm" crossorigin>
+  <link rel="preload" href="js/util.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/icons.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/parts.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/parts-more.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/nextion.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/boards.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/cyd.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/circuit.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/native.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/sketch.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/runtime.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/editor.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/router.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/schematic.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/spice.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/examples.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/help.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/plotter.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/update.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="js/app.js?v=1.0.0-3487a77c" as="script">
+  <link rel="preload" href="wasm/wb_core.wasm?v=1.0.0-3487a77c" as="fetch" type="application/wasm" crossorigin>
 </head>
 <body>
   <header id="toolbar">
@@ -246,25 +246,25 @@
   <dialog id="modal"><button type="button" class="modal-x" title="Close (Esc)" aria-label="Close">✕</button><div id="modal-body"></div><form method="dialog"><button>Close</button></form></dialog>
   <input type="file" id="file-input" accept=".wbproj,.json,application/json" hidden>
 
-  <script src="js/util.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/icons.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/parts.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/parts-more.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/nextion.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/boards.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/cyd.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/circuit.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/native.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/sketch.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/runtime.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/editor.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/router.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/schematic.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/spice.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/examples.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/help.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/plotter.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/update.js?v=1.0.0-rc.3-4c7d4054"></script>
-  <script src="js/app.js?v=1.0.0-rc.3-4c7d4054"></script>
+  <script src="js/util.js?v=1.0.0-3487a77c"></script>
+  <script src="js/icons.js?v=1.0.0-3487a77c"></script>
+  <script src="js/parts.js?v=1.0.0-3487a77c"></script>
+  <script src="js/parts-more.js?v=1.0.0-3487a77c"></script>
+  <script src="js/nextion.js?v=1.0.0-3487a77c"></script>
+  <script src="js/boards.js?v=1.0.0-3487a77c"></script>
+  <script src="js/cyd.js?v=1.0.0-3487a77c"></script>
+  <script src="js/circuit.js?v=1.0.0-3487a77c"></script>
+  <script src="js/native.js?v=1.0.0-3487a77c"></script>
+  <script src="js/sketch.js?v=1.0.0-3487a77c"></script>
+  <script src="js/runtime.js?v=1.0.0-3487a77c"></script>
+  <script src="js/editor.js?v=1.0.0-3487a77c"></script>
+  <script src="js/router.js?v=1.0.0-3487a77c"></script>
+  <script src="js/schematic.js?v=1.0.0-3487a77c"></script>
+  <script src="js/spice.js?v=1.0.0-3487a77c"></script>
+  <script src="js/examples.js?v=1.0.0-3487a77c"></script>
+  <script src="js/help.js?v=1.0.0-3487a77c"></script>
+  <script src="js/plotter.js?v=1.0.0-3487a77c"></script>
+  <script src="js/update.js?v=1.0.0-3487a77c"></script>
+  <script src="js/app.js?v=1.0.0-3487a77c"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0-rc.3';
+  WB.VERSION = '1.0.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -268,8 +268,9 @@
     about: () => `
       ${aboutHeader()}
       <h3 class="about-h">What's new</h3>
-      <h3>What's new in 1.0 (release candidate)</h3>
+      <h3>What's new in 1.0</h3>
       <ul>
+        <li><b>1.0.0</b>: the first stable release of JumperCraft — everything from the betas and release candidates below. From now on the desktop app tells you when a new version is out (Help → Check for updates…).</li>
         <li>1.0.0-rc.3 (update 3): <b>in-app updates</b> (desktop app) — JumperCraft looks for a new release once a day (or Help → <b>Check for updates…</b>), downloads it in the background with a progress bar, checks its SHA-256 checksum against GitHub's, and installs it with <b>Restart and update</b> (you are asked to save first). Release candidates and betas are offered only to someone already running one.</li>
         <li>1.0.0-rc.3 (update 2): the oscilloscope keeps <b>0 V on the centre line</b> for both channels — in the examples and after AUTO (POS ▲ ▼ still moves it).</li>
         <li>1.0.0-rc.3 (update): the oscilloscope also triggers on <b>Arduino PWM and digital signals</b> (not only analog circuits) and puts the rising edge at the <b>centre of the screen</b>, marked by an orange <b>T</b> at the top.</li>
