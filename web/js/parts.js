@@ -1101,6 +1101,37 @@
     }
     return n > 1 ? d : '';
   }
+  // Rising-edge trigger for the per-frame (digital) samples: each sample holds its value until the
+  // next one, and a PWM sample ({hi, lo, duty, periodMs}) rises at every whole period (see scopeTrace).
+  // Returns the latest edge time in [now - 1.5 W, now - W / 2], or null.
+  function digitalTrigger(samples, n, now, W) {
+    const k = 'v' + n, wk = 'w' + n, a = now - 1.5 * W, b = now - W / 2;
+    let lo = Infinity, hi = -Infinity;
+    for (const s of samples) {
+      if (s.t > now || s[k] === null || s[k] === undefined) continue;
+      const wv = s[wk];
+      lo = Math.min(lo, wv ? wv.lo : s[k]); hi = Math.max(hi, wv ? wv.hi : s[k]);
+    }
+    if (!swings(lo, hi)) return null;
+    const mid = (lo + hi) / 2;
+    let best = null, prev = null;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i], nx = samples[i + 1], v = s[k];
+      if (v === null || v === undefined) { prev = null; continue; }
+      const wv = s[wk], t1 = nx ? nx.t : now;
+      if (wv && W / wv.periodMs <= 80) {
+        // PWM: edges at whole periods inside this sample's span
+        const e = Math.floor(Math.min(t1, b) / wv.periodMs) * wv.periodMs;
+        if (e >= Math.max(s.t, a) && e <= b) best = e;
+        prev = wv.hi;
+      } else {
+        if (prev !== null && prev < mid && v >= mid && s.t >= a && s.t <= b) best = s.t;
+        prev = v;
+      }
+      if (s.t > b) break;
+    }
+    return best;
+  }
   function scopeTrace(samples, key, wkey, now, W, Ymap) {
     const { x0, w } = SCOPE;
     const t0 = now - W;
@@ -1115,19 +1146,22 @@
       if (s[key] === null) { pen = false; continue; }
       const wv = s[wkey];
       if (wv && W / wv.periodMs <= 80) {
+        // high from k·P to k·P + D in every period k (edges computed from k, so round-off can't drift)
         const P = wv.periodMs, D = wv.duty * P;
-        let t = a, level = ((t % P) + P) % P < D ? wv.hi : wv.lo;
-        pt(t, level);
-        for (let guard = 0; guard < 2000 && t < b; guard++) {
-          const ph = ((t % P) + P) % P;
-          const edge = ph < D ? t - ph + D : t - ph + P;
-          const te = Math.min(edge <= t ? t + P : edge, b);
-          pt(te, level);
-          if (te >= b) break;
-          level = level === wv.hi ? wv.lo : wv.hi;
-          pt(te, level);
-          t = te;
+        const lvl = (t) => (t - Math.floor(t / P) * P < D ? wv.hi : wv.lo);
+        let level = lvl(a);
+        pt(a, level);
+        if (D > 0 && D < P) {
+          for (let k = Math.floor(a / P), guard = 0; k * P < b && guard < 2000; k++, guard++) {
+            for (const [e, after] of [[k * P, wv.hi], [k * P + D, wv.lo]]) {
+              if (e <= a || e >= b || after === level) continue;
+              pt(e, level);
+              level = after;
+              pt(e, level);
+            }
+          }
         }
+        pt(b, level);
       } else { pt(a, s[key]); pt(b, s[key]); }
     }
     return d;
@@ -1297,7 +1331,7 @@
         <g stroke="#2e5a40" stroke-width=".6">${ticks}</g>
         <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#2e5a40" stroke-width=".8"/>
         ${p.props.xy ? (() => { const xz = x0 + w / 2 + c1.pos * dx; return `<path d="M${xz},${y0} l-3.5,-5 h7 z" fill="#ffd23f"/><text x="${xz + 5}" y="${y0 - 1}" font-size="5.5" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`; })()
-          : `<path d="M${x0 - 5},${z1} l5,-3.5 v7 z" fill="#ffd23f"/><text x="${x0 - 9}" y="${z1 + 2}" font-size="5.5" text-anchor="end" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`}
+          : `<path d="M${x0 - 5},${z1} l5,-3.5 v7 z" fill="#ffd23f"/><text x="${x0 - 9}" y="${z1 + 2}" font-size="5.5" text-anchor="end" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text><path d="M${x0 + w / 2},${y0} l-3.5,-5 h7 z" fill="#ff8c42"/><text x="${x0 + w / 2 + 5}" y="${y0 - 1}" font-size="5.5" fill="#ff8c42" font-family="sans-serif" font-weight="700">T</text>`}
         <path d="M${x0 + w + 5},${z2} l-5,-3.5 v7 z" fill="#3fd0ff"/><text x="${x0 + w + 8}" y="${z2 + 2}" font-size="5.5" fill="#3fd0ff" font-family="sans-serif" font-weight="700">2</text>
         <path class="tr2" d="" fill="none" stroke="#3fd0ff" stroke-width="1.4" stroke-linejoin="round"/>
         <path class="tr1" d="" fill="none" stroke="#ffd23f" stroke-width="1.4" stroke-linejoin="round"/>
@@ -1373,6 +1407,10 @@
       }
       // One sample per frame (DC / PWM circuits without capacitors).
       const now = performance.now() - app.sim.t0;
+      // Trigger like the analog view: the latest rising edge of CH1 (else CH2) with half a screen
+      // after it is put at the screen centre, so repeating signals stand still. Without one: roll.
+      const tc = digitalTrigger(data, last.v1 !== null && last.v1 !== undefined ? 1 : 2, now, W);
+      const end = tc === null ? now : tc + W / 2;
       for (const n of [1, 2]) {
         const k = 'v' + n, wk = 'w' + n, c = cfg[n], v = last[k], wv = last[wk];
         const tr = g.querySelector('.tr' + n), ro = g.querySelector('.ro' + n);
@@ -1382,13 +1420,13 @@
           if (wv) off = v; // v is the PWM average
           else { let s = 0, m = 0; for (const x of data) if (x.t >= now - W && x[k] !== null) { s += x[k]; m++; } off = m ? s / m : v; }
         }
-        tr.setAttribute('d', scopeTrace(data, k, wk, now, W, yMap(c, off)));
+        tr.setAttribute('d', scopeTrace(data, k, wk, end, W, yMap(c, off)));
         let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(wv ? (wv.hi - wv.lo) * Math.sqrt(wv.duty * (1 - wv.duty)) : 0) + 'rms' : fmtV(v) + ' avg');
         if (wv) txt += `  ${Math.round(1000 / wv.periodMs)} Hz  ${Math.round(wv.duty * 100)}%  ${fmtV(wv.hi - wv.lo)}pp`;
         if (c.ac) txt += `  (DC ${fmtV(v)})`;
         ro.textContent = txt;
       }
-      if (st) st.textContent = autoTxt;
+      if (st) st.textContent = autoTxt + (tc === null ? '' : 'TRIG');
     },
   });
 
