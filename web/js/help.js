@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0-rc.2';
+  WB.VERSION = '1.0.0-rc.3';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -270,6 +270,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.0 (release candidate)</h3>
       <ul>
+        <li>1.0.0-rc.3: <b><code>sprintf</code> / <code>snprintf</code></b> into a <code>char</code> buffer (as on the real UNO R3, Nano and Mega, <code>%f</code> prints <code>?</code> — use <code>dtostrf()</code>), the C string functions <code>strlen</code>, <code>strcmp</code>, <code>strcpy</code>, <code>strcat</code> (and the <code>n</code> versions), <code>atoi</code>, <code>atof</code>, <code>itoa</code>, <code>dtostrf</code>; <code>char name[] = "abc"</code> is now a real character array (<code>name[0] = 'X'</code> works); and <b><code>enum</code></b> — plain, with values (<code>RUNNING = 5</code>), <code>enum class</code> (<code>Mode::FAST</code>) and <code>typedef enum</code>; the enum's name works as a type.</li>
         <li>1.0.0-rc.2 (update 2): <b>Arduino code now behaves like on the real board</b> in five cases that used to give silently wrong results: <b>integer overflow</b> (on the UNO R3, Nano and Mega <code>int</code> is 16-bit, so 30000 + 30000 = −5536; <code>byte</code> 255 + 1 = 0; <code>unsigned int</code> 0 − 1 = 65535 — 32-bit boards wrap at 32 bits), including <code>x++</code>, <code>x--</code> and <code>&lt;&lt;=</code>; <b>floats always print with 2 decimals</b> (<code>sqrt(16.0)</code> prints 4.00); <b>String methods that change the string</b> (<code>toUpperCase()</code>, <code>toLowerCase()</code>, <code>trim()</code>, <code>replace()</code>, <code>remove()</code>, <code>setCharAt()</code>, <code>concat()</code>); <b>char arithmetic</b> (<code>'A' + 2</code> is 'C', <code>c - 'a'</code> is a number); and <b>reference parameters</b> (<code>void swap(int &amp;a, int &amp;b)</code> changes the caller's variables).</li>
         <li>1.0.0-rc.2 (update): the <i>Diode V-I curve</i> and <i>LED I–V curve</i> examples and Help explain how diodes are modelled (a knee + straight line) and where that differs from a real, smoothly bending diode.</li>
         <li>1.0.0-rc.2: <b>more accurate PWM and square waves in circuits with capacitors or coils</b> — each time step now uses the exact part of the step the signal is high, so the average no longer depends on the time step (the <i>PWM + RC filter</i> example now gives exactly 3.3 V × duty cycle; it was up to 4 % high). Help and the <i>555 timer LED blinker</i> example explain <b>probe loading</b> — the oscilloscope's 1 MΩ input on the timing capacitor makes the blink timing differ a few percent from the formula, as on a real breadboard.</li>

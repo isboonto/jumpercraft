@@ -311,9 +311,12 @@
       if (init !== undefined) {
         let v = init.trim();
         if (v.startsWith('{')) v = v.replace(/\{/g, '[').replace(/\}/g, ']');
-        val = dims.length && v.startsWith('[') ? `__arr([${dims.join(',')}], ${v})` : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})` : v;
+        const isLit = /^\d+$/.test(v);
+        val = dims.length && (v.startsWith('[') || (type === 'char' && isLit)) ? `__arr([${dims.join(',')}], ${v}${type === 'char' ? ', 1' : ''})`
+          : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})`
+          : type === 'String' && !dims.length && !isLit ? `String(${v})` : v;
       } else if (ctor !== undefined) val = isClass ? `new ${type}(${ctor})` : `(${ctor})`;
-      else if (dims.length) val = `__arr([${dims.join(',')}], null)`;
+      else if (dims.length) val = `__arr([${dims.join(',')}], null${type === 'char' ? ', 1' : ''})`;
       else if (isClass) val = `new ${type}()`;
       else if (type === 'String') val = '""';
       else val = '0';
@@ -565,6 +568,42 @@
     return code;
   }
 
+  // enum Color { RED, GREEN = 5, BLUE };   -> const RED = 0; const GREEN = (5); const BLUE = (GREEN) + 1;
+  // enum class Mode : uint8_t { OFF, ON };   -> const Mode = { OFF: 0, ON: 1 };  (Mode::ON -> Mode.ON)
+  // typedef enum { ... } Name;  /  enum T { ... } var;   The enum's name then works as a type (an int).
+  function convertEnums(code) {
+    const types = [];
+    code = code.replace(/(?:\btypedef\s+)?\benum\s+(class\s+|struct\s+)?([A-Za-z_]\w*)?\s*(?::\s*[\w\s]+?)?\{([^{}]*)\}\s*([A-Za-z_]\w*)?\s*;/g, (m, cls, name, body, after) => {
+      const isTypedef = /^\s*typedef\b/.test(m);
+      const items = splitTop(body, ',').map((x) => x.trim()).filter(Boolean);
+      let prev = null;
+      const vals = items.map((it) => {
+        const [n, v] = it.split('=').map((x) => x.trim());
+        const val = v !== undefined ? `(${v})` : prev === null ? '0' : `(${cls ? (name + '.') : ''}${prev}) + 1`;
+        prev = n;
+        return [n, val];
+      });
+      let out;
+      if (cls && name) {
+        DECLARED.add(name);
+        // values may refer to earlier ones: build the object step by step
+        out = `const ${name} = {}; ` + vals.map(([n, v]) => `${name}.${n} = ${v.replace(new RegExp('(?<![\\w.$])(' + vals.map((x) => x[0]).join('|') + ')(?![\\w$])', 'g'), name + '.$1')};`).join(' ');
+      } else {
+        vals.forEach(([n]) => DECLARED.add(n));
+        out = vals.map(([n, v]) => `const ${n} = ${v};`).join(' ');
+      }
+      if (name) types.push(name);
+      if (after) { if (isTypedef) types.push(after); else { DECLARED.add(after); out += ` let ${after} = 0;`; } }
+      return out + '\n'.repeat(countNL(m));
+    });
+    // the enum's name used as a type, e.g. "Color c = RED;", "enum Color c;", "void paint(Color c)"
+    for (const t of types) {
+      code = code.replace(new RegExp('(?<![\\w.$])(?:enum\\s+)?' + t + '(?=\\s*[&*]?\\s+[A-Za-z_]|\\s*[&*]\\s*[A-Za-z_])', 'g'), 'int');
+      code = code.replace(new RegExp('(?<![\\w.$])' + t + '\\s*::\\s*', 'g'), t + '.');
+    }
+    return code;
+  }
+
   // ------------------------------------------------------------------
   // Integer division like C: a / b becomes __div(a, b) unless an operand is clearly a float
   // (a float literal, a float/double variable or parameter, a float cast or a maths function).
@@ -701,6 +740,8 @@
       }
       return '';
     }).join('\n');
+
+    code = convertEnums(code);
 
     // Adjacent string literals "a" "b"
     code = code.replace(/(\u0003\d+\u0003)(\s*)(?=\u0003\d+\u0003)/g, '$1+$2');
