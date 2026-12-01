@@ -48,6 +48,26 @@
   // Names declared by the sketch (variables, parameters, functions, #defines), collected while translating.
   let DECLARED = new Set();
   let FLOATS = new Set(); // float / double variables and parameters (for integer division)
+  let CHARS = new Set();   // char variables (stored as 1-character strings; arithmetic uses their code)
+  let STRINGS = new Set(); // String variables and String arrays (for String methods that change the string)
+  let REFFNS = new Map();  // user functions with reference parameters (int &x): name -> { idx, names }
+
+  // Integer kinds, so stored values wrap like on the board (int is 16-bit on AVR boards such as the UNO R3).
+  // Passed to the runtime's __w(value, code) as a number.
+  const KCODE = { u8: 1, s8: 2, u16: 3, s16: 4, uint: 5, int: 6, u32: 7, s32: 8, i64: 9 };
+  const KIND_OF = { byte: 'u8', uint8_t: 'u8', int8_t: 's8', int16_t: 's16', uint16_t: 'u16', word: 'u16', int32_t: 's32', uint32_t: 'u32', size_t: 'uint', int64_t: 'i64', uint64_t: 'i64' };
+  function intKind(words) {
+    const has = (x) => words.includes(x), un = has('unsigned');
+    for (const k in KIND_OF) if (has(k)) return KIND_OF[k];
+    if (has('char')) return un ? 'u8' : has('signed') ? 's8' : '';
+    if (words.filter((x) => x === 'long').length >= 2) return 'i64';
+    if (has('long')) return un ? 'u32' : 's32';
+    if (has('short')) return un ? 'u16' : 's16';
+    if (has('int') || has('unsigned') || has('signed')) return un ? 'uint' : 'int';
+    return '';
+  }
+  // the runtime call that stores value E into integer variable `name` (or char variable)
+  const wrapInt = (kind, e) => (kind === 'mixed' ? `__i(${e})` : `__w(${e}, ${KCODE[kind]})`);
 
   class CompileError {
     constructor(line, message, hint) { this.line = line; this.message = message; this.hint = hint || ''; }
@@ -271,9 +291,9 @@
 
   const INT_TYPES = new Set(['short', 'int', 'long', 'byte', 'word', 'size_t', 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed']);
 
-  function convertDeclarators(body, type, vars) {
+  function convertDeclarators(body, type, vars, kind) {
     const isClass = CLASSES.includes(type);
-    const isInt = INT_TYPES.has(type);
+    const isInt = !!kind;
     return splitTop(body, ',').map((raw) => {
       const m = raw.match(/^\s*([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)*)(?:\(([\s\S]*)\))?\s*(?:=\s*([\s\S]*))?$/);
       if (!m) return raw.trim();
@@ -281,12 +301,17 @@
       DECLARED.add(name);
       if (type === 'float' || type === 'double') FLOATS.add(name);
       const dims = [...dimsRaw.matchAll(/\[([^\]]*)\]/g)].map((x) => x[1].trim() || '0');
-      if (vars && !dims.length) (isInt ? vars.ints : vars.others).add(name);
+      if (type === 'String') STRINGS.add(name);
+      if (type === 'char' && !isInt && !dims.length) CHARS.add(name);
+      if (vars && !dims.length) {
+        if (isInt) vars.ints.set(name, vars.ints.has(name) && vars.ints.get(name) !== kind ? 'mixed' : kind);
+        else vars.others.add(name);
+      }
       let val;
       if (init !== undefined) {
         let v = init.trim();
         if (v.startsWith('{')) v = v.replace(/\{/g, '[').replace(/\}/g, ']');
-        val = dims.length && v.startsWith('[') ? `__arr([${dims.join(',')}], ${v})` : isInt && !dims.length ? `__i(${v})` : v;
+        val = dims.length && v.startsWith('[') ? `__arr([${dims.join(',')}], ${v})` : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})` : v;
       } else if (ctor !== undefined) val = isClass ? `new ${type}(${ctor})` : `(${ctor})`;
       else if (dims.length) val = `__arr([${dims.join(',')}], null)`;
       else if (isClass) val = `new ${type}()`;
@@ -296,10 +321,12 @@
     }).join(', ');
   }
 
-  // Wrap assignments to integer variables so they truncate like C (x = a / b; x += 0.5; ...).
+  // Wrap assignments to integer variables so they truncate and wrap like C (x = a / b; x += 0.5;
+  // b <<= 1 on a byte ...), and assignments to char variables so they stay characters.
   function intAssignments(code, ints) {
-    if (!ints.size) return code;
-    const re = new RegExp('(?<![\\w.$])(' + [...ints].join('|') + ')\\s*([-+*/%]?=)(?!=)', 'g');
+    const names = [...ints.keys(), ...[...CHARS].filter((n) => !ints.has(n))];
+    if (!names.length) return code;
+    const re = new RegExp('(?<![\\w.$])(' + names.join('|') + ')\\s*(<<=|>>=|[-+*/%&|^]?=)(?!=)', 'g');
     let out = '', last = 0, m;
     while ((m = re.exec(code))) {
       const before = prevNonSpace(code, m.index);
@@ -312,8 +339,11 @@
         else if ((c === ';' || c === ',') && d === 0) break;
       }
       const expr = code.slice(re.lastIndex, j);
-      const name = m[1], op = m[2];
-      out += code.slice(last, m.index) + name + ' = __i(' + (op === '=' ? expr : name + ' ' + op[0] + ' (' + expr + ')') + ')';
+      const name = m[1], op = m[2], bin = op.slice(0, -1);
+      let val;
+      if (ints.has(name)) val = wrapInt(ints.get(name), op === '=' ? expr : name + ' ' + bin + ' (' + expr + ')');
+      else val = '__chr(' + (op === '=' ? expr : '__cc(' + name + ') ' + bin + ' (' + expr + ')') + ')';
+      out += code.slice(last, m.index) + name + ' = ' + val;
       last = j;
       re.lastIndex = j;
     }
@@ -323,15 +353,14 @@
   function processDecls(code) {
     let out = '', i = 0, depth = 0;
     const hoisted = [];
-    const vars = { ints: new Set(), others: new Set() };
+    const vars = { ints: new Map(), others: new Set() };
     while (i < code.length) {
       const ch = code[i];
       if (ch === '\u0001') {
         const end = code.indexOf('\u0001', i + 1);
         const tag = code.slice(i + 1, end);
-        const kind = tag[0] === 'C' ? 'const' : 'let';
         const isStatic = tag[1] === 'S';
-        const type = tag.slice(3);
+        const [type, kind] = tag.slice(3).split('#');
         let j = end + 1, d = 0;
         for (; j < code.length; j++) {
           const c = code[j];
@@ -345,7 +374,7 @@
         if (code[j] === ')' && colon.length === 2) {
           decl = 'let ' + colon[0].trim() + ' of ' + colon[1].trim(); // range-based for
           DECLARED.add(colon[0].trim());
-        } else decl = kind + ' ' + convertDeclarators(body, type, vars);
+        } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind);
         const pad = '\n'.repeat(Math.max(0, countNL(body) - countNL(decl)));
         if (isStatic && depth > 0) {
           hoisted.push(decl.replace(/\n/g, ' ') + ';');
@@ -399,6 +428,142 @@
     return out + code.slice(last);
   }
 
+
+  // x++ / --x on integer and char variables: the new value wraps like on the board (byte 255 + 1 = 0).
+  // As a statement (or a for-loop step) it becomes a plain assignment; inside an expression the
+  // value of x++ is still the old one.
+  function incDec(code, ints) {
+    const names = [...ints.keys(), ...[...CHARS].filter((n) => !ints.has(n))];
+    if (!names.length) return code;
+    const N = names.join('|');
+    const re = new RegExp('(?<![\\w.$\\]])(' + N + ')\\s*(\\+\\+|--)|(\\+\\+|--)\\s*(' + N + ')(?![\\w$\\[.])', 'g');
+    return code.replace(re, (m, n1, op1, op2, n2, off, src) => {
+      const name = n1 || n2, d = (op1 || op2) === '++' ? '+ 1' : '- 1';
+      const nx = (src.slice(off + m.length).match(/^\s*(\S)/) || [])[1] || '';
+      const pv = prevNonSpace(src, off);
+      const stmt = (/[;{})\n]/.test(pv) || /\belse\s*$/.test(src.slice(Math.max(0, off - 8), off))) && /[;)]/.test(nx);
+      const val = ints.has(name) ? wrapInt(ints.get(name), name + ' ' + d) : `__chr(__cc(${name}) ${d})`;
+      if (stmt) return `${name} = ${val}`;
+      if (op2) return `(${name} = ${val})`;
+      return `((__o) => (${name} = ${val}, __o))(${name})`;
+    });
+  }
+
+  // 'A' + 2, c - 'a', c + 1: chars are 1-character strings here, so in + and - they are turned
+  // into their character code (__cc) — for + only when the other side is clearly a number, so
+  // "text" + c and String + c still append the character.
+  function charArith(code, lits, ints) {
+    const isCharLit = (t) => { const m = /^\u0003(\d+)\u0003$/.exec(t); return !!m && lits[+m[1]][0] === "'"; };
+    const numericTok = (t) => /^\d/.test(t) || isCharLit(t) || CHARS.has(t) || ints.has(t) || FLOATS.has(t);
+    const tokBefore = (j) => {
+      if (code[j] === '\u0003') { const a = code.lastIndexOf('\u0003', j - 1); return code.slice(a, j + 1); }
+      let a = j; while (a >= 0 && /[\w$.]/.test(code[a])) a--;
+      return code.slice(a + 1, j + 1);
+    };
+    const tokAfter = (r) => {
+      if (code[r] === '\u0003') { const b = code.indexOf('\u0003', r + 1); return code.slice(r, b + 1); }
+      let b = r; while (b < code.length && /[\w$.]/.test(code[b])) b++;
+      return code[b] === '(' ? '' : code.slice(r, b);
+    };
+    const charVars = [...CHARS].filter((n) => !ints.has(n));
+    const tokRe = new RegExp('\\u0003\\d+\\u0003' + (charVars.length ? '|(?<![\\w.$])(?:' + charVars.join('|') + ')(?![\\w$(\\[.])' : ''), 'g');
+    const wraps = [];
+    let m;
+    while ((m = tokRe.exec(code))) {
+      const t = m[0];
+      if (t[0] === '\u0003' && !isCharLit(t)) continue;
+      const s0 = m.index, e0 = s0 + t.length;
+      let ok = false;
+      let i = s0 - 1; while (i >= 0 && /[ \t]/.test(code[i])) i--;
+      if ((code[i] === '+' || code[i] === '-') && code[i - 1] !== code[i]) {
+        let j = i - 1; while (j >= 0 && /[ \t]/.test(code[j])) j--;
+        if (j >= 0 && /[\w$\u0003)\]]/.test(code[j])) ok = code[i] === '-' || numericTok(tokBefore(j));
+      }
+      if (!ok) {
+        let k = e0; while (k < code.length && /[ \t]/.test(code[k])) k++;
+        if ((code[k] === '+' || code[k] === '-') && code[k + 1] !== code[k] && code[k + 1] !== '=') {
+          let r = k + 1; while (r < code.length && /[ \t]/.test(code[r])) r++;
+          ok = code[k] === '-' || numericTok(tokAfter(r));
+        }
+      }
+      if (ok) wraps.push([s0, e0]);
+    }
+    for (const [a, b] of wraps.reverse()) code = code.slice(0, a) + '__cc(' + code.slice(a, b) + ')' + code.slice(b);
+    return code;
+  }
+
+  // String methods that change the string itself: s.toUpperCase(); s.trim(); s.replace(a, b); ...
+  // (JavaScript strings can't change, so the result is stored back into the variable).
+  function stringInPlace(code) {
+    if (!STRINGS.size) return code;
+    const tgt = '((?:' + [...STRINGS].join('|') + ')(?:\\[[^\\]]*\\])?)';
+    const pre = '(^|[;{}\\n)]|\\belse\\b)(\\s*)';
+    code = code.replace(new RegExp(pre + tgt + '\\.(toUpperCase|toLowerCase|trim)\\s*\\(\\s*\\)(?=\\s*;)', 'g'), (m, p, ws, x, fn) => `${p}${ws}${x} = ${x}.${fn}()`);
+    code = code.replace(new RegExp(pre + tgt + '\\.(replace|remove|setCharAt|concat)\\s*\\(', 'g'), (m, p, ws, x, fn) => `${p}${ws}${x} = __s_${fn}(${x}, `);
+    return code;
+  }
+
+  // Wrap code ranges [a, b) in pre ... post. Ranges may be nested (a print inside a print):
+  // the innermost are wrapped first and the outer ones grow by what was inserted inside them.
+  function wrapRanges(code, ranges, pre, post) {
+    const done = [];
+    for (const [a, b0] of [...ranges].sort((x, y) => y[0] - x[0] || x[1] - y[1])) {
+      const b = b0 + done.filter(([s, e]) => s >= a && e <= b0).length * (pre.length + post.length);
+      code = code.slice(0, a) + pre + code.slice(a, b) + post + code.slice(b);
+      done.push([a, b0]);
+    }
+    return code;
+  }
+
+  // Serial.print(x) / lcd.print(x) / String(x) of a float or double prints 2 decimals, also when the
+  // value happens to be whole (sqrt(16.0) -> 4.00): the argument is marked with __fl().
+  function floatPrints(code) {
+    const re = /(\.(?:print|println)|(?<![\w.$])String)\s*\(/g;
+    const edits = [];
+    let m;
+    while ((m = re.exec(code))) {
+      const open = re.lastIndex - 1, close = matchClose(code, open);
+      const first = splitTop(code.slice(open + 1, close - 1), ',')[0];
+      if (!first.trim() || /^\s*(?:int|long|byte|word|char|bool|String|__div|__i|__w|__cc)\s*\(/.test(first) || !isFloatOperand(first)) continue;
+      edits.push([open + 1, open + 1 + first.length]);
+    }
+    return wrapRanges(code, edits, '__fl(', ')');
+  }
+
+  // Reference parameters (void swap(int &a, int &b)): the function gets a small object whose .v
+  // reads and writes the caller's variable, so changes inside the function reach the caller.
+  function refParams(code, ints) {
+    for (const [name, info] of REFFNS) {
+      const d = code.indexOf('async function \u0002' + name + '(');
+      if (d < 0) continue;
+      const k = code.indexOf('{', matchClose(code, code.indexOf('(', d)));
+      let depth = 0, e = k;
+      for (; e < code.length; e++) { if (code[e] === '{') depth++; else if (code[e] === '}') { depth--; if (depth === 0) break; } }
+      const body = code.slice(k, e).replace(new RegExp('(?<![\\w.$\\u0002])(' + info.names.join('|') + ')(?![\\w$])', 'g'), '$1.v');
+      code = code.slice(0, k) + body + code.slice(e);
+    }
+    for (const [name, info] of REFFNS) {
+      const re = new RegExp('(?<![\\w.$\\u0002])' + name + '\\s*\\(', 'g');
+      const edits = [];
+      let m;
+      while ((m = re.exec(code))) {
+        const open = re.lastIndex - 1, close = matchClose(code, open);
+        const args = splitTop(code.slice(open + 1, close - 1), ',');
+        let changed = false;
+        const out = args.map((a, i) => {
+          if (!info.idx.includes(i) || !a.trim()) return a;
+          changed = true;
+          const t = a.trim();
+          const lv = /^[A-Za-z_$][\w$]*(?:\s*\[[^\]]*\]|\.[A-Za-z_$][\w$]*)*$/.test(t);
+          const set = !lv ? 'void 0' : ints.has(t) ? `${t} = ${wrapInt(ints.get(t), '__v')}` : CHARS.has(t) ? `${t} = __chr(__v)` : `${t} = __v`;
+          return a.match(/^\s*/)[0] + `__ref(() => (${t}), (__v) => (${set}))`;
+        });
+        if (changed && !edits.some(([a, b]) => open + 1 < b && close - 1 > a)) edits.push([open + 1, close - 1, out.join(',')]);
+      }
+      for (const [a, b, txt] of edits.sort((x, y) => y[0] - x[0])) code = code.slice(0, a) + txt + code.slice(b);
+    }
+    return code;
+  }
 
   // ------------------------------------------------------------------
   // Integer division like C: a / b becomes __div(a, b) unless an operand is clearly a float
@@ -510,6 +675,9 @@
     const libs = [];
     DECLARED = new Set();
     FLOATS = new Set();
+    CHARS = new Set();
+    STRINGS = new Set();
+    REFFNS = new Map();
     let { code, lits } = protect(src.replace(/\r\n?/g, '\n'));
 
     // #include lines, then Arduino-style structure checks (brackets, semicolons)
@@ -552,22 +720,38 @@
         return proto ? pre + ind + '\n'.repeat(nl) + ';' : m;
       }
       userFns.add(name);
+      // reference parameters: "int &x", "String &s" (not "&&")
+      const refIdx = [], refNames = [];
+      (params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : []).forEach((q, i) => {
+        const decl = q.split('=')[0];
+        if (!/(^|[^&])&(?!&)/.test(decl)) return;
+        const mm = decl.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
+        if (mm) { refIdx.push(i); refNames.push(mm[1]); }
+      });
+      if (refIdx.length) REFFNS.set(name, { idx: refIdx, names: refNames });
       return pre + ind + 'async function \u0002' + name + '(' + convParams(params) + ')' + '\n'.repeat(nl) + ' {';
     });
 
     // Variable declarations -> marked, then converted
     const declRe = new RegExp('(^|[;{}(\\n:])([ \\t]*)((?:(?:const|static|volatile|unsigned|signed|constexpr)\\s+)*)' + VTYPE + MORE + '(\\s*[*&]+\\s*|\\s+)(?=[A-Za-z_])(?!(?:long|int|char|short|double)\\b)', 'g');
-    code = code.replace(declRe, (m, pre, ind, quals, type) => {
+    code = code.replace(declRe, (m, pre, ind, quals, type, sep) => {
       const isConst = /\bconst\b|\bconstexpr\b/.test(quals);
       const isStatic = /\bstatic\b/.test(quals);
-      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + type + '\u0001';
+      const words = m.slice(pre.length + ind.length, m.length - sep.length).split(/\s+/).filter(Boolean);
+      const kind = intKind(words);
+      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '\u0001';
     });
     const pd = processDecls(code);
     code = intAssignments(pd.code, pd.ints);
+    code = incDec(code, pd.ints);
 
     // C-style casts: (int)x, (float)(a+b), (unsigned long)y
     code = convertCasts(code);
     code = intDivisions(code);
+    code = charArith(code, lits, pd.ints);
+    code = stringInPlace(code);
+    code = floatPrints(code);
+    code = refParams(code, pd.ints);
 
     // bitSet(x, n) & friends modify their first argument
     code = code.replace(/\b(bitSet|bitClear|bitWrite)\s*\(\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])*)\s*,/g, (m, f, v) => `${v} = __${f}(${v},`);

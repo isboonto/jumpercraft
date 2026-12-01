@@ -3,7 +3,17 @@
   const STOP = (WB.STOP = { wbStop: true });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // A float / double value being printed (the translator marks it): 2 decimals even when it is whole.
+  class FloatVal {
+    constructor(v) { this.v = v; }
+    valueOf() { return this.v; }
+    toString() { return fmtNum(this); }
+  }
   function fmtNum(v, f) {
+    if (v instanceof FloatVal) {
+      if (f === undefined) return Number.isFinite(v.v) ? v.v.toFixed(2) : Number.isNaN(v.v) ? 'nan' : v.v > 0 ? 'inf' : '-inf';
+      v = v.v;
+    }
     if (typeof v === 'boolean') return v ? '1' : '0';
     if (typeof v === 'number') {
       if (f === undefined) return Number.isInteger(v) ? String(v) : v.toFixed(2);
@@ -297,6 +307,37 @@
         return Number.isInteger(a) && Number.isInteger(b) ? (Number.isFinite(q) ? Math.trunc(q) : 0) : q;
       };
       api.__i = (v) => (typeof v === 'number' ? (Number.isFinite(v) ? Math.trunc(v) : 0) : typeof v === 'boolean' ? +v : v);
+      // Store into an integer variable of the given kind (see KCODE in sketch.js): truncate, then wrap
+      // to the variable's width. int / unsigned int are 16-bit on AVR boards, 32-bit elsewhere.
+      const int16 = !!spec.avr;
+      api.__w = (v, k) => {
+        if (typeof v === 'string' && v.length === 1) v = v.charCodeAt(0);
+        if (typeof v === 'boolean') v = +v;
+        if (typeof v !== 'number') return v;
+        if (!Number.isFinite(v)) return 0;
+        v = Math.trunc(v);
+        if (k === 5) k = int16 ? 3 : 7;
+        else if (k === 6) k = int16 ? 4 : 8;
+        switch (k) {
+          case 1: return v & 0xff;
+          case 2: return (v << 24) >> 24;
+          case 3: return v & 0xffff;
+          case 4: return (v << 16) >> 16;
+          case 7: return v >>> 0;
+          case 8: return v | 0;
+          default: return v;
+        }
+      };
+      // chars are 1-character strings: __cc gives the code (for arithmetic), __chr makes a char again
+      api.__cc = (c) => (typeof c === 'string' ? (c.length ? c.charCodeAt(0) : 0) : typeof c === 'boolean' ? +c : Number(c) || 0);
+      api.__chr = (v) => (typeof v === 'number' ? String.fromCharCode(Math.trunc(v) & 0xff) : v);
+      api.__fl = (v) => (typeof v === 'number' ? new FloatVal(v) : v);
+      // a reference parameter (int &x): .v reads and writes the caller's variable
+      api.__ref = (get, set) => ({ get v() { return get(); }, set v(x) { set(x); } });
+      api.__s_replace = (s, a, b) => String(s).split(String(a)).join(String(b));
+      api.__s_remove = (s, i, n) => (s = String(s), n === undefined ? s.slice(0, i) : s.slice(0, i) + s.slice(i + n));
+      api.__s_setCharAt = (s, i, c) => (s = String(s), i >= 0 && i < s.length ? s.slice(0, i) + (typeof c === 'number' ? String.fromCharCode(c) : String(c)[0]) + s.slice(i + 1) : s);
+      api.__s_concat = (s, v) => String(s) + fmtNum(v);
       api.__bitSet = (v, b) => v | (1 << b);
       api.__bitClear = (v, b) => v & ~(1 << b);
       api.__bitWrite = (v, b, x) => (x ? v | (1 << b) : v & ~(1 << b));
@@ -378,6 +419,7 @@
       api.boolean = api.bool;
       api.String = function (v, f) {
         if (v === undefined) return '';
+        if (v instanceof FloatVal) return fmtNum(v, f);
         if (typeof v === 'number') return fmtNum(v, f);
         return fmtNum(v);
       };
