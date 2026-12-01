@@ -1166,20 +1166,13 @@
     }
     return d;
   }
-  // AUTO: volts/div and position so the signal fills about 6 of the 8 divisions.
+  // AUTO: 0 V stays on the centre line; the smallest volts/div that keeps the whole signal on screen
+  // (up to about 3.6 of the 4 divisions above or below the centre).
   function pickVdiv(lo, hi) {
-    const span = hi - lo, c = (hi + lo) / 2;
-    if (!swings(lo, hi) || span < 0.002 * Math.abs(c)) { // (nearly) steady DC: ripple too small to show around its level
-      if (Math.abs(c) < 0.005) return { vdiv: 1, pos: 0 };
-      const d = VDIV.find(([v]) => Math.abs(c) <= 5 * v) || VDIV[VDIV.length - 1];
-      return { vdiv: d[0], pos: c >= 0 ? -2 : 2 };
-    }
-    for (const [v] of VDIV) {
-      if (span / v > 6) continue;
-      const pos = WB.clamp(Math.round(-c / v), -4, 4);
-      if (Math.abs(c / v + pos) + span / (2 * v) <= 4) return { vdiv: v, pos };
-    }
-    return { vdiv: VDIV[VDIV.length - 1][0], pos: 0 };
+    const m = Math.max(Math.abs(lo), Math.abs(hi));
+    if (!(m >= 0.005)) return { vdiv: 1, pos: 0 };
+    const d = VDIV.find(([v]) => m <= 3.6 * v) || VDIV[VDIV.length - 1];
+    return { vdiv: d[0], pos: 0 };
   }
   // Runs each frame while AUTO is pending; returns true once the settings were chosen.
   function autoStep(p, data, app) {

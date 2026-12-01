@@ -234,7 +234,7 @@ void loop() {
 }
 `;
       add(p, 'dmm', 'multimeter', [380, 450], 0, { mode: 'V' }, 'DMM1');
-      add(p, 'osc', 'scope', [600, 540], 0, { tdiv: 5, vdiv: 1, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [600, 540], 0, { tdiv: 5, vdiv: 1, pos1: 0, pos2: 0 }, 'OSC1');
       const rw = (a, b, color) => p.wires.push({ id: 'w' + p.wires.length, a: { part: a[0], pin: a[1] }, b: { part: b[0], pin: b[1] }, color, pts: [], route: true, auto: true });
       rw(['dmm', 'V'], ['bb', 'd12'], '#d62828');          // LED anode
       rw(['dmm', 'COM'], ['bb', rail('TN', 3)], '#1f1f1f'); // ground rail
@@ -651,7 +651,7 @@ void loop() {
       add(p, 'c1', 'capacitor', hole('c14'), 0, { farads: 1e-6 }, 'C1');
       wire(p, ['bb', 'a15'], ['bb', rail('TN', 15)], '#1f1f1f');
       add(p, 'fg', 'fgen', [120, 210], 0, { shape: 'sine', freq: 160, vpp: 4, offset: 0 }, 'FG1');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 2, vdiv: 1, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 2, vdiv: 1, pos1: 0, pos2: 0 }, 'OSC1');
       add(p, 'dmm', 'multimeter', [300, 470], 0, { mode: 'V~' }, 'DMM1');
       rw(p, ['fg', '+'], ['bb', 'a10'], '#d62828');
       rw(p, ['fg', 'COM'], ['bb', rail('TN', 2)], '#1f1f1f');
@@ -682,7 +682,7 @@ void loop() {
       wire(p, ['bb', 'a15'], ['bb', rail('TN', 15)], '#1f1f1f');
       wire(p, ['bb', 'a18'], ['bb', rail('TN', 19)], '#1f1f1f');
       add(p, 'fg', 'fgen', [120, 210], 0, { shape: 'sine', freq: 50, vpp: 12, offset: 0 }, 'FG1');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 10, vdiv: 2, vdiv2: 2, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 10, vdiv: 2, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       add(p, 'dmm', 'multimeter', [300, 470], 0, { mode: 'V' }, 'DMM1');
       rw(p, ['fg', '+'], ['bb', 'a10'], '#d62828');
       rw(p, ['fg', 'COM'], ['bb', rail('TN', 2)], '#1f1f1f');
@@ -714,7 +714,7 @@ void loop() {
       wire(p, ['bb', 'a12'], ['bb', rail('TN', 11)], '#1f1f1f', [[hole('a12')[0], 90], [railPos('TN', 11)[0], 90]]);
       wire(p, ['bb', 'a15'], ['bb', rail('TN', 16)], '#1f1f1f');
       add(p, 'ps', 'psu', [130, 220], 0, { volts: 5, ilimit: 0.5 }, 'PS1');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 500, vdiv: 1, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 500, vdiv: 1, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       add(p, 'dmm', 'multimeter', [300, 470], 0, { mode: 'V' }, 'DMM1');
       rw(p, ['ps', '+'], ['bb', 'a6'], '#d62828');
       rw(p, ['ps', '-'], ['bb', rail('TN', 1)], '#1f1f1f');
@@ -782,7 +782,7 @@ void loop() {
       add(p, 'r1', 'resistor', hole('b8'), 0, { ohms: 1000 }, 'R1');
       add(p, 'c1', 'ecap', hole('c12'), 0, { farads: 10e-6 }, 'C1');
       wire(p, ['bb', 'a13'], ['bb', rail('TN', 14)], '#1f1f1f');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 2, vdiv: 1, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 2, vdiv: 1, pos1: 0, pos2: 0 }, 'OSC1');
       add(p, 'dmm', 'multimeter', [300, 470], 0, { mode: 'V' }, 'DMM1');
       rw(p, ['osc', 'CH1'], ['bb', 'd8'], '#f2c200');
       rw(p, ['osc', 'CH2'], ['bb', 'd12'], '#00b3b3');
@@ -832,7 +832,7 @@ void loop() {
       add(p, 'l1', 'inductor', hole('c14'), 0, { henries: 10e-3 }, 'L1');
       wire(p, ['bb', 'a18'], ['bb', rail('TN', 19)], '#1f1f1f');
       add(p, 'fg', 'fgen', [120, 210], 0, { shape: 'square', freq: 2000, vpp: 5, offset: 2.5 }, 'FG1');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 0.1, vdiv: 2, vdiv2: 2, pos1: -2, pos2: 0 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 0.1, vdiv: 2, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       rw(p, ['fg', '+'], ['bb', 'a10'], '#d62828');
       rw(p, ['fg', 'COM'], ['bb', rail('TN', 2)], '#1f1f1f');
       rw(p, ['osc', 'CH1'], ['bb', 'd10'], '#f2c200');
@@ -863,7 +863,7 @@ void loop() {
       add(p, 'c1', 'capacitor', hole('d18'), 0, { farads: 100e-9 }, 'C1');
       wire(p, ['bb', 'a19'], ['bb', rail('TN', 19)], '#1f1f1f');
       add(p, 'fg', 'fgen', [120, 210], 0, { shape: 'square', freq: 250, vpp: 5, offset: 2.5 }, 'FG1');
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 0.2, vdiv: 2, vdiv2: 2, pos1: -3, pos2: -3 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 0.2, vdiv: 2, vdiv2: 5, pos1: 0, pos2: 0 }, 'OSC1');
       rw(p, ['fg', '+'], ['bb', 'a10'], '#d62828');
       rw(p, ['fg', 'COM'], ['bb', rail('TN', 2)], '#1f1f1f');
       rw(p, ['osc', 'CH1'], ['bb', 'd10'], '#f2c200');
@@ -1452,7 +1452,7 @@ void loop() {
       rw(p, ['board', '5V'], ['bb', rail('TP', 45)], R);
       boardGndToTopRail(p, 4);
       rw(p, ['board', 'GND2'], ['bb', rail('BN', 50)], G);
-      add(p, 'osc', 'scope', [900, 560], 0, { tdiv: 500, vdiv: 2, vdiv2: 2, pos1: 0, pos2: -4 }, 'OSC1');
+      add(p, 'osc', 'scope', [900, 560], 0, { tdiv: 500, vdiv: 2, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       rw(p, ['osc', 'CH1'], ['bb', 'c53'], '#f2c200');   // Q0 (pin 15)
       rw(p, ['osc', 'CH2'], ['bb', 'h52'], '#00b3b3');   // Q1 (pin 1)
       rw(p, ['osc', 'GND'], ['bb', rail('BN', 55)], G);
@@ -1734,7 +1734,7 @@ void loop() {
       wire(p, ['bb', 'b12'], ['bb', 'g11'], '#2f7de1');    // THR → pin 2 TRIG
       wire(p, ['bb', 'a25'], ['bb', rail('TN', 25)], G);   // C − → GND
       wire(p, ['bb', 'j17'], ['bb', rail('BN', 17)], G);   // LED cathode → GND
-      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 200, vdiv: 2, vdiv2: 2, pos1: 0, pos2: -4 }, 'OSC1');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 200, vdiv: 2, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       rw(p, ['osc', 'CH1'], ['bb', 'h12'], '#f2c200');     // pin 3 OUT
       rw(p, ['osc', 'CH2'], ['bb', 'e24'], '#00b3b3');     // capacitor + (pins 2 / 6)
       rw(p, ['osc', 'GND'], ['bb', rail('BN', 26)], G);
@@ -1762,7 +1762,7 @@ void loop() {
       add(p, 'tp', 'trimpot', [520, 430], 0, { ohms: 10000, pos: 0.5 }, 'RV1');
       add(p, 'rl', 'resistor', [560, 360], 0, { ohms: 1000 }, 'R1');
       add(p, 'led', 'led', [640, 400], 0, { color: 'green' }, 'LED1');
-      add(p, 'osc', 'scope', [820, 700], 0, { tdiv: 200, vdiv: 2, vdiv2: 2, pos1: -2, pos2: -2 }, 'OSC1');
+      add(p, 'osc', 'scope', [820, 700], 0, { tdiv: 200, vdiv: 2, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       const G = '#1f1f1f', R = '#d62828';
       rw(p, ['bat', '+'], ['u', '8'], R);
       rw(p, ['bat', '-'], ['u', '4'], G);
