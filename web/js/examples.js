@@ -1706,6 +1706,11 @@ void loop() {
 //    the 9 V supply (3 V and 6 V). At 6 V the 555 switches off and pin 7 discharges C;
 //    at 3 V it switches on again. Charging (through R1 + R2) is slightly slower than
 //    discharging (through R2 only), so the output is high a little longer than low.
+// Measuring changes the circuit a little: the scope's input is 1 MΩ to ground, like a
+// real scope with a ×1 probe. On CH2 it slows the charging and speeds up the discharging,
+// so high ≈ 0.36 s and low ≈ 0.32 s instead of the formula's 0.33 s each. Delete the
+// scope (or measure with a Data plotter, whose probes draw no current) to see the
+// textbook timing.
 // Try it: change R2 to 10 kΩ (faster) or C to 47 µF (slower).`) };
       breadboard(p);
       add(p, 'u', 'timer555', hole('f10'), 0, {}, 'U1');

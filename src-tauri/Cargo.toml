@@ -1,6 +1,6 @@
 [package]
 name = "jumpercraft"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 edition = "2021"
 description = "JumperCraft — breadboard designer and Arduino simulator"
 authors = ["Sudchai Boonto"]
