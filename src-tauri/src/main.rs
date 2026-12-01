@@ -186,9 +186,146 @@ fn self_test() -> f64 {
     els[2].i
 }
 
+// ---------------------------------------------------------------- in-app updates
+// The UI asks GitHub for the newest release (see web/js/update.js) and passes the setup .exe's
+// address, size and SHA-256 here. The download runs on its own thread and reports progress to the
+// window ("update-progress", then "update-done"); the installer is kept only if its SHA-256 matches.
+// update_install then closes JumperCraft, runs that installer silently and starts the new version.
+
+static UPDATE_FILE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+static UPDATE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Serialize, Clone)]
+struct UpdateProgress {
+    done: u64,
+    total: u64,
+}
+#[derive(Serialize, Clone)]
+struct UpdateDone {
+    ok: bool,
+    error: String,
+}
+
+fn download_installer(url: &str, sha256: &str, size: u64, dest: &std::path::Path, window: &tauri::Window) -> Result<(), String> {
+    use sha2::Digest;
+    use std::io::{Read, Write};
+    use tauri::Emitter;
+    let resp = ureq::get(url).set("User-Agent", "JumperCraft-updater").call().map_err(|e| format!("Download failed: {e}"))?;
+    let total = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(size);
+    let mut reader = resp.into_reader();
+    let part = dest.with_extension("part");
+    let mut file = std::fs::File::create(&part).map_err(|e| format!("Could not save the download: {e}"))?;
+    let mut hasher = sha2::Sha256::new();
+    let (mut done, mut last) = (0u64, 0u64);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Download interrupted: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| format!("Could not save the download: {e}"))?;
+        hasher.update(&buf[..n]);
+        done += n as u64;
+        if done - last >= 128 * 1024 {
+            last = done;
+            let _ = window.emit("update-progress", UpdateProgress { done, total });
+        }
+        if done > 200 * 1024 * 1024 {
+            return Err("The download is far larger than expected.".into());
+        }
+    }
+    drop(file);
+    let _ = window.emit("update-progress", UpdateProgress { done, total: done });
+    let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if !got.eq_ignore_ascii_case(sha256) {
+        let _ = std::fs::remove_file(&part);
+        return Err("The downloaded file is damaged (its SHA-256 checksum does not match). Please try again.".into());
+    }
+    std::fs::rename(&part, dest).map_err(|e| format!("Could not save the download: {e}"))?;
+    Ok(())
+}
+
+/// This project's releases from the GitHub API, as JSON text (the page's CSP only allows the app
+/// itself, so the request is made here).
+#[tauri::command]
+async fn update_releases() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let resp = ureq::get("https://api.github.com/repos/isboonto/jumpercraft/releases?per_page=30")
+            .set("User-Agent", "JumperCraft-updater")
+            .set("Accept", "application/vnd.github+json")
+            .call();
+        match resp {
+            Ok(r) => r.into_string().map_err(|e| e.to_string()),
+            Err(ureq::Error::Status(403, _)) | Err(ureq::Error::Status(429, _)) => Err("GitHub is busy right now (rate limit). Please try again later.".into()),
+            Err(ureq::Error::Status(code, _)) => Err(format!("GitHub answered {code}.")),
+            Err(e) => Err(format!("No connection to GitHub ({e}).")),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Start downloading a JumperCraft installer from this project's GitHub Releases.
+#[tauri::command]
+fn update_download(window: tauri::Window, url: String, name: String, sha256: String, size: u64) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let ok_url = url.starts_with("https://github.com/isboonto/jumpercraft/releases/download/")
+        && url.ends_with("_x64-setup.exe")
+        && url.chars().all(|c| c.is_ascii_alphanumeric() || "-._~:/%".contains(c));
+    let ok_name = name.starts_with("JumperCraft_") && name.ends_with("_x64-setup.exe") && name.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
+    if !ok_url || !ok_name || sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("not a JumperCraft installer".into());
+    }
+    if UPDATE_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("A download is already running.".into());
+    }
+    let dir = std::env::temp_dir().join("JumperCraft-update");
+    std::thread::spawn(move || {
+        use tauri::Emitter;
+        let dest = dir.join(&name);
+        let result = std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("Could not create {}: {e}", dir.display()))
+            .and_then(|_| download_installer(&url, &sha256, size, &dest, &window));
+        if result.is_ok() {
+            *UPDATE_FILE.lock().unwrap() = Some(dest);
+        }
+        UPDATE_BUSY.store(false, Ordering::SeqCst);
+        let _ = window.emit("update-done", UpdateDone { ok: result.is_ok(), error: result.err().unwrap_or_default() });
+    });
+    Ok(())
+}
+
+/// Close JumperCraft, install the downloaded update silently and open the new version.
+#[tauri::command]
+fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let setup = UPDATE_FILE.lock().unwrap().clone().ok_or("No update has been downloaded.")?;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // a small batch file: wait for JumperCraft to close, install, start the new version
+    let script = setup.with_file_name("install-update.cmd");
+    let text = format!(
+        "@echo off
+ping -n 3 127.0.0.1 >nul
+\"{}\" /S
+start \"\" \"{}\"
+",
+        setup.display(),
+        exe.display()
+    );
+    std::fs::write(&script, text).map_err(|e| e.to_string())?;
+    std::process::Command::new("cmd")
+        .arg("/C")
+        .arg(&script)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
+        .map_err(|e| format!("Could not start the installer: {e}"))?;
+    app.exit(0);
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test])
+        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test, update_releases, update_download, update_install])
         .run(tauri::generate_context!())
         .expect("error while running JumperCraft");
 }

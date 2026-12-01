@@ -687,3 +687,31 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
   #print-area td:first-child, #print-area th:first-child { width: 1%; white-space: nowrap; padding-right: 14pt; }
   #print-area h3 { font-size: 11pt; margin: 6pt 0 4pt; }
 }
+
+/* ---------------- in-app update window (web/js/update.js) */
+#update-card { position: fixed; z-index: 90; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px));
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 18px 20px 16px; font-size: 14px; }
+#update-card[hidden] { display: none; }
+#update-card .up-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+#update-card .up-head h3 { margin: 0; font-size: 17px; flex: 1; }
+#update-card .up-ico { color: var(--accent); display: inline-flex; }
+#update-card .up-ico .ico { width: 20px; height: 20px; }
+#update-card .up-x { border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; padding: 4px 7px; border-radius: 6px; }
+#update-card .up-x:hover { background: var(--hover); }
+#update-card .up-bar { height: 10px; border-radius: 6px; background: var(--hover); overflow: hidden; }
+#update-card .up-bar > div { height: 100%; background: var(--accent); border-radius: 6px; transition: width .2s; }
+#update-card .up-pct { margin: 8px 0 0; opacity: .85; font-variant-numeric: tabular-nums; }
+#update-card .up-msg { margin: 6px 0; line-height: 1.45; }
+#update-card .up-note { margin: 10px 0 0; opacity: .7; line-height: 1.45; font-size: 13px; }
+#update-card .up-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#update-card .up-actions button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+#update-card .up-actions button:hover { background: var(--hover); }
+#update-card .up-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#update-card .up-like { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-weight: 600; }
+#update-card .up-like > span { flex: 1; }
+#update-card .up-link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; padding: 2px 0; }
+#update-card .up-link:hover { text-decoration: underline; }
+#update-card .up-star { color: #f0a020; }
+#update-card .up-heart { color: #e5354f; }
+.menu button.mi-update span { color: var(--accent); font-weight: 600; }
+body:not(.is-desktop) .desktop-only { display: none; }

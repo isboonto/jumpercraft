@@ -1100,6 +1100,7 @@
     }
     cmd(c) {
       if (c.startsWith('help:')) { this.showHelp(c.slice(5)); return; }
+      if (c === 'update:check') { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); WB.Update.open(); return; }
       if (c.startsWith('gh:')) { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); this.openLink(WB.githubLink(c.slice(3))); return; }
       if (c.startsWith('wires:')) {
         document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
