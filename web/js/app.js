@@ -229,6 +229,7 @@
       this.bindUI();
       WB.Plotter.bind(this);
       WB.Logger.bind(this);
+      WB.Flow.init(this);
       $('#simtime').addEventListener('change', () => this.readSimTimeUI());
       $('#simtime').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { this.readSimTimeUI(); e.target.blur(); }
@@ -1170,6 +1171,7 @@
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
         case 'clearSerial': $('#serial-out').textContent = ''; break;
+        case 'flow': WB.Flow.toggle(); break;
         case 'mute': Audio.muted = !Audio.muted; $('#btn-mute').textContent = Audio.muted ? '🔇' : '🔊'; if (Audio.muted) Audio.stopAll(); break;
       }
     }
@@ -1804,6 +1806,7 @@
       this.results = WB.Circuit.solve(this.getTopo(), this.project, this.sim, { boardId: b && b.id, transient: this.transient, analog });
       if (this.results.analog) this.captureAnalog(analog, this.results.analog);
       else { this.captureLogic(); this.capturePlotters(); }
+      WB.Flow.update();
       // a part changed its own state (e.g. power supply switched to current limiting): solve again
       if (Object.values(this.results.vis).some((v) => v.again)) this.dirty = true;
       if (this.runtime) this.runtime.onSolved();
@@ -2269,6 +2272,7 @@
       rt.run(prog);
     }
     stopSim() {
+      WB.Flow.stop();
       if (this.runtime) this.runtime.stop();
       this.runtime = null;
       this.sim = null;

@@ -726,3 +726,7 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #log-wrap td:first-child, #log-wrap th:first-child { opacity: .55; }
 #log-wrap tr.log-more td { text-align: center; opacity: .6; font-style: italic; }
 #log-wrap .fw-head button.on { background: var(--accent); color: #fff; }
+
+/* ---------------- current flow dots on the wires (web/js/flow.js) */
+#layer-flow path { fill: none; stroke: #ffe14d; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.01 12; pointer-events: none;
+  filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, .9)); }
