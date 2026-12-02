@@ -730,3 +730,8 @@ body:not(.is-desktop) .desktop-only { display: none; }
 /* ---------------- current flow dots on the wires (web/js/flow.js) */
 #layer-flow path { fill: none; stroke: #ffe14d; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.01 12; pointer-events: none;
   filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, .9)); }
+
+/* ---------------- sound recording button (web/js/sound.js) */
+#btn-rec { color: #c0392b; }
+#btn-rec.rec-on { background: #c0392b; color: #fff; animation: recblink 1s steps(2) infinite; }
+@keyframes recblink { 50% { opacity: .55; } }

@@ -1900,20 +1900,94 @@ void loop() {
     },
   });
 
+  EX.push({
+    name: 'Electronics · Speaker: hear a function generator and an RC filter', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Listen to a circuit: the speaker plays the voltage across it, as simulated.
+// The function generator makes a 440 Hz square wave (the note A, 10 Vpp). It reaches
+// the 8 Ω speaker through a 22 Ω resistor; the 100 µF capacitor across the speaker is a
+// low-pass filter (corner ≈ 1 / (2π · 7.2 Ω · 100 µF) ≈ 220 Hz, with the generator's
+// 50 Ω output), so the sharp edges are rounded off and the buzz becomes a softer tone.
+//  - scope CH1 (yellow) = generator, CH2 (cyan) = voltage across the speaker
+// Try it while it runs: delete the capacitor (brighter, buzzier), set the generator to
+// sine (pure tone) or triangle, change the frequency, or press ⏺ in the toolbar to
+// record what you hear as a WAV file. Turn the sound on with 🔊 if it is muted.`) };
+      add(p, 'fg', 'fgen', [110, 260], 0, { shape: 'square', freq: 440, vpp: 10, offset: 0 }, 'FG1');
+      add(p, 'r', 'resistor', [360, 160], 0, { ohms: 22 }, 'R1');
+      add(p, 'c', 'ecap', [470, 250], 0, { farads: 100e-6 }, 'C1');
+      add(p, 'ls', 'speaker', [560, 300], 0, { ohms: 8 }, 'LS1');
+      add(p, 'osc', 'scope', [760, 600], 0, { tdiv: 1, vdiv: 1, vdiv2: 0.5, pos1: 0, pos2: 0 }, 'OSC1');
+      const G = '#1f1f1f';
+      rw(p, ['fg', '+'], ['r', '1'], '#d62828');
+      rw(p, ['r', '2'], ['ls', '+'], '#f08c00');
+      rw(p, ['ls', '-'], ['fg', 'COM'], G);
+      rw(p, ['c', '+'], ['ls', '+'], '#f08c00');
+      rw(p, ['c', '-'], ['ls', '-'], G);
+      rw(p, ['osc', 'CH1'], ['fg', '+'], '#f2c200');
+      rw(p, ['osc', 'CH2'], ['ls', '+'], '#00b3b3');
+      rw(p, ['osc', 'GND'], ['fg', 'COM'], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO R3 · Clap switch (sound sensor)', build: () => {
+      const p = P('board-uno-r3', `// Clap switch: click the sound sensor while the simulation runs to "clap".
+// The module's AO output sits at half the supply (2.5 V) and swings with the sound.
+// Every 30 ms the sketch measures how far it swings (peak to peak); a loud clap
+// switches the built-in LED (pin 13) on or off. The level is printed as
+// "level:123", so the Data logger (📋 above the Serial Monitor) can record it.
+// Try it: set the sensor's Sound to "Test tone" or "Computer's microphone"
+// (your browser asks for permission), or change the threshold below.
+const int threshold = 200;   // peak-to-peak in ADC steps (about 1 V)
+bool ledOn = false;
+unsigned long lastClap = 0;
+
+void setup() {
+  pinMode(LED_BUILTIN, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  int lo = 1023, hi = 0;
+  unsigned long start = millis();
+  while (millis() - start < 30) {
+    int v = analogRead(A0);
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  int level = hi - lo;
+  Serial.print("level:");
+  Serial.println(level);
+  if (level > threshold && millis() - lastClap > 300) {
+    lastClap = millis();
+    ledOn = !ledOn;
+    digitalWrite(LED_BUILTIN, ledOn);
+    Serial.println(ledOn ? "clap: LED on" : "clap: LED off");
+  }
+}
+`);
+      add(p, 'mic', 'soundsensor', [380, 140], 0, { src: 'clap', freq: 440, level: 1.5, thr: 0.5 }, 'MIC1');
+      rw(p, ['mic', 'AO'], ['board', 'A0'], '#22a34a');
+      rw(p, ['mic', 'GND'], ['board', 'GND'], '#1f1f1f');
+      rw(p, ['mic', 'VCC'], ['board', '5V'], '#d62828');
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
   const CATS = [
     ['DC circuits', ['No code · Battery, switch and LED', 'Electronics · Zener voltage regulator']],
     ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing']],
-    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
+    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Speaker: hear a function generator and an RC filter', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
     ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
-    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
+    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Clap switch (sound sensor)', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
   ];
   const catOf = new Map();
   CATS.forEach(([cat, names]) => names.forEach((n) => catOf.set(n, cat)));

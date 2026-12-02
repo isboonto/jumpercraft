@@ -107,6 +107,7 @@
   // Source voltage at time t (s). shape: 1 sine, 2 square, 3 triangle, 4 sawtooth; PWM uses freq.
   const frac = (x) => x - Math.floor(x);
   function srcAt(e, t) {
+    if (e.fn) return e.v + e.fn(t); // custom waveform (sound sensor: clap, microphone)
     switch (e.shape | 0) {
       case 1: return e.v + e.amp * Math.sin(2 * Math.PI * e.freq * t);
       case 2: return e.v + (frac(t * e.freq) < 0.5 ? e.amp : -e.amp);
@@ -438,7 +439,7 @@
       if (e.w) for (const node of e.w) if (node >= 0) cn(node);
     }
     // the Rust solver handles R, V, D, C, L; behavioural parts use the JavaScript solver
-    const behavioural = els.some((e) => e.t === 'G' || e.t === 'Q' || e.upd || e.commit || e.off !== undefined);
+    const behavioural = els.some((e) => e.t === 'G' || e.t === 'Q' || e.fn || e.upd || e.commit || e.off !== undefined);
     return { els, partEls, map, N: map.size, next, nodeFn, behavioural };
   }
 
@@ -455,7 +456,7 @@
       // Time step: fine enough for the scope's screen and for every waveform in the circuit.
       let dt = an.res || 1e-3;
       for (const e of els) {
-        if (e.shape && e.freq > 0) dt = Math.min(dt, 1 / e.freq / 100);
+        if (e.shape && e.freq > 0) dt = Math.min(dt, 1 / e.freq / (e.fn ? 10 : 100));
         else if (e.duty != null && e.duty > 0 && e.duty < 1) dt = Math.min(dt, 1 / (e.freq || 490) / 50);
       }
       dt = WB.clamp(dt, 1e-7, 1e-3);

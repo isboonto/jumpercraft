@@ -8,32 +8,7 @@
   // circuit warnings on the canvas: shown at least this long after they last occurred, then faded out
   const WARN_HOLD = 4000, WARN_FADE = 600, WARN_MAX = 4;
 
-  // ------------------------------------------------------------ audio
-  const Audio = {
-    ctx: null, osc: {}, muted: false,
-    ensure() {
-      try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) { /* no audio */ }
-    },
-    set(id, freq) {
-      if (!this.ctx || this.muted) freq = 0;
-      let o = this.osc[id];
-      if (freq > 0) {
-        if (!o) {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'square'; g.gain.value = 0.035;
-          osc.connect(g).connect(this.ctx.destination);
-          osc.start();
-          o = this.osc[id] = { osc, g, f: 0 };
-        }
-        if (o.f !== freq) { o.osc.frequency.setValueAtTime(freq, this.ctx.currentTime); o.f = freq; }
-      } else if (o) {
-        try { o.osc.stop(); o.osc.disconnect(); } catch (e) { /* ignore */ }
-        delete this.osc[id];
-      }
-    },
-    stopAll() { for (const id in this.osc) this.set(id, 0); },
-  };
+  // ------------------------------------------------------------ audio: see sound.js (WB.Sound)
 
   // ------------------------------------------------------------ code editor
   const KW = new Set('if else for while do switch case default break continue return goto sizeof const static volatile unsigned signed struct class new delete true false void bool boolean char short int long float double byte word String size_t uint8_t int8_t uint16_t int16_t uint32_t int32_t uint64_t int64_t auto'.split(' '));
@@ -1172,7 +1147,8 @@
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
         case 'clearSerial': $('#serial-out').textContent = ''; break;
         case 'flow': WB.Flow.toggle(); break;
-        case 'mute': Audio.muted = !Audio.muted; $('#btn-mute').textContent = Audio.muted ? '🔇' : '🔊'; if (Audio.muted) Audio.stopAll(); break;
+        case 'mute': WB.Sound.setMuted(!WB.Sound.muted); $('#btn-mute').textContent = WB.Sound.muted ? '🔇' : '🔊'; break;
+        case 'recAudio': this.toggleAudioRec(); break;
       }
     }
 
@@ -1256,6 +1232,26 @@
       if (!blob) { this.toast('Nothing recorded yet: add a Data plotter, connect its probes and press Run.'); return; }
       const base = (this.docName || 'plot').replace(/[\\/:*?"<>|]+/g, '_');
       this.saveAs(base + ' - plot.png', blob, 'PNG image', ['png']);
+    }
+    // ⏺ in the toolbar: record everything the circuit plays, then save it as a WAV file
+    toggleAudioRec() {
+      const b = $('#btn-rec');
+      if (!WB.Sound.recording()) {
+        if (!WB.Sound.startRec()) { this.toast('Sound is not available here.'); return; }
+        b.classList.add('rec-on'); b.title = 'Recording the sound — press again to stop and save it as a WAV file';
+        this.toast('Recording sound — press ⏺ again to stop and save it as a WAV file');
+        return;
+      }
+      const r = WB.Sound.stopRec();
+      b.classList.remove('rec-on'); b.title = 'Record the sound the circuit plays and save it as a WAV file';
+      if (!r || r.seconds < 0.05) { this.toast('Nothing recorded.'); return; }
+      const base = (this.docName || 'sound').replace(/[\\/:*?"<>|]+/g, '_');
+      this.saveAs(base + ' - sound.wav', r.blob, 'WAV sound', ['wav']);
+    }
+    // a sound sensor set to "Computer's microphone": ask for the microphone when the run starts
+    startMicIfNeeded() {
+      if (!this.project.parts.some((p) => p.type === 'soundsensor' && p.props.src === 'mic')) return;
+      WB.Sound.micStart().catch((e) => this.toast("The computer's microphone is not available: " + (e && e.message ? e.message : e)));
     }
     saveLogCsv() {
       if (!WB.Logger.hasData()) { this.toast('Nothing logged yet: print numbers from the sketch (Serial.println) and press Run.'); return; }
@@ -1975,6 +1971,29 @@
         const lim = this.project.simTime;
         res = Math.min(res, lim ? Math.max(lim / 4000, 1e-6) : 1e-3); // ~4000 points over the run
       }
+      // board pins the sketch reads with analogRead(): recorded sample by sample (see pinReading)
+      an.ain = [];
+      const bp = this.boardPart();
+      for (const name of this.sim.ainUsed || []) {
+        const k = bp ? topo.nodeOf.get(bp.id + ':' + name) : undefined;
+        if (k === undefined) continue;
+        an.ain.push({ name, i: an.probes.length });
+        an.probes.push(k);
+        res = Math.min(res, 1e-4);
+      }
+      // speakers play the simulated voltage across them: sample it finely enough for sound
+      an.speakers = [];
+      for (const p of this.project.parts) {
+        if (p.type !== 'speaker' || p.props.sound === 'off') continue;
+        const idx = {};
+        for (const id of ['+', '-']) {
+          const k = topo.nodeOf.get(p.id + ':' + id);
+          idx[id] = { k, i: an.probes.length };
+          an.probes.push(k === undefined ? 0 : k);
+        }
+        an.speakers.push({ p, idx });
+        res = Math.min(res, 1 / 22050);
+      }
       an.res = res;
       return an;
     }
@@ -2009,6 +2028,18 @@
         }
       }
       if (S.length >= P) this.sim.clock = Math.max(this.sim.clock, S[S.length - P]);
+      if (an.ain && an.ain.length) {
+        const v = {};
+        for (const a of an.ain) { const arr = []; for (let o = 0; o + P <= S.length; o += P) arr.push(S[o + 1 + a.i]); v[a.name] = arr; }
+        this.sim.ain = { v, real: performance.now(), span: Math.max(an.elapsed || 0, 1 / 120) };
+      }
+      for (const sp of an.speakers || []) {
+        const ts = [], vs = [];
+        for (let o = 0; o + P <= S.length; o += P) { ts.push(S[o]); vs.push(S[o + 1 + sp.idx['+'].i] - S[o + 1 + sp.idx['-'].i]); }
+        WB.Sound.push(sp.p.id, ts, vs, 1);
+        const vis = R.vis[sp.p.id];
+        if (vis) vis.playing = vs.some((x) => Math.abs(x) > 0.02);
+      }
       for (const la of an.las || []) {
         const ok = (id) => { const k = la.idx[id].k; return k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k)); };
         const conn = [1, 2, 3, 4, 5, 6, 7, 8].map((c) => ok('CH' + c));
@@ -2151,7 +2182,20 @@
       const node = this.getTopo().nodeOf.get(b.id + ':' + name);
       if (node === undefined || !this.results) return { v: 0, floating: true };
       if (node === 0) return { v: 0, floating: false };
-      return { v: this.results.V[node], floating: this.results.floating.has(node) };
+      const floating = this.results.floating.has(node);
+      // circuits simulated through time: the voltage at this moment, not the frame's average
+      // (a sound or any fast signal would average out). The pin's samples from the last solve
+      // are played back over the next frame, so the sketch sees the waveform (one frame late).
+      if (this.results.analog && this.sim) {
+        const ain = this.sim.ain;
+        (this.sim.ainUsed || (this.sim.ainUsed = new Set())).add(name);
+        const s = ain && ain.v[name];
+        if (s && s.length) {
+          const frac = WB.clamp((performance.now() - ain.real) / 1000 / Math.max(1e-3, ain.span), 0, 1);
+          return { v: s[Math.min(s.length - 1, Math.floor(frac * s.length))], floating };
+        }
+      }
+      return { v: this.results.V[node], floating };
     }
     frame() {
       requestAnimationFrame(this.frame);
@@ -2173,12 +2217,17 @@
         }
         $('#sim-time').textContent = 'Running ' + Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') + (an && an.speed < 0.95 ? ` · analog slow-motion ${Math.max(1, Math.round(an.speed * 100))}%` : '');
         if (this.results) {
-          const live = new Set();
+          // tones: buzzers, and speakers driven straight by tone() / PWM. A speaker in a circuit
+          // simulated through time plays its simulated waveform instead (captureAnalog).
+          const live = new Set(), streaming = this.results.analog ? this.sim.analog.speakers || [] : [];
           for (const id in this.results.vis) {
             const v = this.results.vis[id];
-            if (v.on && v.freq) { Audio.set(id, v.freq); live.add(id); }
+            const snd = v.sound !== undefined ? v.sound : v.on && v.freq ? { freq: v.freq, vol: 0.5, wave: 'square' } : null;
+            if (!snd || streaming.some((sp) => sp.p.id === id)) continue;
+            WB.Sound.tone(id, snd.freq, snd.vol, snd.wave);
+            live.add(id);
           }
-          for (const id in Audio.osc) if (!live.has(id)) Audio.set(id, 0);
+          WB.Sound.sync(live);
         }
       }
       this.flushSerial();
@@ -2241,7 +2290,8 @@
       this.toast(`✗ Compilation error${line ? ' on line ' + line : ''} — see below the code`);
     }
     async startSim() {
-      Audio.ensure();
+      WB.Sound.ensure();
+      this.startMicIfNeeded();
       this.clearConsole();
       $('#serial-out').textContent = '';
       this.clearWarnings();
@@ -2278,7 +2328,8 @@
       this.sim = null;
       this.results = null;
       this.transient = {};
-      Audio.stopAll();
+      WB.Sound.stopAll();
+      WB.Sound.micStop();
       this.clearWarnings();
       this.setRunUI(false);
       WB.Plotter.requestDraw();

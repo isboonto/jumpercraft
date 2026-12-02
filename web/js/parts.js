@@ -406,30 +406,45 @@
     },
   });
 
+  // ---------------------------------------------------------------- Sound parts (2.x)
+  // What drives a sound part from the board: the tone() or PWM frequency of a pin wired
+  // straight to one of its legs (else of any pin playing tone()), or 0.
+  // PWM: ~490 Hz (980 Hz on pins 5/6 of AVR boards), as in boards.js.
+  WB.soundDrive = (c, legs) => {
+    let freq = 0, any = 0;
+    const nodes = legs.map((l) => c.n(l));
+    for (const name in c.sim.pins) {
+      const st = c.sim.pins[name];
+      const f = st.tone || (st.duty != null && st.duty > 0 && st.duty < 1 ? (name === 'D5' || name === 'D6' ? 980 : 490) : 0);
+      if (!f) continue;
+      if (nodes.includes(c.boardNode(name))) { freq = f; break; }
+      if (st.tone && !any) any = st.tone;
+    }
+    return freq || any;
+  };
+  const SOUND_OPT = { key: 'sound', label: 'Sound', type: 'select', options: [['on', 'On'], ['off', 'Muted (this part only)']] };
+
   // ---------------------------------------------------------------- Piezo buzzer
+  // passive: sounds at the tone() / PWM frequency driving it, silent on steady DC;
+  // active: its own ~2.3 kHz beep whenever it gets about 1.5 V or more.
+  // The loudness follows the drive voltage (5 V = full).
   WB.defPart('buzzer', {
     label: 'Piezo buzzer', category: 'Output', prefix: 'BZ', dynamic: true,
-    defaults: { kind: 'passive' },
+    defaults: { kind: 'passive', sound: 'on' },
     pins: () => [{ id: '+', label: '+', x: 0, y: 0 }, { id: '-', label: '−', x: 20, y: 0 }],
     bbox: () => [-8, -42, 36, 45],
-    summary: (p) => p.props.kind,
-    inspector: [{ key: 'kind', label: 'Type', type: 'select', options: [['passive', 'Passive (needs tone())'], ['active', 'Active (beeps on DC)']] }],
+    summary: (p) => p.props.kind + (p.props.sound === 'off' ? ', muted' : ''),
+    inspector: [{ key: 'kind', label: 'Type', type: 'select', options: [['passive', 'Passive (needs tone() or PWM)'], ['active', 'Active (beeps on DC)']] }, SOUND_OPT],
     elements: (c) => [{ t: 'R', a: c.n('+'), b: c.n('-'), r: 1000 }],
     visualize(c) {
       const e = c.els[0];
-      const on = e && Math.abs(e.i) > 0.0008;
-      let freq = 0;
-      if (on) {
-        for (const name in c.sim.pins) {
-          const st = c.sim.pins[name];
-          if (!st.tone) continue;
-          const bn = c.boardNode(name);
-          if (bn === c.n('+') || bn === c.n('-')) { freq = st.tone; break; }
-          if (!freq) freq = st.tone;
-        }
-        if (!freq && c.props.kind === 'active') freq = 2300;
-      }
-      return { on: !!(on && freq), freq };
+      if (!e) return {};
+      const vAvg = Math.abs(e.i) * e.r, vPk = Math.abs(e.ipk || e.i) * e.r;
+      let freq = 0, vol = 0;
+      if (c.props.kind === 'active') { if (vAvg >= 1.5) { freq = 2300; vol = Math.min(1, vAvg / 5); } }
+      else if (vPk > 0.3) { freq = WB.soundDrive(c, ['+', '-']); vol = Math.min(1, vPk / 5); }
+      const on = !!(freq && vol);
+      return { on, freq, sound: on && c.props.sound !== 'off' ? { freq, vol, wave: 'square' } : null };
     },
     render(p, v) {
       const on = v && v.on;
@@ -438,7 +453,42 @@
         <circle cx="10" cy="-22" r="11" fill="none" stroke="#333"/>
         <circle cx="10" cy="-22" r="2.6" fill="#000"/>
         <text x="-1" y="-30" font-size="7" fill="#bbb" font-family="sans-serif">+</text>
-        ${on ? `<path d="M30,-30 q5,8 0,16 M34,-34 q8,12 0,24" stroke="#ffd166" stroke-width="1.5" fill="none" stroke-linecap="round"/>` : ''}`;
+        ${on ? `<path d="M30,-30 q5,8 0,16 M34,-34 q8,12 0,24" stroke="#ffd166" stroke-width="1.5" fill="none" stroke-linecap="round"/>` : ''}
+        ${p.props.sound === 'off' ? `<text x="10" y="-44" font-size="7" text-anchor="middle" fill="#888" font-family="sans-serif">muted</text>` : ''}`;
+    },
+  });
+
+  // ---------------------------------------------------------------- Speaker (8 Ω)
+  // In a circuit simulated through time (capacitors, coils, a function generator) the speaker
+  // plays the simulated voltage across it, so you hear filters, oscillators and amplifiers as
+  // they are; driven straight by tone() / PWM it plays that square wave.
+  WB.defPart('speaker', {
+    label: 'Speaker (8 Ω)', category: 'Output', prefix: 'LS', dynamic: true,
+    defaults: { ohms: 8, sound: 'on' },
+    pins: () => [{ id: '+', label: '+', x: 0, y: 0 }, { id: '-', label: '−', x: 30, y: 0 }],
+    bbox: () => [-10, -62, 50, 65],
+    summary: (p) => `${p.props.ohms || 8} Ω` + (p.props.sound === 'off' ? ', muted' : ''),
+    inspector: [{ key: 'ohms', label: 'Impedance', type: 'select', options: [[4, '4 Ω'], [8, '8 Ω'], [16, '16 Ω'], [32, '32 Ω (headphone)']] }, SOUND_OPT],
+    elements: (c) => [{ t: 'R', a: c.n('+'), b: c.n('-'), r: +c.props.ohms || 8 }],
+    visualize(c) {
+      const e = c.els[0];
+      if (!e) return {};
+      const vPk = Math.abs(e.ipk || e.i) * e.r, pw = Math.abs(e.i2 || e.i * e.i) * e.r;
+      if (pw > 3) c.warn(`${c.name}: ${pw.toFixed(1)} W is more than this small speaker takes (about 0.5–1 W).`);
+      const freq = vPk > 0.02 ? WB.soundDrive(c, ['+', '-']) : 0;
+      const on = !!freq;
+      return { on, freq, stream: c.props.sound !== 'off', sound: on && c.props.sound !== 'off' ? { freq, vol: Math.min(1, vPk / 5), wave: 'square' } : null };
+    },
+    render(p, v) {
+      const on = v && (v.on || v.playing);
+      return `<path d="M0,0 V-10" ${LEG}/><path d="M30,0 V-10" ${LEG}/>
+        <circle cx="15" cy="-34" r="25" fill="#2a2d33" stroke="#111" stroke-width="1.2"/>
+        <circle cx="15" cy="-34" r="19" fill="#17191d" stroke="#3a3e45"/>
+        <circle cx="15" cy="-34" r="7" fill="#33363c" stroke="#555"/>
+        ${[0, 60, 120, 180, 240, 300].map((a) => `<circle cx="${(15 + 22 * Math.cos((a * Math.PI) / 180)).toFixed(1)}" cy="${(-34 + 22 * Math.sin((a * Math.PI) / 180)).toFixed(1)}" r="1.2" fill="#666"/>`).join('')}
+        <text x="15" y="-6" font-size="6" text-anchor="middle" fill="#aaa" font-family="sans-serif">${p.props.ohms || 8}Ω</text>
+        ${on ? `<path d="M44,-44 q6,10 0,20 M49,-49 q10,15 0,30" stroke="#ffd166" stroke-width="1.6" fill="none" stroke-linecap="round"/>` : ''}
+        ${p.props.sound === 'off' ? `<text x="15" y="-64" font-size="7" text-anchor="middle" fill="#888" font-family="sans-serif">muted</text>` : ''}`;
     },
   });
 
