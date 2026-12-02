@@ -522,7 +522,7 @@
       const v33 = c.n('3V3');
       [['D4', 1.8, 'R'], ['D16', 2.4, 'G'], ['D17', 2.4, 'B']].forEach(([pin, vf, tag]) => {
         const m = c.newNode();
-        els.push({ t: 'D', a: v33, b: m, vf, rs: 10, tag: 'rgb' + tag });
+        els.push(WB.ledEl(v33, m, vf, 10, { tag: 'rgb' + tag }));
         els.push({ t: 'R', a: m, b: c.n(pin), r: 1000 });
       });
       // light sensor: 100 kΩ from 3.3 V, LDR to ground — more light, lower reading

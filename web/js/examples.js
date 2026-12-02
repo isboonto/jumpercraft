@@ -1796,13 +1796,12 @@ void loop() {
 //  - CH2 = voltage across the resistor = current × 100 Ω   -> Y axis
 //    CH2 is measured "backwards" across the resistor, so it is set to INV.
 // With the scope in X-Y mode the dot traces the curve: flat (no current) for
-// negative voltages, then a steep rise once the diode conducts at about 0.7 V.
+// negative voltages, then a smooth, steep rise from about 0.5 V.
 // 1 V on the Y axis = 10 mA.
-// About the model: JumperCraft draws a diode as a "knee + straight line" — no current
-// below about 0.7 V, then a resistance. A real diode bends smoothly (exponentially):
-// a 1N4148 already passes about 1 mA at 0.6 V, so a real curve has a rounded knee,
-// not the sharp corner you see here. Around 10–100 mA the two agree within a few
-// tens of mV, which is where diodes are normally used.
+// About the model: the diode follows the Shockley equation I = Is·(e^(V/(n·Vt)) − 1)
+// with a small series resistance, using the 1N4001's published SPICE values
+// (Is = 14.1 nA, n = 1.98, Rs = 0.034 Ω): 0.1 mA at 0.46 V, 1 mA at 0.57 V,
+// 10 mA at 0.69 V, 50 mA at 0.78 V — the knee is rounded, as on a real diode.
 // Try it: set CH1 to 0.5 V/div to zoom in on the knee, swap in a Schottky diode
 // (knee at about 0.3 V), an LED, or a 5.1 V zener — the zener also conducts
 // in reverse, below −5.1 V. Press X-Y again to see both signals against time.`) };
@@ -1831,13 +1830,12 @@ void loop() {
 //  - scope CH1 = voltage across the LED                     -> X axis
 //  - scope CH2 = voltage across the resistor = I × 100 Ω    -> Y axis (INV, as it is
 //    measured backwards across the resistor)
-// In X-Y mode the trace is the LED's I–V curve: nothing flows below about 1.8 V,
-// then the current rises steeply. 1 V on the Y axis = 10 mA.
-// About the model: the LED is a "knee + straight line" (no current below its knee,
-// then a 15 Ω resistance). A real LED bends smoothly: it glows faintly and passes
-// microamps below the knee, and above about 15 mA its voltage rises more slowly than
-// the straight line (a red LED is nearer 2.0 V than 2.1 V at 20 mA). Between about
-// 1 and 10 mA — the usual range with a series resistor — they agree within ~30 mV.
+// In X-Y mode the trace is the LED's I–V curve: almost nothing flows below about
+// 1.4 V, then the current rises smoothly and steeply. 1 V on the Y axis = 10 mA.
+// About the model: the LED follows the Shockley equation (n = 2) with a 15 Ω series
+// resistance, set so that a red LED drops 2.0 V at 20 mA: 0.1 mA at 1.43 V, 1 mA at
+// 1.56 V, 10 mA at 1.81 V. It already glows faintly at a fraction of a milliamp,
+// like a real LED.
 // Try it: change the LED's colour (blue and white start near 2.7 V), raise the sweep's
 // set voltage, or press X-Y on the scope to see the sweep against time.`) };
       add(p, 'ps', 'psu2', [120, 300], 0, { mode: 'indep', v1: 5, i1: 0.1, v2: 0, i2: 0.1, sw1: 'tri', lo1: 0, per1: 0.04, sw2: 'off', lo2: 0, per2: 1 }, 'PS1');

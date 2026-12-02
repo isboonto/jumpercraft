@@ -137,6 +137,55 @@
   // Discretised derivative of a capacitor voltage / inductor current y (same as wb-core's
   // companion()): X·dy/dt ≈ g·y_new − hist. BDF2 (Gear-2) from the last two values y, y1;
   // backward Euler when y1 is unknown (first step, or after the time step changed).
+  // ---- Shockley diodes (the same model and Newton iteration as wb-core): elements with is > 0
+  // and n > 0 follow I = Is·(exp(Vj / (n·Vt)) − 1) with Vd = Vj + I·Rs; zeners (vz) add an
+  // exponential breakdown that reaches vz at IZT. e.vj is the junction voltage of the current
+  // linearisation. Diodes without is / n stay piecewise-linear (transistor junctions, body diodes).
+  const VT = 0.025852, IZT = 5e-3, NBV = 1;
+  const isExp = (e) => e.t === 'D' && e.is > 0 && e.n > 0;
+  const explim = (x) => { if (x > 80) { const e = Math.exp(80); return [e * (1 + x - 80), e]; } const e = Math.exp(x); return [e, e]; };
+  const vzJunction = (e) => Math.max(0.1, e.vz - IZT * e.rs);
+  function junction(e, vj) {
+    const nvt = e.n * VT;
+    const [ef, df] = explim(vj / nvt);
+    let i = e.is * (ef - 1), g = e.is * df / nvt;
+    if (e.vz > 0) { const [eb, db] = explim((-vj - vzJunction(e)) / (NBV * VT)); i -= IZT * eb; g += IZT * db / (NBV * VT); }
+    return [i, g + 1e-12];
+  }
+  function vjOf(e, vd) {
+    if (!(e.rs > 1e-9)) return vd;
+    let lo = vd >= 0 ? 0 : vd, hi = vd >= 0 ? vd : 0;
+    let x = Math.min(hi, Math.max(lo, e.vj || 0));
+    for (let k = 0; k < 200; k++) {
+      const [i, g] = junction(e, x), f = x + e.rs * i - vd;
+      if (f > 0) hi = x; else lo = x;
+      let nx = x - f / (1 + e.rs * g);
+      if (!(nx > lo && nx < hi)) nx = 0.5 * (lo + hi);
+      const done = Math.abs(nx - x) < 1e-13 || hi - lo < 1e-13;
+      x = nx;
+      if (done) break;
+    }
+    return x;
+  }
+  function pnjlim(vnew, vold, nvt, vcrit) {
+    if (vnew > vcrit && Math.abs(vnew - vold) > 2 * nvt) {
+      if (vold > 0) { const arg = 1 + (vnew - vold) / nvt; return arg > 0 ? vold + nvt * Math.log(arg) : vcrit; }
+      return nvt * Math.log(vnew / nvt);
+    }
+    return vnew;
+  }
+  // move the linearisation towards terminal voltage vd; true while not converged
+  function newtonStep(e, vd) {
+    const target = vjOf(e, vd), old = e.vj || 0, nvt = e.n * VT;
+    let nw = pnjlim(target, old, nvt, nvt * Math.log(nvt / (Math.SQRT2 * e.is)));
+    if (e.vz > 0 && nw < 0) {
+      const vz = vzJunction(e), bvt = NBV * VT;
+      nw = -pnjlim(-nw - vz, -old - vz, bvt, bvt * Math.log(bvt / (Math.SQRT2 * IZT))) - vz;
+    }
+    e.vj = nw;
+    return Math.abs(nw - old) > 1e-9 + 1e-9 * Math.abs(nw) || Math.abs(nw - target) > 1e-6;
+  }
+
   function companion(x, y, y1, dt) {
     y = y || 0;
     if (Number.isFinite(y1)) { const h = x / (2 * dt); return [3 * h, h * (4 * y - y1)]; }
@@ -169,6 +218,11 @@
         if (m.dt) { const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt); g2(e.ca, e.cb, g); inj(e.ca, e.cb, hist); }
         else g2(e.ca, e.cb, 1e-9);
       }
+      else if (isExp(e)) {
+        // linearised at the junction voltage vj: i ≈ i0 + g·(vd − v0)
+        const vj = e.vj || 0, [i0, gj] = junction(e, vj), g = 1 / (e.rs + 1 / gj);
+        g2(e.ca, e.cb, g); inj(e.ca, e.cb, g * (vj + e.rs * i0) - i0);
+      }
       else if (e.t === 'D') {
         if (e.on) { const g = 1 / e.rs; g2(e.ca, e.cb, g); inj(e.ca, e.cb, e.vf * g); }
         else if (e.rev) { const g = 1 / e.rs; g2(e.ca, e.cb, g); inj(e.ca, e.cb, -e.vz * g); } // zener breakdown
@@ -192,6 +246,7 @@
     if (e.t === 'R') return vd / e.r;
     if (e.t === 'V') return (value(e, m) - vd) / e.r;
     if (e.t === 'C') { if (!m.dt) return 0; const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt); return g * vd - hist; }
+    if (isExp(e)) return junction(e, vjOf(e, vd))[0];
     if (e.t === 'D') return e.on ? (vd - e.vf) / e.rs : e.rev ? (vd + e.vz) / e.rs : 0;
     if (e.t === 'L') { if (!m.dt) return vd / rwOf(e); const [k, hist] = companion(e.l, e.il, e.il1, m.dt); return (vd + hist) / (rwOf(e) + k); }
     return 0;
@@ -204,11 +259,20 @@
   const reader = (V) => (node) => { if (node === 0) return 0; const c = node > 0 && curMap ? curMap.get(node) : undefined; return c === undefined ? 0 : V[c] || 0; };
   function commitAll(nl, V) { let rd = null; for (const e of nl) if (e.commit) e.commit(rd || (rd = reader(V))); }
   function solvePoint(N, els, nl, m, maxIter) {
+    // With Shockley diodes: up to 150 Newton iterations. Switching decisions (behavioural parts,
+    // piecewise-linear diodes, conditional elements) are frozen after FREEZE iterations, so a
+    // part that flips back and forth with the diode's operating point (a 555 whose threshold
+    // moves with the supply sag of the LED it drives) can't keep the Newton iteration from settling.
+    const exp = nl.some(isExp), FREEZE = 40;
+    if (exp) maxIter = Math.max(maxIter, 150);
     let V = assemble(N, els, m);
     for (let it = 0; it < maxIter; it++) {
       let changed = false;
       let rd = null;
+      const frozen = exp && it >= FREEZE;
       for (const e of nl) {
+        if (isExp(e)) { if (newtonStep(e, V[e.ca] - V[e.cb])) changed = true; continue; }
+        if (frozen) continue;
         if (e.upd && e.upd(rd || (rd = reader(V)), m)) changed = true;
         if (e.t === 'D') {
           const vd = V[e.ca] - V[e.cb], on = vd > e.vf, rev = e.vz > 0 && -vd > e.vz;
@@ -226,7 +290,7 @@
   function reachable(N, els) {
     const adj = Array.from({ length: N }, () => []);
     for (const e of els) {
-      const conductive = e.off ? false : e.t === 'R' ? e.r < 1e7 : e.t === 'V' ? !(e.cond && !e.cOn) : e.t === 'D' ? e.on || e.rev : e.t === 'C' || e.t === 'L';
+      const conductive = e.off ? false : e.t === 'R' ? e.r < 1e7 : e.t === 'V' ? !(e.cond && !e.cOn) : isExp(e) ? Math.abs(junction(e, e.vj || 0)[0]) > 1e-6 : e.t === 'D' ? e.on || e.rev : e.t === 'C' || e.t === 'L';
       if (conductive) { adj[e.ca].push(e.cb); adj[e.cb].push(e.ca); }
     }
     const reach = new Uint8Array(N);

@@ -87,6 +87,14 @@
     white: { on: '#ffffff', off: '#9a9aa6', vf: 3.0 },
   };
   WB.LEDC = LEDC;
+  // An LED as an exponential (Shockley) diode. vf is the voltage where the old "knee" model
+  // started to conduct; vf + 0.2 V is its forward voltage at 20 mA (red 2.0 V, blue 3.2 V),
+  // including the drop on the series resistance rs. Emission coefficient 2 for red … green
+  // (AlGaInP / GaP), 3 for blue, white and true green (InGaN).
+  WB.ledEl = (a, b, vf, rs, extra) => {
+    const n = vf >= 2.6 ? 3 : 2, vj = vf + 0.2 - 0.02 * rs;
+    return Object.assign({ t: 'D', a, b, vf, rs, is: 0.02 / Math.expm1(vj / (n * 0.025852)), n }, extra || {});
+  };
   const ledBrightness = (i) => WB.clamp(Math.sqrt(Math.max(0, i) / 0.01), 0, 1);
 
   WB.defPart('led', {
@@ -99,7 +107,7 @@
     elements(c) {
       if (c.state.burnt) return [];
       const col = LEDC[c.props.color] || LEDC.red;
-      return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: col.vf, rs: 15 }];
+      return [WB.ledEl(c.n('A'), c.n('K'), col.vf, 15)];
     },
     visualize(c) {
       if (c.state.burnt) return { burnt: true };
@@ -153,7 +161,7 @@
       if (c.state.burnt) return [];
       const an = c.props.common === 'anode';
       const ch = [['R', 1.9], ['G', 2.9], ['B', 2.9]];
-      return ch.map(([id, vf]) => ({ t: 'D', a: an ? c.n('COM') : c.n(id), b: an ? c.n(id) : c.n('COM'), vf, rs: 20, tag: id }));
+      return ch.map(([id, vf]) => WB.ledEl(an ? c.n('COM') : c.n(id), an ? c.n(id) : c.n('COM'), vf, 20, { tag: id }));
     },
     visualize(c) {
       if (c.state.burnt) return { burnt: true };
@@ -581,7 +589,9 @@
   });
 
   // ---------------------------------------------------------------- Diode
-  const DIODES = { '1N4148': { vf: 0.65, rs: 2, label: '1N4148 (small signal)' }, '1N4001': { vf: 0.75, rs: 0.3, label: '1N4001 (rectifier)' }, schottky: { vf: 0.3, rs: 0.5, label: '1N5817 (Schottky)' } };
+  // is / n / rs: the SPICE models commonly published for these parts (Shockley equation);
+  // vf is only the knee voltage of the old straight-line model.
+  const DIODES = { '1N4148': { vf: 0.65, rs: 0.568, is: 2.52e-9, n: 1.752, label: '1N4148 (small signal)' }, '1N4001': { vf: 0.75, rs: 0.0339, is: 14.11e-9, n: 1.984, label: '1N4001 (rectifier)' }, schottky: { vf: 0.3, rs: 0.051, is: 31.7e-6, n: 1.373, label: '1N5817 (Schottky)' } };
   WB.defPart('diode', {
     label: 'Diode', category: 'Passive', prefix: 'D',
     defaults: { model: '1N4148' },
@@ -589,7 +599,7 @@
     bbox: () => [-4, -7, 48, 14],
     summary: (p) => (DIODES[p.props.model] || DIODES['1N4148']).label,
     inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(DIODES).map((k) => [k, DIODES[k].label]) }],
-    elements(c) { const d = DIODES[c.props.model] || DIODES['1N4148']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: d.vf, rs: d.rs }]; },
+    elements(c) { const d = DIODES[c.props.model] || DIODES['1N4148']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: d.vf, rs: d.rs, is: d.is, n: d.n }]; },
     render(p) {
       const big = p.props.model === '1N4001';
       return `<line x1="0" y1="0" x2="40" y2="0" ${LEG}/>
@@ -613,7 +623,7 @@
     bbox: () => [-4, -7, 48, 14],
     summary: (p) => 'Zener ' + (ZENERS[p.props.model] || ZENERS['5V1']).label,
     inspector: [{ key: 'model', label: 'Zener voltage', type: 'select', options: Object.keys(ZENERS).map((k) => [k, ZENERS[k].label]) }],
-    elements(c) { const z = ZENERS[c.props.model] || ZENERS['5V1']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: 0.7, rs: 5, vz: z.vz }]; },
+    elements(c) { const z = ZENERS[c.props.model] || ZENERS['5V1']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: 0.7, rs: 2, vz: z.vz, is: 2e-12, n: 1.2 }]; },
     visualize(c) {
       const e = c.els[0], z = ZENERS[c.props.model] || ZENERS['5V1'];
       if (!e) return {};

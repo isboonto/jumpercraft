@@ -308,7 +308,7 @@
     ],
     elements(c) {
       const an = c.props.common === 'anode', vf = (SEGC[c.props.color] || SEGC.red)[2];
-      return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'DP'].map((s) => ({ t: 'D', a: an ? c.n('COM') : c.n(s), b: an ? c.n(s) : c.n('COM'), vf, rs: 20, tag: s }));
+      return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'DP'].map((s) => WB.ledEl(an ? c.n('COM') : c.n(s), an ? c.n(s) : c.n('COM'), vf, 20, { tag: s }));
     },
     visualize(c) {
       const out = {};
@@ -352,7 +352,7 @@
     elements(c) {
       const vf = (SEGC[c.props.color] || SEGC.red)[2];
       const out = [];
-      for (let i = 1; i <= 10; i++) out.push({ t: 'D', a: c.n('A' + i), b: c.n('K' + i), vf, rs: 20, tag: i });
+      for (let i = 1; i <= 10; i++) out.push(WB.ledEl(c.n('A' + i), c.n('K' + i), vf, 20, { tag: i }));
       return out;
     },
     visualize(c) {
@@ -397,7 +397,7 @@
     ],
     elements(c) {
       if (c.props.iface === 'i2c') return [{ t: 'R', a: c.n('VCC'), b: c.n('GND'), r: 200 }];
-      return [{ t: 'R', a: c.n('VDD'), b: c.n('VSS'), r: 5000 }, { t: 'D', a: c.n('A'), b: c.n('K'), vf: 3.0, rs: 10 }];
+      return [{ t: 'R', a: c.n('VDD'), b: c.n('VSS'), r: 5000 }, WB.ledEl(c.n('A'), c.n('K'), 3.0, 10)];
     },
     visualize(c) {
       const i2c = c.props.iface === 'i2c';

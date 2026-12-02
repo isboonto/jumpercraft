@@ -3,7 +3,7 @@
 // If it can't be loaded (e.g. page opened from file://), the JavaScript
 // solver in circuit.js is used instead.
 (function (WB) {
-  const STRIDE = 15;
+  const STRIDE = 17;
   WB.Native = { ready: false, kind: 'JavaScript' };
 
   async function init() {
@@ -14,10 +14,10 @@
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
       const ex = instance.exports;
-      if (typeof ex.wb_solve !== 'function' || typeof ex.wb_transient !== 'function' || ex.wb_version() < 5) throw new Error('unexpected module version');
+      if (typeof ex.wb_solve !== 'function' || typeof ex.wb_transient !== 'function' || ex.wb_version() < 6) throw new Error('unexpected module version');
 
       // Element layout (see crates/wb-core/src/lib.rs):
-      // [kind, a, b, r, v, duty, hasCond, c1, c2, condMin, wave, freq, amp, x, vPrev]
+      // [kind, a, b, r, v, duty, hasCond, c1, c2, condMin, wave, freq, amp, x, vPrev, is, n]
       const write = (els) => {
         const E = els.length;
         const ptr = ex.wb_input(E * STRIDE);
@@ -40,6 +40,9 @@
           inp[o + 13] = e.t === 'D' ? e.vz || 0 : e.t === 'L' ? e.rw || 0 : 0;
           const prev = e.t === 'C' ? e.vc1 : e.t === 'L' ? e.il1 : undefined;
           inp[o + 14] = Number.isFinite(prev) ? prev : NaN;
+          const shockley = e.t === 'D' && e.is > 0 && e.n > 0;
+          inp[o + 15] = shockley ? e.is : 0;
+          inp[o + 16] = shockley ? e.n : 0;
         }
       };
       // Common head of both outputs: V[N], i[E], ipk[E], i2[E], reach[N]
