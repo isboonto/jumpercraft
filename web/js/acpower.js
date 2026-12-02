@@ -282,7 +282,8 @@
     d.bbox = (pr) => bbox(pr).map((v) => v * k);
     d.render = function () { return `<g transform="scale(${k})">${render.apply(this, arguments)}</g>`; };
   };
-  ['ac3phase', 'load3', 'motor3', 'iprobe'].forEach((t) => enlarge(t, 2));
+  ['ac3phase', 'load3', 'motor3'].forEach((t) => enlarge(t, 2));
+  enlarge('iprobe', 4 / 3);
 
   // ---------------------------------------------------------------- measurement helpers
   // Supply frequency of the circuit: the first AC source / function generator, else 50 Hz.
@@ -435,7 +436,7 @@
       return `${legs([0, 20, 40, 60, 80, 100, 120, 140], 0, -8)}${panel(168, 180, 'PHASOR DIAGRAM')}
         <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#2e5a40"/><circle cx="${cx}" cy="${cy}" r="${R / 2}" fill="none" stroke="#1f3a2a"/>${grid}
         <g class="ph-arrows"></g>
-        <text class="ph-txt" x="116" y="-162" font-size="5.6" fill="#9df5b5" font-family="monospace">Start the simulation</text>
+        <text class="ph-txt" x="153" y="-162" text-anchor="end" font-size="5.6" fill="#9df5b5" font-family="monospace">Start the simulation</text>
         ${[1, 2, 3, 4].map((k) => T((k - 1) * 40 + 10, -20, 5, `CH${k} ${p.props['m' + k] === 'I' ? 'I' : p.props['m' + k] === 'off' ? '—' : 'V'} + −`, PH_COL[k - 1], ' font-weight="700"')).join('')}`;
     },
     liveUpdate(p, g, app) {
@@ -466,7 +467,10 @@
         lines.push({ col, t: `CH${c.k} ${fmt(c.rms, c.m === 'I' ? 'A' : 'V')} ∠${ang >= 0 ? '+' : ''}${ang.toFixed(1)}°` });
       }
       box.innerHTML = s;
-      txt.innerHTML = lines.map((l, j) => `<tspan x="116" dy="${j ? 9 : 0}" fill="${l.col}">${WB.esc(l.t)}</tspan>`).join('') + `<tspan x="116" dy="12" fill="#6fae83">ref CH${ch[0].k} = 0°</tspan><tspan x="116" dy="8" fill="#6fae83">${w.f} Hz</tspan>`;
+      txt.innerHTML = lines.map((l, j) => `<tspan x="153" dy="${j ? 9 : 0}" fill="${l.col}">${WB.esc(l.t)}</tspan>`).join('') + `<tspan x="153" dy="12" fill="#6fae83">ref CH${ch[0].k} = 0°</tspan><tspan x="153" dy="8" fill="#6fae83">${w.f} Hz</tspan>`;
     },
   });
+  // the three-phase instruments, 2× like the parts they measure
+  enlarge('pa3', 2);
+  enlarge('phasor', 2);
 })(window.WB);
