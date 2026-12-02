@@ -37,7 +37,7 @@
           inp[o + 10] = e.shape | 0;
           inp[o + 11] = e.freq || 0;
           inp[o + 12] = e.amp || 0;
-          inp[o + 13] = e.t === 'D' ? e.vz || 0 : e.t === 'L' ? e.rw || 0 : 0;
+          inp[o + 13] = e.t === 'D' ? e.vz || 0 : e.t === 'L' ? e.rw || 0 : e.t === 'V' ? (((e.ph || 0) % 360) + 360) % 360 : 0;
           const prev = e.t === 'C' ? e.vc1 : e.t === 'L' ? e.il1 : undefined;
           inp[o + 14] = Number.isFinite(prev) ? prev : NaN;
         }

@@ -4,7 +4,7 @@
   // 'General' is not a real category: it shows the parts used most often (WB.GENERAL), which also
   // stay in their own categories.
   WB.GENERAL = ['board-uno-r3', 'breadboard-half', 'resistor', 'led', 'rgbled', 'button', 'switch', 'pot', 'ldr', 'buzzer', 'servo', 'capacitor', 'ecap', 'diode', 'npn', 'battery', 'multimeter'];
-  const CATEGORIES = (WB.CATEGORIES = ['General', 'Boards', 'Breadboards', 'Instruments', 'Modulino', 'Output', 'Displays', 'Input', 'Sensors', 'Passive', 'Semiconductors', 'ICs', 'Controlled sources', 'Power', 'Notes']);
+  const CATEGORIES = (WB.CATEGORIES = ['General', 'Boards', 'Breadboards', 'Instruments', 'Modulino', 'Output', 'Displays', 'Input', 'Sensors', 'Passive', 'Semiconductors', 'ICs', 'Controlled sources', 'Power', 'AC power', 'Notes']);
 
   WB.defPart = function (type, d) {
     d.type = type;
@@ -997,7 +997,7 @@
   const TDIV = [[0.01, '10 µs/div'], [0.02, '20 µs/div'], [0.05, '50 µs/div'], [0.1, '100 µs/div'], [0.2, '200 µs/div'], [0.5, '500 µs/div'],
     [1, '1 ms/div'], [2, '2 ms/div'], [5, '5 ms/div'], [10, '10 ms/div'], [20, '20 ms/div'], [50, '50 ms/div'], [100, '100 ms/div'], [200, '200 ms/div'], [500, '500 ms/div'], [1000, '1 s/div']];
   const VDIV = [[0.01, '10 mV/div'], [0.02, '20 mV/div'], [0.05, '50 mV/div'], [0.1, '0.1 V/div'], [0.2, '0.2 V/div'], [0.5, '0.5 V/div'],
-    [1, '1 V/div'], [2, '2 V/div'], [5, '5 V/div'], [10, '10 V/div'], [20, '20 V/div']];
+    [1, '1 V/div'], [2, '2 V/div'], [5, '5 V/div'], [10, '10 V/div'], [20, '20 V/div'], [50, '50 V/div'], [100, '100 V/div'], [200, '200 V/div']];
   const COUPLING = [['DC', 'DC — shows the whole signal'], ['AC', 'AC — removes the DC part']];
   const POS = [4, 3, 2, 1, 0, -1, -2, -3, -4].map((v) => [v, v === 0 ? 'centre' : (v > 0 ? '+' : '') + v + ' div']);
   WB.SCOPE_DIVX = SCOPE.divX;
@@ -1018,19 +1018,20 @@
   // 0.01 % of the level, so a 10 mV ripple on 5 V counts but 1e-12 V of jitter does not.
   const swings = (lo, hi) => hi - lo > Math.max(1e-6, 1e-4 * Math.max(Math.abs(lo), Math.abs(hi)));
   // Per-channel settings; pos = where 0 V sits, in divisions above the screen centre.
+  // Channel n's props: vdiv (CH1) / vdiv2…vdiv4, cpl1…4, pos1…4, inv1…4.
   const chCfg = (p, n) => ({
-    vdiv: +(n === 1 ? p.props.vdiv : p.props.vdiv2) || 1,
-    ac: (n === 1 ? p.props.cpl1 : p.props.cpl2) === 'AC',
-    pos: WB.clamp(Math.round(Number(n === 1 ? p.props.pos1 : p.props.pos2) || 0), -4, 4),
-    inv: !!(n === 1 ? p.props.inv1 : p.props.inv2),
+    vdiv: +(n === 1 ? p.props.vdiv : p.props['vdiv' + n]) || 1,
+    ac: p.props['cpl' + n] === 'AC',
+    pos: WB.clamp(Math.round(Number(p.props['pos' + n]) || 0), -4, 4),
+    inv: !!p.props['inv' + n],
   });
   // Channels set to INV are shown upside down (the samples are negated before drawing).
   function invertData(p, data) {
-    const i1 = !!p.props.inv1, i2 = !!p.props.inv2;
-    if (!i1 && !i2) return data;
+    const inv = [1, 2, 3, 4].filter((n) => p.props['inv' + n]);
+    if (!inv.length) return data;
     const nv = (v) => (v === null || v === undefined ? v : -v);
     const nw = (w) => (w ? { hi: -w.lo, lo: -w.hi, duty: 1 - w.duty, periodMs: w.periodMs } : w);
-    return data.map((s) => Object.assign({}, s, i1 ? { v1: nv(s.v1), w1: nw(s.w1) } : {}, i2 ? { v2: nv(s.v2), w2: nw(s.w2) } : {}));
+    return data.map((s) => { const o = Object.assign({}, s); for (const n of inv) { o['v' + n] = nv(s['v' + n]); o['w' + n] = nw(s['w' + n]); } return o; });
   }
   // X-Y mode: CH1 moves the dot sideways, CH2 up and down (the time base sets how much history is drawn).
   function xyTrace(samples, from, c1, c2) {
@@ -1182,8 +1183,9 @@
     const has = (k) => last[k] !== null && last[k] !== undefined;
     const stats = {};
     let P = 0; // period in ms
+    const chans = [1, 2, 3, 4].filter((n) => has('v' + n));
     if (last.lin) {
-      const key = has('v1') ? 'v1' : 'v2';
+      const key = has('v' + (+p.props.trig || 1)) ? 'v' + (+p.props.trig || 1) : 'v' + (chans[0] || 1);
       const t0 = data[0].t, t1 = last.t;
       const r = risingEdges(data, key, t0, t1);
       if (r.edges.length >= 4) P = (r.edges[r.edges.length - 1] - r.edges[0]) / (r.edges.length - 1);
@@ -1192,11 +1194,11 @@
         if (!((flat && data.length > 100) || data.length >= 5900 || st.frames > 400)) return false; // keep measuring
       }
       const from = P ? t1 - Math.min(t1 - t0, 4 * P) : t0;
-      for (const n of [1, 2]) if (has('v' + n)) stats[n] = chanStats(data, 'v' + n, from, t1);
+      for (const n of chans) stats[n] = chanStats(data, 'v' + n, from, t1);
     } else {
-      const wv = last.w1 || last.w2;
+      const wv = last.w1 || last.w2 || last.w3 || last.w4;
       if (wv) P = wv.periodMs;
-      for (const n of [1, 2]) {
+      for (const n of chans) {
         const k = 'v' + n, w = last['w' + n];
         if (!has(k)) continue;
         if (w) { stats[n] = { avg: last[k], lo: w.lo, hi: w.hi }; continue; }
@@ -1208,12 +1210,12 @@
     scopeAuto.delete(p.id);
     if (P > 0) p.props.tdiv = (TDIV.find(([t]) => t * SCOPE.divX >= 2.5 * P) || TDIV[TDIV.length - 1])[0];
     const parts = [optLabel(TDIV, p.props.tdiv)];
-    for (const n of [1, 2]) {
+    for (const n of [1, 2, 3, 4]) {
       const s = stats[n];
       if (!s) continue;
       const c = chCfg(p, n), off = c.ac ? s.avg : 0;
       const { vdiv, pos } = pickVdiv(s.lo - off, s.hi - off);
-      p.props[n === 1 ? 'vdiv' : 'vdiv2'] = vdiv;
+      p.props[n === 1 ? 'vdiv' : 'vdiv' + n] = vdiv;
       p.props['pos' + n] = pos;
       parts.push(`CH${n} ${optLabel(VDIV, vdiv)}`);
     }
@@ -1224,204 +1226,246 @@
     app.toast(`${p.name} AUTO: ${parts.join(', ')}` + (P > 0 || !Object.keys(stats).length ? '' : ' (no repeating signal found)'));
     return true;
   }
-  // Front-panel controls (part coordinates), to the right of the screen.
-  const PX = 152, PW = 66;
-  const SBTN = [];
-  const pmRow = (y, minus, plus, t) => SBTN.push({ a: minus, x: PX, y, w: 16, h: 13, t: t ? t[0] : '−' }, { a: plus, x: PX + PW - 16, y, w: 16, h: 13, t: t ? t[1] : '+' });
-  pmRow(-219, 'tdiv-', 'tdiv+');
-  for (const [n, y] of [[1, -201], [2, -149]]) {
-    SBTN.push({ a: 'cpl' + n, x: PX + PW - 26, y, w: 26, h: 12, cpl: n });
-    SBTN.push({ a: 'inv' + n, x: PX + 18, y, w: 19, h: 12, inv: n });
-    pmRow(y + 16, 'v' + n + '-', 'v' + n + '+');
-    pmRow(y + 33, 'p' + n + '-', 'p' + n + '+', ['▼', '▲']);
-  }
-  SBTN.push({ a: 'auto', x: PX, y: -96, w: 40, h: 18, t: 'AUTO' });
-  SBTN.push({ a: 'xy', x: PX + 43, y: -96, w: PW - 43, h: 18, xy: true });
+  // Front-panel controls (part coordinates), to the right of the screen. The 4-channel scope has
+  // a second column of channel controls (CH3, CH4) right of the first (CH1, CH2).
+  const PX = 152, PW = 66, COL2 = PW + 12;
+  const CH_COL = ['#ffd23f', '#3fd0ff', '#ff5fd2', '#5dff8a'];
+  const CH_NAME = ['yellow', 'cyan', 'magenta', 'green'];
+  const scopeButtons = (nch) => {
+    const B = [];
+    const pmRow = (x, y, minus, plus, t) => B.push({ a: minus, x, y, w: 16, h: 13, t: t ? t[0] : '−' }, { a: plus, x: x + PW - 16, y, w: 16, h: 13, t: t ? t[1] : '+' });
+    pmRow(PX, -219, 'tdiv-', 'tdiv+');
+    for (let n = 1; n <= nch; n++) {
+      const x = PX + (n > 2 ? COL2 : 0), y = n % 2 ? -201 : -149;
+      B.push({ a: 'cpl' + n, x: x + PW - 26, y, w: 26, h: 12, cpl: n });
+      B.push({ a: 'inv' + n, x: x + 18, y, w: 19, h: 12, inv: n });
+      pmRow(x, y + 16, 'v' + n + '-', 'v' + n + '+');
+      pmRow(x, y + 33, 'p' + n + '-', 'p' + n + '+', ['▼', '▲']);
+    }
+    B.push({ a: 'auto', x: PX, y: -96, w: 40, h: 18, t: 'AUTO' });
+    if (nch === 2) B.push({ a: 'xy', x: PX + 43, y: -96, w: PW - 43, h: 18, xy: true });
+    else B.push({ a: 'trig', x: PX + 43, y: -96, w: PW - 43 + COL2, h: 18, trig: true });
+    return B;
+  };
   const stepOpt = (list, v, d) => {
     const i = list.findIndex((o) => o[0] === +v);
     return list[WB.clamp((i < 0 ? 0 : i) + d, 0, list.length - 1)][0];
   };
-  WB.defPart('scope', {
-    label: 'Oscilloscope', category: 'Instruments', prefix: 'OSC', dynamic: true, interact: 'panel',
-    groundPins: ['GND'], // the probe ground is earthed, as on a real scope
-    defaults: { tdiv: 20, vdiv: 1, vdiv2: 1, cpl1: 'DC', cpl2: 'DC', pos1: 0, pos2: 0 },
-    pins: () => [
-      { id: 'CH1', label: 'CH1 input (yellow trace)', x: 0, y: 0 },
-      { id: 'CH2', label: 'CH2 input (cyan trace)', x: 20, y: 0 },
-      { id: 'GND', label: 'Ground (connect to circuit GND)', x: 40, y: 0, kind: 'gnd' },
-    ],
-    bbox: () => [-122, -242, 349, 246],
-    summary: (p) => `${optLabel(TDIV, p.props.tdiv)}, CH1 ${optLabel(VDIV, p.props.vdiv)} ${p.props.cpl1 || 'DC'}, CH2 ${optLabel(VDIV, p.props.vdiv2)} ${p.props.cpl2 || 'DC'}`,
-    inspector: [
-      { key: 'tdiv', label: 'Time base', type: 'select', options: TDIV, live: true },
-      { key: 'vdiv', label: 'CH1 volts/div', type: 'select', options: VDIV, live: true },
-      { key: 'cpl1', label: 'CH1 coupling', type: 'select', options: COUPLING, live: true },
-      { key: 'pos1', label: 'CH1 position (0 V level)', type: 'select', options: POS, live: true },
-      { key: 'vdiv2', label: 'CH2 volts/div', type: 'select', options: VDIV, live: true },
-      { key: 'cpl2', label: 'CH2 coupling', type: 'select', options: COUPLING, live: true },
-      { key: 'pos2', label: 'CH2 position (0 V level)', type: 'select', options: POS, live: true },
-      { key: 'inv1', label: 'CH1 invert', type: 'select', options: [[false, 'Normal'], [true, 'Inverted (INV)']], live: true },
-      { key: 'inv2', label: 'CH2 invert', type: 'select', options: [[false, 'Normal'], [true, 'Inverted (INV)']], live: true },
-      { key: 'xy', label: 'Display', type: 'select', options: [[false, 'Y-T (voltage against time)'], [true, 'X-Y (CH1 sideways, CH2 up/down)']], live: true },
-    ],
-    elements: (c) => [{ t: 'R', a: c.n('CH1'), b: c.n('GND'), r: 1e6 }, { t: 'R', a: c.n('CH2'), b: c.n('GND'), r: 1e6 }],
-    hit: (lx, ly) => {
-      const b = SBTN.find((q) => lx >= q.x - 1 && lx <= q.x + q.w + 1 && ly >= q.y - 1 && ly <= q.y + q.h + 1);
-      return b ? b.a : null;
-    },
-    panelAction(p, act, app) {
-      const pr = p.props;
-      if (act === 'tdiv-' || act === 'tdiv+') pr.tdiv = stepOpt(TDIV, pr.tdiv, act.endsWith('+') ? 1 : -1);
-      else if (/^v[12][-+]$/.test(act)) { const k = act[1] === '1' ? 'vdiv' : 'vdiv2'; pr[k] = stepOpt(VDIV, pr[k], act.endsWith('+') ? 1 : -1); }
-      else if (/^p[12][-+]$/.test(act)) { const k = 'pos' + act[1]; pr[k] = WB.clamp(Math.round(Number(pr[k]) || 0) + (act.endsWith('+') ? 1 : -1), -4, 4); }
-      else if (act === 'cpl1' || act === 'cpl2') { const k = act; pr[k] = pr[k] === 'AC' ? 'DC' : 'AC'; }
-      else if (act === 'inv1' || act === 'inv2') pr[act] = !pr[act];
-      else if (act === 'xy') pr.xy = !pr.xy;
-      else if (act === 'auto') {
-        if (!app.sim) { app.toast('Start the simulation first — AUTO measures the signals to choose the settings.'); return; }
-        const buf = app.sim.scope && app.sim.scope[p.id];
-        if (buf && buf.length && buf[buf.length - 1].lin) buf.length = 0; // re-measure at full resolution
-        scopeAuto.set(p.id, { frames: 0 });
-      }
-    },
-    render(p) {
-      const { x0, y0, w, h, divX, divY } = SCOPE;
-      const dx = w / divX, dy = h / divY;
-      let grid = '';
-      for (let i = 1; i < divX; i++) grid += `<line x1="${x0 + i * dx}" y1="${y0}" x2="${x0 + i * dx}" y2="${y0 + h}"/>`;
-      for (let j = 1; j < divY; j++) grid += `<line x1="${x0}" y1="${y0 + j * dy}" x2="${x0 + w}" y2="${y0 + j * dy}"/>`;
-      // minor ticks on the centre axes
-      let ticks = '';
-      for (let i = 0; i < divX * 5; i++) { const x = x0 + (i * dx) / 5; ticks += `<line x1="${x}" y1="${y0 + h / 2 - 1.5}" x2="${x}" y2="${y0 + h / 2 + 1.5}"/>`; }
-      for (let j = 0; j < divY * 5; j++) { const y = y0 + (j * dy) / 5; ticks += `<line x1="${x0 + w / 2 - 1.5}" y1="${y}" x2="${x0 + w / 2 + 1.5}" y2="${y}"/>`; }
-      const c1 = chCfg(p, 1), c2 = chCfg(p, 2);
-      const z1 = y0 + h / 2 - c1.pos * dy, z2 = y0 + h / 2 - c2.pos * dy;
-      const short = (s) => s.replace('/div', '');
-      const td = optLabel(TDIV, p.props.tdiv), v1 = optLabel(VDIV, p.props.vdiv), v2 = optLabel(VDIV, p.props.vdiv2);
-      const val = { 'tdiv-': short(td), 'v1-': short(v1), 'v2-': short(v2), 'p1-': 'POS', 'p2-': 'POS' };
-      const btns = SBTN.map((b) => {
-        if (b.inv || b.xy) {
-          const on = b.xy ? !!p.props.xy : (b.inv === 1 ? c1 : c2).inv;
-          return `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${b.xy ? 4 : 2.5}" fill="${on ? '#5a2d6e' : '#232831'}" stroke="${on ? '#d79bff' : '#6a7486'}" stroke-width=".8"/>
-            <text x="${b.x + b.w / 2}" y="${b.y + (b.xy ? 12 : 8.6)}" font-size="${b.xy ? 7 : 5.8}" text-anchor="middle" fill="${on ? '#f0d9ff' : '#cfd5df'}" font-family="sans-serif" font-weight="700">${b.xy ? 'X-Y' : 'INV'}</text></g>`;
+  // shared with other instruments (pin ids of a scope's channels: def.scopeChannels)
+  WB.ScopeKit = { SCOPE, TDIV, VDIV, chCfg, fmtV, swings, chanStats, optLabel };
+  function makeScope(type, nch) {
+    const SBTN = scopeButtons(nch);
+    const extraW = nch > 2 ? COL2 : 0;
+    const chans = Array.from({ length: nch }, (_, i) => i + 1);
+    // the 2-channel scope keeps its pins under the screen; the 4-channel one has them under the panel
+    const pinX = nch > 2 ? (n) => 150 + (n - 1) * 20 : (n) => (n - 1) * 20;
+    const gndX = pinX(nch + 1);
+    const vkey = (n) => (n === 1 ? 'vdiv' : 'vdiv' + n);
+    const defaults = { tdiv: 20 };
+    for (const n of chans) { defaults[vkey(n)] = 1; defaults['cpl' + n] = 'DC'; defaults['pos' + n] = 0; }
+    if (nch > 2) defaults.trig = 1;
+    const inspector = [{ key: 'tdiv', label: 'Time base', type: 'select', options: TDIV, live: true }];
+    for (const n of chans) inspector.push(
+      { key: vkey(n), label: `CH${n} volts/div`, type: 'select', options: VDIV, live: true },
+      { key: 'cpl' + n, label: `CH${n} coupling`, type: 'select', options: COUPLING, live: true },
+      { key: 'pos' + n, label: `CH${n} position (0 V level)`, type: 'select', options: POS, live: true });
+    for (const n of chans) inspector.push({ key: 'inv' + n, label: `CH${n} invert`, type: 'select', options: [[false, 'Normal'], [true, 'Inverted (INV)']], live: true });
+    if (nch === 2) inspector.push({ key: 'xy', label: 'Display', type: 'select', options: [[false, 'Y-T (voltage against time)'], [true, 'X-Y (CH1 sideways, CH2 up/down)']], live: true });
+    else inspector.push({ key: 'trig', label: 'Trigger source', type: 'select', options: chans.map((n) => [n, 'CH' + n + ' (rising edge)']), live: true });
+    WB.defPart(type, {
+      label: nch > 2 ? 'Oscilloscope (4 channels)' : 'Oscilloscope', category: 'Instruments', prefix: 'OSC', dynamic: true, interact: 'panel',
+      scopeChannels: chans.map((n) => 'CH' + n),
+      groundPins: ['GND'], // the probe ground is earthed, as on a real scope
+      defaults,
+      pins: () => chans.map((n) => ({ id: 'CH' + n, label: `CH${n} input (${CH_NAME[n - 1]} trace)`, x: pinX(n), y: 0 }))
+        .concat([{ id: 'GND', label: 'Ground (connect to circuit GND)', x: gndX, y: 0, kind: 'gnd' }]),
+      bbox: () => [-122, -242, 349 + extraW, 246],
+      summary: (p) => `${optLabel(TDIV, p.props.tdiv)}, ` + chans.map((n) => `CH${n} ${optLabel(VDIV, p.props[vkey(n)])} ${p.props['cpl' + n] || 'DC'}`).join(', '),
+      inspector,
+      elements: (c) => chans.map((n) => ({ t: 'R', a: c.n('CH' + n), b: c.n('GND'), r: 1e6 })),
+      hit: (lx, ly) => {
+        const b = SBTN.find((q) => lx >= q.x - 1 && lx <= q.x + q.w + 1 && ly >= q.y - 1 && ly <= q.y + q.h + 1);
+        return b ? b.a : null;
+      },
+      panelAction(p, act, app) {
+        const pr = p.props;
+        if (act === 'tdiv-' || act === 'tdiv+') pr.tdiv = stepOpt(TDIV, pr.tdiv, act.endsWith('+') ? 1 : -1);
+        else if (/^v[1-4][-+]$/.test(act)) { const k = vkey(+act[1]); pr[k] = stepOpt(VDIV, pr[k], act.endsWith('+') ? 1 : -1); }
+        else if (/^p[1-4][-+]$/.test(act)) { const k = 'pos' + act[1]; pr[k] = WB.clamp(Math.round(Number(pr[k]) || 0) + (act.endsWith('+') ? 1 : -1), -4, 4); }
+        else if (/^cpl[1-4]$/.test(act)) pr[act] = pr[act] === 'AC' ? 'DC' : 'AC';
+        else if (/^inv[1-4]$/.test(act)) pr[act] = !pr[act];
+        else if (act === 'xy') pr.xy = !pr.xy;
+        else if (act === 'trig') pr.trig = ((+pr.trig || 1) % nch) + 1;
+        else if (act === 'auto') {
+          if (!app.sim) { app.toast('Start the simulation first — AUTO measures the signals to choose the settings.'); return; }
+          const buf = app.sim.scope && app.sim.scope[p.id];
+          if (buf && buf.length && buf[buf.length - 1].lin) buf.length = 0; // re-measure at full resolution
+          scopeAuto.set(p.id, { frames: 0 });
         }
-        if (b.cpl) {
-          const ac = (b.cpl === 1 ? c1 : c2).ac;
-          return `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2.5" fill="${ac ? '#4a3a1c' : '#203a28'}" stroke="${ac ? '#ffb347' : '#5fc77a'}" stroke-width=".8"/>
-            <text x="${b.x + b.w / 2}" y="${b.y + 8.6}" font-size="6.5" text-anchor="middle" fill="${ac ? '#ffc46b' : '#9fe0a8'}" font-family="sans-serif" font-weight="700">${ac ? 'AC' : 'DC'}</text></g>`;
+      },
+      render(p) {
+        const { x0, y0, w, h, divX, divY } = SCOPE;
+        const dx = w / divX, dy = h / divY;
+        let grid = '';
+        for (let i = 1; i < divX; i++) grid += `<line x1="${x0 + i * dx}" y1="${y0}" x2="${x0 + i * dx}" y2="${y0 + h}"/>`;
+        for (let j = 1; j < divY; j++) grid += `<line x1="${x0}" y1="${y0 + j * dy}" x2="${x0 + w}" y2="${y0 + j * dy}"/>`;
+        // minor ticks on the centre axes
+        let ticks = '';
+        for (let i = 0; i < divX * 5; i++) { const x = x0 + (i * dx) / 5; ticks += `<line x1="${x}" y1="${y0 + h / 2 - 1.5}" x2="${x}" y2="${y0 + h / 2 + 1.5}"/>`; }
+        for (let j = 0; j < divY * 5; j++) { const y = y0 + (j * dy) / 5; ticks += `<line x1="${x0 + w / 2 - 1.5}" y1="${y}" x2="${x0 + w / 2 + 1.5}" y2="${y}"/>`; }
+        const cf = {};
+        for (const n of chans) cf[n] = chCfg(p, n);
+        const short = (t) => t.replace('/div', '');
+        const td = optLabel(TDIV, p.props.tdiv);
+        const val = { 'tdiv-': short(td) };
+        for (const n of chans) { val['v' + n + '-'] = short(optLabel(VDIV, p.props[vkey(n)])); val['p' + n + '-'] = 'POS'; }
+        const btns = SBTN.map((b) => {
+          if (b.inv || b.xy) {
+            const on = b.xy ? !!p.props.xy : cf[b.inv].inv;
+            return `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${b.xy ? 4 : 2.5}" fill="${on ? '#5a2d6e' : '#232831'}" stroke="${on ? '#d79bff' : '#6a7486'}" stroke-width=".8"/>
+              <text x="${b.x + b.w / 2}" y="${b.y + (b.xy ? 12 : 8.6)}" font-size="${b.xy ? 7 : 5.8}" text-anchor="middle" fill="${on ? '#f0d9ff' : '#cfd5df'}" font-family="sans-serif" font-weight="700">${b.xy ? 'X-Y' : 'INV'}</text></g>`;
+          }
+          if (b.trig) {
+            const tn = +p.props.trig || 1;
+            return `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="4" fill="#232831" stroke="${CH_COL[tn - 1]}" stroke-width=".9"/>
+              <text x="${b.x + b.w / 2}" y="${b.y + 12}" font-size="7" text-anchor="middle" fill="${CH_COL[tn - 1]}" font-family="sans-serif" font-weight="700">TRIG CH${tn} ↑</text></g>`;
+          }
+          if (b.cpl) {
+            const ac = cf[b.cpl].ac;
+            return `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2.5" fill="${ac ? '#4a3a1c' : '#203a28'}" stroke="${ac ? '#ffb347' : '#5fc77a'}" stroke-width=".8"/>
+              <text x="${b.x + b.w / 2}" y="${b.y + 8.6}" font-size="6.5" text-anchor="middle" fill="${ac ? '#ffc46b' : '#9fe0a8'}" font-family="sans-serif" font-weight="700">${ac ? 'AC' : 'DC'}</text></g>`;
+          }
+          const auto = b.a === 'auto';
+          let o = `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${auto ? 4 : 2.5}" fill="${auto ? '#2d5fa8' : '#232831'}" stroke="${auto ? '#7fb0ff' : '#6a7486'}" stroke-width=".8"/>
+            <text x="${b.x + b.w / 2}" y="${b.y + (auto ? 12.3 : 9.6)}" font-size="8" text-anchor="middle" fill="#eef1f6" font-family="sans-serif" font-weight="700">${b.t}</text></g>`;
+          if (val[b.a]) o += `<text x="${b.x + PW / 2}" y="${b.y + 9.2}" font-size="${val[b.a] === 'POS' ? 5.5 : 6.5}" text-anchor="middle" fill="${val[b.a] === 'POS' ? '#aab3c2' : '#ffffff'}" font-family="monospace">${val[b.a]}</text>`;
+          return o;
+        }).join('');
+        const head = (x, y, txt, col) => `<text x="${x}" y="${y}" font-size="6.5" fill="${col}" font-family="sans-serif" font-weight="700">${txt}</text>`;
+        // 0 V markers: odd channels on the left of the screen, even ones on the right
+        let marks = '';
+        if (p.props.xy && nch === 2) { const xz = x0 + w / 2 + cf[1].pos * dx; marks = `<path d="M${xz},${y0} l-3.5,-5 h7 z" fill="#ffd23f"/><text x="${xz + 5}" y="${y0 - 1}" font-size="5.5" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`; }
+        else {
+          for (const n of chans) {
+            if (nch === 2 && n === 2) continue;
+            const z = y0 + h / 2 - cf[n].pos * dy, left = n % 2 === 1, off = n > 2 ? 9 : 0;
+            marks += left ? `<path d="M${x0 - 5 - off},${z} l5,-3.5 v7 z" fill="${CH_COL[n - 1]}"/><text x="${x0 - 9 - off}" y="${z + 2}" font-size="5.5" text-anchor="end" fill="${CH_COL[n - 1]}" font-family="sans-serif" font-weight="700">${n}</text>`
+              : `<path d="M${x0 + w + 5 + off},${z} l-5,-3.5 v7 z" fill="${CH_COL[n - 1]}"/><text x="${x0 + w + 8 + off}" y="${z + 2}" font-size="5.5" fill="${CH_COL[n - 1]}" font-family="sans-serif" font-weight="700">${n}</text>`;
+          }
+          marks += `<path d="M${x0 + w / 2},${y0} l-3.5,-5 h7 z" fill="#ff8c42"/><text x="${x0 + w / 2 + 5}" y="${y0 - 1}" font-size="5.5" fill="#ff8c42" font-family="sans-serif" font-weight="700">T</text>`;
         }
-        const auto = b.a === 'auto';
-        let s = `<g style="cursor:pointer"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${auto ? 4 : 2.5}" fill="${auto ? '#2d5fa8' : '#232831'}" stroke="${auto ? '#7fb0ff' : '#6a7486'}" stroke-width=".8"/>
-          <text x="${b.x + b.w / 2}" y="${b.y + (auto ? 12.3 : 9.6)}" font-size="${auto ? 8 : 8}" text-anchor="middle" fill="#eef1f6" font-family="sans-serif" font-weight="700">${b.t}</text></g>`;
-        if (val[b.a]) s += `<text x="${PX + PW / 2}" y="${b.y + 9.2}" font-size="${val[b.a] === 'POS' ? 5.5 : 6.5}" text-anchor="middle" fill="${val[b.a] === 'POS' ? '#aab3c2' : '#ffffff'}" font-family="monospace">${val[b.a]}</text>`;
-        return s;
-      }).join('');
-      const head = (y, txt, col) => `<text x="${PX}" y="${y}" font-size="6.5" fill="${col}" font-family="sans-serif" font-weight="700">${txt}</text>`;
-      return `<rect x="-120" y="-240" width="345" height="242" rx="9" fill="#3b4250" stroke="#1d2129"/>
-        <rect x="${PX - 6}" y="-234" width="${PW + 12}" height="168" rx="5" fill="#333946" stroke="#2a2f3a"/>
-        <rect x="${x0 - 5}" y="${y0 - 5}" width="${w + 10}" height="${h + 10}" rx="4" fill="#0b0f0c"/>
-        <g stroke="#1f3a2a" stroke-width=".6">${grid}</g>
-        <g stroke="#2e5a40" stroke-width=".6">${ticks}</g>
-        <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#2e5a40" stroke-width=".8"/>
-        ${p.props.xy ? (() => { const xz = x0 + w / 2 + c1.pos * dx; return `<path d="M${xz},${y0} l-3.5,-5 h7 z" fill="#ffd23f"/><text x="${xz + 5}" y="${y0 - 1}" font-size="5.5" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`; })()
-          : `<path d="M${x0 - 5},${z1} l5,-3.5 v7 z" fill="#ffd23f"/><text x="${x0 - 9}" y="${z1 + 2}" font-size="5.5" text-anchor="end" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text><path d="M${x0 + w / 2},${y0} l-3.5,-5 h7 z" fill="#ff8c42"/><text x="${x0 + w / 2 + 5}" y="${y0 - 1}" font-size="5.5" fill="#ff8c42" font-family="sans-serif" font-weight="700">T</text>`}
-        <path d="M${x0 + w + 5},${z2} l-5,-3.5 v7 z" fill="#3fd0ff"/><text x="${x0 + w + 8}" y="${z2 + 2}" font-size="5.5" fill="#3fd0ff" font-family="sans-serif" font-weight="700">2</text>
-        <path class="tr2" d="" fill="none" stroke="#3fd0ff" stroke-width="1.4" stroke-linejoin="round"/>
-        <path class="tr1" d="" fill="none" stroke="#ffd23f" stroke-width="1.4" stroke-linejoin="round"/>
-        <text class="scope-msg" x="${x0 + w / 2}" y="${y0 + h / 2 - 6}" font-size="8" text-anchor="middle" fill="#4f8a65" font-family="sans-serif">Start the simulation to see signals</text>
-        <text class="scope-speed" x="${x0 + w - 3}" y="${y0 + 9}" font-size="6" text-anchor="end" fill="#7fbf95" font-family="monospace"></text>
-        <text x="${x0}" y="${y0 + h + 13}" font-size="7" fill="#d8dde6" font-family="monospace">${p.props.xy ? 'X-Y' : td}  <tspan fill="#ffd23f">${p.props.xy ? 'X=' : ''}CH1 ${v1} ${c1.ac ? 'AC' : 'DC'}${c1.inv ? ' INV' : ''}</tspan>  <tspan fill="#3fd0ff">${p.props.xy ? 'Y=' : ''}CH2 ${v2} ${c2.ac ? 'AC' : 'DC'}${c2.inv ? ' INV' : ''}</tspan></text>
-        <text class="ro1" x="${x0}" y="${y0 + h + 24}" font-size="7" fill="#ffd23f" font-family="monospace">CH1 —</text>
-        <text class="ro2" x="${x0}" y="${y0 + h + 35}" font-size="7" fill="#3fd0ff" font-family="monospace">CH2 —</text>
-        <text x="${PX + PW / 2}" y="-223" font-size="5.5" text-anchor="middle" fill="#cfd5df" font-family="sans-serif" font-weight="700">TIME / DIV</text>
-        ${head(-192, 'CH1', '#ffd23f')}${head(-140, 'CH2', '#3fd0ff')}
-        ${btns}
-        <text x="${PX + PW}" y="-60" font-size="7" text-anchor="end" fill="#9aa5b6" font-family="sans-serif" font-weight="700">SCOPE</text>
-        <text x="${PX + PW}" y="-51" font-size="5" text-anchor="end" fill="#7d8798" font-family="sans-serif">click the buttons</text>
-        <circle cx="0" cy="-13" r="5.5" fill="#111" stroke="#ffd23f" stroke-width="2"/><circle cx="20" cy="-13" r="5.5" fill="#111" stroke="#3fd0ff" stroke-width="2"/><circle cx="40" cy="-13" r="5.5" fill="#111" stroke="#888" stroke-width="2"/>
-        <circle cx="0" cy="-13" r="1.6" fill="#555"/><circle cx="20" cy="-13" r="1.6" fill="#555"/><circle cx="40" cy="-13" r="1.6" fill="#555"/>
-        <text x="0" y="-22.5" font-size="5.5" text-anchor="middle" fill="#ffd23f" font-family="sans-serif" font-weight="700">CH1</text><text x="20" y="-22.5" font-size="5.5" text-anchor="middle" fill="#3fd0ff" font-family="sans-serif" font-weight="700">CH2</text><text x="40" y="-22.5" font-size="5.5" text-anchor="middle" fill="#ddd" font-family="sans-serif" font-weight="700">⏚ GND</text>
-        <path d="M0,-7.5 V0" stroke="#ffd23f" stroke-width="2"/><path d="M20,-7.5 V0" stroke="#3fd0ff" stroke-width="2"/><path d="M40,-7.5 V0" stroke="#222" stroke-width="2"/>`;
-    },
-    // Called every frame while simulating: redraw the traces from captured samples.
-    liveUpdate(p, g, app) {
-      const raw = app.sim && app.sim.scope && app.sim.scope[p.id];
-      const msg = g.querySelector('.scope-msg');
-      const st = g.querySelector('.scope-speed');
-      if (!raw || !raw.length) return;
-      const data = invertData(p, raw);
-      if (scopeAuto.has(p.id) && autoStep(p, data, app)) return;
-      if (msg) msg.textContent = '';
-      const W = (+p.props.tdiv || 20) * SCOPE.divX;
-      if (p.props.xy) {
-        const c1 = chCfg(p, 1), c2 = chCfg(p, 2), last = data[data.length - 1];
-        const from = last.t - W;
-        const offs = {};
-        for (const n of [1, 2]) { const c = n === 1 ? c1 : c2; offs[n] = c.ac ? chanStats(data, 'v' + n, from, last.t).avg : 0; }
-        const shifted = offs[1] || offs[2] ? data.map((s) => Object.assign({}, s, { v1: s.v1 == null ? s.v1 : s.v1 - offs[1], v2: s.v2 == null ? s.v2 : s.v2 - offs[2] })) : data;
-        g.querySelector('.tr2').setAttribute('d', '');
-        g.querySelector('.tr1').setAttribute('d', xyTrace(shifted, from, c1, c2));
-        const ok1 = last.v1 !== null && last.v1 !== undefined, ok2 = last.v2 !== null && last.v2 !== undefined;
-        const rng = (k) => { let lo = Infinity, hi = -Infinity; for (const s of data) if (s.t >= from && s[k] != null) { lo = Math.min(lo, s[k]); hi = Math.max(hi, s[k]); } return Number.isFinite(lo) ? `${fmtV(lo)} … ${fmtV(hi)}` : '—'; };
-        g.querySelector('.ro1').textContent = ok1 ? `X (CH1) ${rng('v1')}` : 'X: CH1 not connected';
-        g.querySelector('.ro2').textContent = ok2 ? `Y (CH2) ${rng('v2')}` : 'Y: CH2 not connected';
-        if (st) st.textContent = 'X-Y';
-        return;
-      }
-      const cfg = { 1: chCfg(p, 1), 2: chCfg(p, 2) };
-      const last = data[data.length - 1];
-      const autoTxt = scopeAuto.has(p.id) ? 'AUTO… ' : '';
-      if (last.lin) {
-        // Time-domain samples: trigger on a rising edge of CH1 (else CH2) and put it at the screen centre.
-        const now = last.t;
-        const key = last.v1 !== null ? 'v1' : 'v2';
-        const trig = risingEdges(data, key, now - 2 * W, now);
-        const usable = trig.edges.filter((t) => t <= now - W / 2 && t >= now - 1.5 * W);
-        const t0 = usable.length ? usable[usable.length - 1] - W / 2 : now - W;
-        const from = now - Math.max(W, 1) - W;
-        for (const n of [1, 2]) {
-          const k = 'v' + n, c = cfg[n];
+        if (nch === 2) { const z2 = y0 + h / 2 - cf[2].pos * dy; marks += `<path d="M${x0 + w + 5},${z2} l-5,-3.5 v7 z" fill="#3fd0ff"/><text x="${x0 + w + 8}" y="${z2 + 2}" font-size="5.5" fill="#3fd0ff" font-family="sans-serif" font-weight="700">2</text>`; }
+        const traces = chans.slice().reverse().map((n) => `<path class="tr${n}" d="" fill="none" stroke="${CH_COL[n - 1]}" stroke-width="1.4" stroke-linejoin="round"/>`).join('');
+        const setting = chans.map((n) => `<tspan fill="${CH_COL[n - 1]}">${p.props.xy && n === 1 ? 'X=' : p.props.xy && n === 2 ? 'Y=' : ''}CH${n} ${optLabel(VDIV, p.props[vkey(n)])} ${cf[n].ac ? 'AC' : 'DC'}${cf[n].inv ? ' INV' : ''}</tspan>`).join('  ');
+        // readouts: below the screen (4 channels: two columns)
+        const ro = chans.map((n) => {
+          const x = nch > 2 ? x0 + ((n - 1) % 2) * 128 : x0, y = y0 + h + 24 + (nch > 2 ? Math.floor((n - 1) / 2) : n - 1) * 11;
+          return `<text class="ro${n}" x="${x}" y="${y}" font-size="${nch > 2 ? 6 : 7}" fill="${CH_COL[n - 1]}" font-family="monospace">CH${n} —</text>`;
+        }).join('');
+        const jacks = chans.map((n) => `<circle cx="${pinX(n)}" cy="-13" r="5.5" fill="#111" stroke="${CH_COL[n - 1]}" stroke-width="2"/><circle cx="${pinX(n)}" cy="-13" r="1.6" fill="#555"/><text x="${pinX(n)}" y="-22.5" font-size="5.5" text-anchor="middle" fill="${CH_COL[n - 1]}" font-family="sans-serif" font-weight="700">CH${n}</text><path d="M${pinX(n)},-7.5 V0" stroke="${CH_COL[n - 1]}" stroke-width="2"/>`).join('')
+          + `<circle cx="${gndX}" cy="-13" r="5.5" fill="#111" stroke="#888" stroke-width="2"/><circle cx="${gndX}" cy="-13" r="1.6" fill="#555"/><text x="${gndX}" y="-22.5" font-size="5.5" text-anchor="middle" fill="#ddd" font-family="sans-serif" font-weight="700">⏚ GND</text><path d="M${gndX},-7.5 V0" stroke="#222" stroke-width="2"/>`;
+        return `<rect x="-120" y="-240" width="${345 + extraW}" height="242" rx="9" fill="#3b4250" stroke="#1d2129"/>
+          <rect x="${PX - 6}" y="-234" width="${PW + 12 + extraW}" height="168" rx="5" fill="#333946" stroke="#2a2f3a"/>
+          <rect x="${x0 - 5}" y="${y0 - 5}" width="${w + 10}" height="${h + 10}" rx="4" fill="#0b0f0c"/>
+          <g stroke="#1f3a2a" stroke-width=".6">${grid}</g>
+          <g stroke="#2e5a40" stroke-width=".6">${ticks}</g>
+          <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#2e5a40" stroke-width=".8"/>
+          ${marks}${traces}
+          <text class="scope-msg" x="${x0 + w / 2}" y="${y0 + h / 2 - 6}" font-size="8" text-anchor="middle" fill="#4f8a65" font-family="sans-serif">Start the simulation to see signals</text>
+          <text class="scope-speed" x="${x0 + w - 3}" y="${y0 + 9}" font-size="6" text-anchor="end" fill="#7fbf95" font-family="monospace"></text>
+          <text x="${x0}" y="${y0 + h + 13}" font-size="${nch > 2 ? 6 : 7}" fill="#d8dde6" font-family="monospace">${p.props.xy ? 'X-Y' : td}  ${setting}</text>
+          ${ro}
+          <text x="${PX + PW / 2}" y="-223" font-size="5.5" text-anchor="middle" fill="#cfd5df" font-family="sans-serif" font-weight="700">TIME / DIV</text>
+          ${chans.map((n) => head(PX + (n > 2 ? COL2 : 0), n % 2 ? -192 : -140, 'CH' + n, CH_COL[n - 1])).join('')}
+          ${btns}
+          <text x="${PX + PW + extraW}" y="-60" font-size="7" text-anchor="end" fill="#9aa5b6" font-family="sans-serif" font-weight="700">${nch > 2 ? 'SCOPE · 4 CH' : 'SCOPE'}</text>
+          <text x="${PX + PW + extraW}" y="-51" font-size="5" text-anchor="end" fill="#7d8798" font-family="sans-serif">click the buttons</text>
+          ${jacks}`;
+      },
+      // Called every frame while simulating: redraw the traces from captured samples.
+      liveUpdate(p, g, app) {
+        const raw = app.sim && app.sim.scope && app.sim.scope[p.id];
+        const msg = g.querySelector('.scope-msg');
+        const st = g.querySelector('.scope-speed');
+        if (!raw || !raw.length) return;
+        const data = invertData(p, raw);
+        if (scopeAuto.has(p.id) && autoStep(p, data, app)) return;
+        if (msg) msg.textContent = '';
+        const W = (+p.props.tdiv || 20) * SCOPE.divX;
+        if (p.props.xy && nch === 2) {
+          const c1 = chCfg(p, 1), c2 = chCfg(p, 2), last = data[data.length - 1];
+          const from = last.t - W;
+          const offs = {};
+          for (const n of [1, 2]) { const c = n === 1 ? c1 : c2; offs[n] = c.ac ? chanStats(data, 'v' + n, from, last.t).avg : 0; }
+          const shifted = offs[1] || offs[2] ? data.map((s) => Object.assign({}, s, { v1: s.v1 == null ? s.v1 : s.v1 - offs[1], v2: s.v2 == null ? s.v2 : s.v2 - offs[2] })) : data;
+          g.querySelector('.tr2').setAttribute('d', '');
+          g.querySelector('.tr1').setAttribute('d', xyTrace(shifted, from, c1, c2));
+          const ok1 = last.v1 !== null && last.v1 !== undefined, ok2 = last.v2 !== null && last.v2 !== undefined;
+          const rng = (k) => { let lo = Infinity, hi = -Infinity; for (const s of data) if (s.t >= from && s[k] != null) { lo = Math.min(lo, s[k]); hi = Math.max(hi, s[k]); } return Number.isFinite(lo) ? `${fmtV(lo)} … ${fmtV(hi)}` : '—'; };
+          g.querySelector('.ro1').textContent = ok1 ? `X (CH1) ${rng('v1')}` : 'X: CH1 not connected';
+          g.querySelector('.ro2').textContent = ok2 ? `Y (CH2) ${rng('v2')}` : 'Y: CH2 not connected';
+          if (st) st.textContent = 'X-Y';
+          return;
+        }
+        const cfg = {};
+        for (const n of chans) cfg[n] = chCfg(p, n);
+        const last = data[data.length - 1];
+        const has = (n) => last['v' + n] !== null && last['v' + n] !== undefined;
+        // trigger: the chosen channel (4 channels) or CH1, else the first connected channel
+        const tn = has(+p.props.trig || 1) ? +p.props.trig || 1 : chans.find(has) || 1;
+        const autoTxt = scopeAuto.has(p.id) ? 'AUTO… ' : '';
+        const short4 = nch > 2;
+        if (last.lin) {
+          // Time-domain samples: trigger on a rising edge and put it at the screen centre.
+          const now = last.t;
+          const trig = risingEdges(data, 'v' + tn, now - 2 * W, now);
+          const usable = trig.edges.filter((t) => t <= now - W / 2 && t >= now - 1.5 * W);
+          const t0 = usable.length ? usable[usable.length - 1] - W / 2 : now - W;
+          const from = now - Math.max(W, 1) - W;
+          for (const n of chans) {
+            const k = 'v' + n, c = cfg[n];
+            const tr = g.querySelector('.tr' + n), ro = g.querySelector('.ro' + n);
+            if (!has(n)) { tr.setAttribute('d', ''); ro.textContent = `CH${n} not connected`; continue; }
+            const s = chanStats(data, k, from, now);
+            tr.setAttribute('d', linTrace(data, k, t0, W, yMap(c, c.ac ? s.avg : 0)));
+            const sw = swings(s.lo, s.hi);
+            // an AC signal's average is ~0 up to round-off; don't print that as "3 µV avg"
+            const avg = sw && Math.abs(s.avg) < 1e-3 * (s.hi - s.lo) ? 0 : s.avg;
+            let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(s.rms) + 'rms' : fmtV(avg) + ' avg');
+            if (sw) txt += `  ${fmtV(s.hi - s.lo)}pp`;
+            if (s.freq) txt += `  ${WB.fmtHz(s.freq)}`;
+            if (c.ac && !short4) txt += `  (DC ${fmtV(avg)})`;
+            ro.textContent = txt;
+          }
+          const sp = app.results && app.results.analog ? app.results.analog.speed : 1;
+          if (st) st.textContent = autoTxt + (usable.length ? 'TRIG ' : 'ROLL ') + (sp < 0.95 ? `slow-mo ${Math.max(1, Math.round(sp * 100))}%` : '');
+          return;
+        }
+        // One sample per frame (DC / PWM circuits without capacitors).
+        const now = performance.now() - app.sim.t0;
+        const tc = digitalTrigger(data, tn, now, W);
+        const end = tc === null ? now : tc + W / 2;
+        for (const n of chans) {
+          const k = 'v' + n, wk = 'w' + n, c = cfg[n], v = last[k], wv = last[wk];
           const tr = g.querySelector('.tr' + n), ro = g.querySelector('.ro' + n);
-          if (last[k] === null || last[k] === undefined) { tr.setAttribute('d', ''); ro.textContent = `CH${n} not connected`; continue; }
-          const s = chanStats(data, k, from, now);
-          tr.setAttribute('d', linTrace(data, k, t0, W, yMap(c, c.ac ? s.avg : 0)));
-          const sw = swings(s.lo, s.hi);
-          // an AC signal's average is ~0 up to round-off; don't print that as "3 µV avg"
-          const avg = sw && Math.abs(s.avg) < 1e-3 * (s.hi - s.lo) ? 0 : s.avg;
-          let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(s.rms) + 'rms' : fmtV(avg) + ' avg');
-          if (sw) txt += `  ${fmtV(s.hi - s.lo)}pp`;
-          if (s.freq) txt += `  ${WB.fmtHz(s.freq)}`;
-          if (c.ac) txt += `  (DC ${fmtV(avg)})`;
+          if (v === null || v === undefined) { tr.setAttribute('d', ''); ro.textContent = `CH${n} not connected`; continue; }
+          let off = 0;
+          if (c.ac) {
+            if (wv) off = v; // v is the PWM average
+            else { let sm = 0, m = 0; for (const x of data) if (x.t >= now - W && x[k] !== null) { sm += x[k]; m++; } off = m ? sm / m : v; }
+          }
+          tr.setAttribute('d', scopeTrace(data, k, wk, end, W, yMap(c, off)));
+          let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(wv ? (wv.hi - wv.lo) * Math.sqrt(wv.duty * (1 - wv.duty)) : 0) + 'rms' : fmtV(v) + ' avg');
+          if (wv) txt += `  ${Math.round(1000 / wv.periodMs)} Hz  ${Math.round(wv.duty * 100)}%  ${fmtV(wv.hi - wv.lo)}pp`;
+          if (c.ac && !short4) txt += `  (DC ${fmtV(v)})`;
           ro.textContent = txt;
         }
-        const sp = app.results && app.results.analog ? app.results.analog.speed : 1;
-        if (st) st.textContent = autoTxt + (usable.length ? 'TRIG ' : 'ROLL ') + (sp < 0.95 ? `slow-mo ${Math.max(1, Math.round(sp * 100))}%` : '');
-        return;
-      }
-      // One sample per frame (DC / PWM circuits without capacitors).
-      const now = performance.now() - app.sim.t0;
-      // Trigger like the analog view: the latest rising edge of CH1 (else CH2) with half a screen
-      // after it is put at the screen centre, so repeating signals stand still. Without one: roll.
-      const tc = digitalTrigger(data, last.v1 !== null && last.v1 !== undefined ? 1 : 2, now, W);
-      const end = tc === null ? now : tc + W / 2;
-      for (const n of [1, 2]) {
-        const k = 'v' + n, wk = 'w' + n, c = cfg[n], v = last[k], wv = last[wk];
-        const tr = g.querySelector('.tr' + n), ro = g.querySelector('.ro' + n);
-        if (v === null || v === undefined) { tr.setAttribute('d', ''); ro.textContent = `CH${n} not connected`; continue; }
-        let off = 0;
-        if (c.ac) {
-          if (wv) off = v; // v is the PWM average
-          else { let s = 0, m = 0; for (const x of data) if (x.t >= now - W && x[k] !== null) { s += x[k]; m++; } off = m ? s / m : v; }
-        }
-        tr.setAttribute('d', scopeTrace(data, k, wk, end, W, yMap(c, off)));
-        let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(wv ? (wv.hi - wv.lo) * Math.sqrt(wv.duty * (1 - wv.duty)) : 0) + 'rms' : fmtV(v) + ' avg');
-        if (wv) txt += `  ${Math.round(1000 / wv.periodMs)} Hz  ${Math.round(wv.duty * 100)}%  ${fmtV(wv.hi - wv.lo)}pp`;
-        if (c.ac) txt += `  (DC ${fmtV(v)})`;
-        ro.textContent = txt;
-      }
-      if (st) st.textContent = autoTxt + (tc === null ? '' : 'TRIG');
-    },
-  });
+        if (st) st.textContent = autoTxt + (tc === null ? '' : 'TRIG');
+      },
+    });
+  }
+  makeScope('scope', 2);
+  makeScope('scope4', 4);
 
   // ---------------------------------------------------------------- Bode plotter
   // A frequency-response analyser: OUT drives the circuit's input with a small sine, IN measures

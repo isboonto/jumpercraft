@@ -107,6 +107,7 @@
   // Source voltage at time t (s). shape: 1 sine, 2 square, 3 triangle, 4 sawtooth; PWM uses freq.
   const frac = (x) => x - Math.floor(x);
   function srcAt(e, t) {
+    if (e.ph && e.shape && e.freq > 0) t += e.ph / (360 * e.freq); // phase shift in degrees (three-phase supplies)
     switch (e.shape | 0) {
       case 1: return e.v + e.amp * Math.sin(2 * Math.PI * e.freq * t);
       case 2: return e.v + (frac(t * e.freq) < 0.5 ? e.amp : -e.amp);
@@ -126,7 +127,7 @@
   // Source voltage averaged over the step (t - dt, t]: PWM and square waves use the exact part of the
   // step they are high (so their average does not depend on the step size), others the value at t.
   function srcStep(e, t, dt) {
-    if ((e.shape | 0) === 2) return e.v + e.amp * (2 * onFraction(t - dt, t, e.freq, 0.5) - 1);
+    if ((e.shape | 0) === 2) { const s = e.ph && e.freq > 0 ? e.ph / (360 * e.freq) : 0; return e.v + e.amp * (2 * onFraction(t + s - dt, t + s, e.freq, 0.5) - 1); }
     if (!e.shape && e.duty != null) return e.v * onFraction(t - dt, t, e.freq > 0 ? e.freq : 490, e.duty);
     return srcAt(e, t);
   }
