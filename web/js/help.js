@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.1.0';
+  WB.VERSION = '1.1.1';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -302,6 +302,7 @@
       </ul>
       <h3>What's new in 1.1</h3>
       <ul>
+        <li>1.1.1: the three-phase source, three-phase load and motor, the three-phase power analyzer and the phasor diagram are drawn <b>twice as big</b> (easier to read next to the oscilloscope), the current probe a third bigger; the phasor diagram's readout stays inside its screen, and a neutral current of zero reads 0 A.</li>
         <li><b>AC power and three-phase circuits</b> (Parts → AC power): single- and three-phase AC sources, R-L-C loads rated in watts and power factor, single- and three-phase induction motors, a power-factor-correction capacitor, star (Y) and delta (Δ) three-phase loads (balanced or unbalanced), an ideal transformer, a current probe, a <b>power meter</b> (P, Q, S, PF), a <b>three-phase power analyzer</b> (per phase, totals, line voltages, neutral current, two-wattmeter method) and a <b>phasor diagram</b>.</li>
         <li>A <b>4-channel oscilloscope</b> (the 2-channel one is still there), and both scopes go up to <b>200 V/div</b> for mains voltages.</li>
         <li>Four new examples under <b>AC power &amp; three-phase</b>.</li>
