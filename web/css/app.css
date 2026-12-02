@@ -791,3 +791,5 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #pcb-wrap .pcb-drc-item:hover { background: #26303a; }
 #pcb-wrap .pcb-drc-item.k-short { color: #ff6b6b; }
 #pcb-wrap .pcb-drc-item.k-open { color: #ffd43b; }
+
+body.is-desktop .web-only { display: none; }

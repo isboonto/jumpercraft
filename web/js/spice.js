@@ -128,7 +128,7 @@
     const parts = app.project.parts.filter((p) => PARTS[p.type] && !PARTS[p.type].holes && !PARTS[p.type].annotation);
     for (const p of parts) {
       const def = PARTS[p.type];
-      if (p.type === 'scope') {
+      if (def.scopeChannels) {
         scopes.push(p);
         scopeWindow = Math.max(scopeWindow, (10 * (+p.props.tdiv || 20)) / 1000);
       }
@@ -234,7 +234,7 @@
     } else analysis = '.op';
     const probes = scopes.map((s) => {
       const ch = (pin) => { const n = byPart(s, pin); return n && !/^NC/.test(n) ? `V(${n})` : '—'; };
-      return `* ${s.name}: CH1 = ${ch('CH1')}, CH2 = ${ch('CH2')}  (${s.props.tdiv >= 1 ? s.props.tdiv + ' ms' : s.props.tdiv * 1000 + ' µs'}/div)`;
+      return `* ${s.name}: ${PARTS[s.type].scopeChannels.map((id) => id + ' = ' + ch(id)).join(', ')}  (${s.props.tdiv >= 1 ? s.props.tdiv + ' ms' : s.props.tdiv * 1000 + ' µs'}/div)`;
     });
     const meters = parts.filter((p) => p.type === 'multimeter').map((p) => `* ${p.name}: ${p.props.mode || 'V'} between ${byPart(p, String(p.props.mode || 'V').startsWith('A') ? 'A' : 'V') || '—'} and ${byPart(p, 'COM') || '—'}`);
     if (bode) meters.push(`* ${bode.name}: Bode plot = V(${byPart(bode, 'IN') || '?'}) in dB and phase (its OUT source ${byPart(bode, 'OUT') || '?'} has AC 1)`);

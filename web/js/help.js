@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0';
+  WB.VERSION = '1.1.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -32,6 +32,7 @@
     if (kind === 'feature') return base + 'issues/new?template=feature_request.yml';
     if (kind === 'contribute') return LINKS.contribute;
     if (kind === 'sponsor') return LINKS.sponsor;
+    if (kind === 'download') return LINKS.releases + '/latest'; // the newest final release's page
     return LINKS.issues;
   };
   const LOGO = '<svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="10" r="1.3" fill="currentColor"/><circle cx="11" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="14" r="1.3" fill="currentColor"/><path d="M7 10 C 9 16, 13 16, 15 14" fill="none" stroke="#ffb020" stroke-width="1.8" stroke-linecap="round"/></svg>';
@@ -125,13 +126,25 @@
         <li><b>Oscilloscope</b>: connect <b>CH1</b>/<b>CH2</b> to the signals (and <b>GND</b> to circuit ground). Its front panel has clickable buttons, also while simulating:
           <ul>
             <li><b>TIME / DIV − +</b>: time base, 10 µs to 1 s per division.</li>
-            <li><b>CH1 / CH2 − +</b>: volts per division for each channel, 10 mV to 20 V.</li>
+            <li><b>CH1 / CH2 − +</b>: volts per division for each channel, 10 mV to 200 V (50–200 V/div for mains voltages).</li>
             <li><b>DC / AC</b>: coupling. <b>DC</b> shows the whole signal; <b>AC</b> removes the DC part, so you can zoom in on small ripple riding on a DC voltage (for example a power-supply ripple). In AC the readout shows the rms of the AC part and the DC level in brackets.</li>
             <li><b>▼ POS ▲</b>: moves the channel's 0 V level (the coloured arrow at the screen edge) up or down.</li>
             <li><b>AUTO</b>: measures the signals and picks a time base that shows 2–5 periods, plus the volts/div for each channel; <b>0 V stays on the centre line</b> (move it with POS ▲ ▼).</li>
           </ul>
           The same settings are in the inspector and the settings dialog (double-click the scope away from its buttons). The trace triggers on a rising edge of CH1 (CH2 if CH1 is not connected) and puts it at the <b>centre of the screen</b>, marked by the orange <b>T</b> at the top, so repeating signals stand still — this works for Arduino PWM and digital signals too. Without an edge the trace rolls. Below the screen: average (or AC rms), peak-to-peak and frequency.
           For fast signals the analog part of the simulation runs in <b>slow motion</b> (shown on the scope and next to the run time) so every point can be calculated.</li>
+        <li><b>4-channel oscilloscope</b> (Parts → Instruments): the same scope with <b>CH1–CH4</b> (yellow, cyan, magenta, green) — for example the three phases of a three-phase supply plus a current. Each channel has its own volts/div, DC/AC, POS and INV; <b>TRIG</b> picks the channel it triggers on (it falls back to the first connected channel). It has no X-Y mode — use the 2-channel scope for that.</li>
+      </ul>
+      <h3>AC power, power factor and three-phase circuits</h3>
+      <ul>
+        <li><b>Sources</b> (Parts → AC power): the <b>AC source</b> is a mains outlet (230 V rms, 50 Hz by default, with a phase angle); the <b>three-phase source</b> gives L1, L2, L3 and N (400 V between lines = 230 V to neutral, sequence L1-L2-L3 or reversed). Their neutral is earthed, like the scope's GND.</li>
+        <li><b>Loads</b> are rated the way they are on a nameplate: real power <b>P</b> and <b>power factor</b> at a rated voltage and frequency — lagging (inductive, an R-L load), leading (capacitive) or unity. The <b>induction motor</b> (single- and three-phase) is a lagging load. The <b>PF-correction capacitor</b> is rated in var. The <b>three-phase load</b> is connected in <b>star (Y)</b> — its N pin is the star point — or <b>delta (Δ)</b>, balanced or with a separate power for each phase.</li>
+        <li><b>Power meter</b> (wattmeter): current coil <b>I+ → I−</b> in series, voltage coil <b>V+ / V−</b> across the load. It shows <b>P</b> (W), <b>Q</b> (var, + for lagging), <b>S</b> (VA), the power factor and angle, V and I rms — measured over whole periods of the supply, like a real power analyzer.</li>
+        <li><b>Three-phase power analyzer</b>: put it in the three lines (L1 in → L1 out, …) and connect N to the neutral, or leave N open for a 3-wire system (phase voltages are then taken to the meter's own star point). It shows each phase's V, I, P, Q and PF, the totals, the line voltages, the neutral current and the <b>two-wattmeter</b> readings W1 and W2 (W1 + W2 = P in any 3-wire system).</li>
+        <li><b>Transformer</b>: ideal, set by its primary and secondary voltage; S1 is in phase with P1. Connect one secondary pin to ground if a scope should look at it.</li>
+        <li><b>Current probe</b>: turns a current (A → B) into a voltage at OUT (1 V per ampere by default) for the scope, like a clamp probe.</li>
+        <li><b>Phasor diagram</b>: four channels, each measuring a voltage (<b>V</b>, across + and −) or a current (<b>I</b>, flowing in series from + to −). It draws them as arrows with CH1 at 0°, with their rms value and angle.</li>
+        <li>Try <b>Examples → AC power &amp; three-phase</b>: power-factor correction, star and delta loads, the two-wattmeter method and a transformer.</li>
       </ul>
       <h3>Saving your work</h3>
       <p>Your work is saved automatically. Use <b>Save</b> / <b>Open</b> to keep projects as <b>JumperCraft project files (.wbproj)</b> — in the desktop app you can also double-click a .wbproj file to open it — and older .json projects still open; and <b>Export</b> for a picture of the breadboard (PNG/SVG), the sketch (.ino), a <b>schematic diagram</b> (an A4 sheet drawn from your circuit with standard symbols, a parts list and a title block — save it as SVG or PNG), or a netlist and parts list. The schematic draws the <b>wires</b>: parts are placed next to what they connect to and joined by right-angle wires; a dot marks joined wires, wires that cross without a dot are not connected, ⏚ is ground and × a pin that is not connected. Switch to <b>Net labels</b> in the preview for the label style (pins with the same label are connected).</p>
@@ -287,8 +300,15 @@
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
       </ul>
+      <h3>What's new in 1.1</h3>
+      <ul>
+        <li><b>AC power and three-phase circuits</b> (Parts → AC power): single- and three-phase AC sources, R-L-C loads rated in watts and power factor, single- and three-phase induction motors, a power-factor-correction capacitor, star (Y) and delta (Δ) three-phase loads (balanced or unbalanced), an ideal transformer, a current probe, a <b>power meter</b> (P, Q, S, PF), a <b>three-phase power analyzer</b> (per phase, totals, line voltages, neutral current, two-wattmeter method) and a <b>phasor diagram</b>.</li>
+        <li>A <b>4-channel oscilloscope</b> (the 2-channel one is still there), and both scopes go up to <b>200 V/div</b> for mains voltages.</li>
+        <li>Four new examples under <b>AC power &amp; three-phase</b>.</li>
+      </ul>
       <h3>What's new in 1.0</h3>
       <ul>
+        <li>1.0.1: <b>Help → Download for Windows…</b> in the web version opens the page with the newest desktop installer.</li>
         <li><b>1.0.0</b>: the first stable release of JumperCraft — everything from the betas and release candidates below. From now on the desktop app tells you when a new version is out (Help → Check for updates…).</li>
         <li>1.0.0-rc.3 (update 3): <b>in-app updates</b> (desktop app) — JumperCraft looks for a new release once a day (or Help → <b>Check for updates…</b>), downloads it in the background with a progress bar, checks its SHA-256 checksum against GitHub's, and installs it with <b>Restart and update</b> (you are asked to save first). Release candidates and betas are offered only to someone already running one.</li>
         <li>1.0.0-rc.3 (update 2): the oscilloscope keeps <b>0 V on the centre line</b> for both channels — in the examples and after AUTO (POS ▲ ▼ still moves it).</li>

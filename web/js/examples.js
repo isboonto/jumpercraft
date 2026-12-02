@@ -2042,13 +2042,171 @@ void loop() {
     },
   });
 
+  // ---------------------------------------------------------------- AC power (1.1)
+  EX.push({
+    name: 'AC power · Power factor and its correction (motor + capacitor)', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// A 750 W single-phase motor on 230 V / 50 Hz has a power factor of 0.8 (lagging):
+// its current lags the voltage by 36.9°, so the supply carries 4.08 A instead of the
+// 3.26 A the real power alone needs.
+//  - the power meter shows P (W), Q (var), S (VA), the power factor and the current
+//  - scope CH1 (yellow) = supply voltage, CH2 (cyan) = current from the current
+//    probe (1 V per ampere): the current peaks after the voltage
+//  - the phasor diagram draws the voltage (CH1) and the current (CH2) as arrows
+// Try it: start the simulation and click the switch to connect the 563 var capacitor.
+// Q drops to about 0, PF becomes 1.000, the current falls to 3.26 A and moves into
+// phase with the voltage, while P stays at 750 W. Then change the capacitor's Q
+// (double-click it) to under- or over-correct (leading power factor).`) };
+      add(p, 'src', 'acsource', [80, 330], 0, { vrms: 230, freq: 50 }, 'V1');
+      add(p, 'wm', 'wattmeter', [250, 330], 0, {}, 'W1');
+      add(p, 'ip', 'iprobe', [470, 330], 0, { sens: 1 }, 'CP1');
+      add(p, 'mot', 'acmotor', [700, 330], 0, { p: 750, pf: 0.8 }, 'M1');
+      add(p, 'sw', 'switch', [880, 250], 0, { on: false }, 'SW1');
+      add(p, 'cap', 'pfcap', [960, 330], 0, { q: 563 }, 'C1');
+      add(p, 'ph', 'phasor', [330, 760], 0, { m1: 'V', m2: 'I', m3: 'off', m4: 'off' }, 'PH1');
+      add(p, 'osc', 'scope', [860, 760], 0, { tdiv: 5, vdiv: 100, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
+      const L = '#d62828', N = '#2f6fd6', G = '#1f1f1f';
+      rw(p, ['src', 'L'], ['wm', 'I+'], L);
+      rw(p, ['wm', 'I-'], ['ph', 'C2+'], L);
+      rw(p, ['ph', 'C2-'], ['ip', 'A'], L);
+      rw(p, ['ip', 'B'], ['mot', '1'], L);
+      rw(p, ['ip', 'B'], ['sw', 'C'], L);
+      rw(p, ['sw', '2'], ['cap', '1'], L);
+      rw(p, ['mot', '2'], ['src', 'N'], N);
+      rw(p, ['cap', '2'], ['mot', '2'], N);
+      rw(p, ['wm', 'V+'], ['wm', 'I+'], L);
+      rw(p, ['wm', 'V-'], ['src', 'N'], N);
+      rw(p, ['ph', 'C1+'], ['src', 'L'], L);
+      rw(p, ['ph', 'C1-'], ['src', 'N'], N);
+      rw(p, ['ip', 'COM'], ['src', 'N'], G);
+      rw(p, ['osc', 'CH1'], ['src', 'L'], '#f2c200');
+      rw(p, ['osc', 'CH2'], ['ip', 'OUT'], '#00b3b3');
+      rw(p, ['osc', 'GND'], ['src', 'N'], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'AC power · Three-phase star (Y) load: balanced and unbalanced', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// A 400 V / 50 Hz three-phase supply (230 V from each line to neutral) feeds a
+// 3 kW star-connected load with a power factor of 0.8, through a three-phase analyzer.
+//  - the analyzer shows each phase's V, I, P, Q and PF, the totals, the line
+//    voltages (V12 = √3 × 230 V = 400 V) and the neutral current
+//  - the 4-channel scope shows the three phase voltages, 120° apart (CH1–CH3), and
+//    the neutral current from the current probe on CH4 (1 V per ampere)
+// Balanced: the three currents add up to zero, so I(N) = 0 and CH4 is flat.
+// Try it: double-click the load and choose "unbalanced" (e.g. 2000 / 1000 / 500 W):
+// now the neutral carries current. Then delete the neutral wire to the load (the
+// one through the current probe): without a neutral the star point shifts and the
+// phase voltages across the load become unequal.`) };
+      add(p, 'src', 'ac3phase', [80, 330], 0, { vline: 400, freq: 50 }, 'V1');
+      add(p, 'pa', 'pa3', [330, 330], 0, {}, 'PA1');
+      add(p, 'ld', 'load3', [700, 330], 0, { conn: 'Y', p: 3000, pf: 0.8, kind: 'lag' }, 'Z1');
+      add(p, 'ip', 'iprobe', [700, 520], 0, { sens: 1 }, 'CP1');
+      add(p, 'osc', 'scope4', [1120, 760], 0, { tdiv: 5, vdiv: 100, vdiv2: 100, vdiv3: 100, vdiv4: 5, pos1: 0, pos2: 0, pos3: 0, pos4: 0 }, 'OSC1');
+      const C = ['#8b5a2b', '#1f1f1f', '#7f8c8d'], N = '#2f6fd6', G = '#1f1f1f';
+      [1, 2, 3].forEach((k) => {
+        rw(p, ['src', 'L' + k], ['pa', `L${k}i`], C[k - 1]);
+        rw(p, ['pa', `L${k}o`], ['ld', 'L' + k], C[k - 1]);
+      });
+      rw(p, ['pa', 'N'], ['src', 'N'], N);
+      rw(p, ['ld', 'N'], ['ip', 'A'], N);
+      rw(p, ['ip', 'B'], ['src', 'N'], N);
+      rw(p, ['ip', 'COM'], ['src', 'N'], G);
+      rw(p, ['osc', 'CH1'], ['ld', 'L1'], '#f2c200');
+      rw(p, ['osc', 'CH2'], ['ld', 'L2'], '#00b3b3');
+      rw(p, ['osc', 'CH3'], ['ld', 'L3'], '#e040b0');
+      rw(p, ['osc', 'CH4'], ['ip', 'OUT'], '#2fbf5a');
+      rw(p, ['osc', 'GND'], ['src', 'N'], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'AC power · Three-phase delta (Δ) motor: two-wattmeter method and phasors', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// A 2.2 kW delta-connected motor (PF 0.85) on a 400 V three-wire supply.
+// The two-wattmeter method measures the total power of any three-wire load with two
+// meters: W1 has its current coil in L1, W2 in L2, and both voltage coils go to L3.
+//  - P = W1 + W2 (2.2 kW), and Q = √3 × (W1 − W2)
+//  - the three-phase analyzer checks the result: its last lines repeat W1 and W2
+//  - the phasor diagram draws V(L1) and I(L1) (CH1, CH2) and V(L2) and I(L2)
+//    (CH3, CH4); each current lags its voltage by 31.8° (cos 31.8° = 0.85)
+// Try it: change the motor's power factor and watch W1 and W2 move apart; below
+// PF 0.5 one wattmeter reads negative. Swap the phase sequence on the source
+// (double-click it) and the two readings swap.`) };
+      add(p, 'src', 'ac3phase', [80, 330], 0, { vline: 400, freq: 50 }, 'V1');
+      add(p, 'w1', 'wattmeter', [300, 200], 0, {}, 'W1');
+      add(p, 'w2', 'wattmeter', [300, 470], 0, {}, 'W2');
+      add(p, 'pa', 'pa3', [560, 330], 0, {}, 'PA1');
+      add(p, 'mot', 'motor3', [1000, 330], 0, { conn: 'D', p: 2200, pf: 0.85 }, 'M1');
+      add(p, 'ph', 'phasor', [700, 780], 0, { m1: 'V', m2: 'I', m3: 'V', m4: 'I' }, 'PH1');
+      const C = ['#8b5a2b', '#1f1f1f', '#7f8c8d'], N = '#2f6fd6';
+      rw(p, ['src', 'L1'], ['w1', 'I+'], C[0]);
+      rw(p, ['w1', 'I-'], ['pa', 'L1i'], C[0]);
+      rw(p, ['src', 'L2'], ['w2', 'I+'], C[1]);
+      rw(p, ['w2', 'I-'], ['pa', 'L2i'], C[1]);
+      rw(p, ['src', 'L3'], ['pa', 'L3i'], C[2]);
+      rw(p, ['w1', 'V+'], ['w1', 'I+'], C[0]);
+      rw(p, ['w1', 'V-'], ['pa', 'L3i'], C[2]);
+      rw(p, ['w2', 'V+'], ['w2', 'I+'], C[1]);
+      rw(p, ['w2', 'V-'], ['pa', 'L3i'], C[2]);
+      rw(p, ['pa', 'N'], ['src', 'N'], N);
+      rw(p, ['pa', 'L1o'], ['ph', 'C2+'], C[0]);
+      rw(p, ['ph', 'C2-'], ['mot', 'L1'], C[0]);
+      rw(p, ['pa', 'L2o'], ['ph', 'C4+'], C[1]);
+      rw(p, ['ph', 'C4-'], ['mot', 'L2'], C[1]);
+      rw(p, ['pa', 'L3o'], ['mot', 'L3'], C[2]);
+      rw(p, ['ph', 'C1+'], ['pa', 'L1o'], C[0]);
+      rw(p, ['ph', 'C1-'], ['src', 'N'], N);
+      rw(p, ['ph', 'C3+'], ['pa', 'L2o'], C[1]);
+      rw(p, ['ph', 'C3-'], ['src', 'N'], N);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'AC power · Transformer 230 V → 12 V', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// An ideal 230 V : 12 V transformer (turns ratio 19.2 : 1) feeds a 12 W resistive
+// load (12 Ω at 12 V).
+//  - the secondary meter shows 12 V and 1 A; the primary meter shows the same
+//    power at 230 V and only 52 mA: V1 × I1 = V2 × I2
+//  - scope CH1 (yellow) = primary voltage (100 V/div), CH2 (cyan) = secondary
+//    voltage (5 V/div); S1 is in phase with P1. Secondary S2 is earthed here so the
+//    scope can share the ground.
+// Try it: double-click the transformer and change the secondary voltage, or
+// double-click the load and give it a power factor (lagging or leading).`) };
+      add(p, 'src', 'acsource', [80, 330], 0, { vrms: 230, freq: 50 }, 'V1');
+      add(p, 'wm1', 'wattmeter', [250, 330], 0, {}, 'W1');
+      add(p, 'tx', 'xfmr', [520, 330], 0, { v1: 230, v2: 12 }, 'T1');
+      add(p, 'wm2', 'wattmeter', [700, 330], 0, {}, 'W2');
+      add(p, 'ld', 'acload', [930, 330], 0, { p: 12, pf: 1, kind: 'unity', vr: 12 }, 'R1');
+      add(p, 'osc', 'scope', [600, 760], 0, { tdiv: 5, vdiv: 100, vdiv2: 5, pos1: 0, pos2: 0 }, 'OSC1');
+      const L = '#d62828', N = '#2f6fd6', S = '#e67e22', G = '#1f1f1f';
+      rw(p, ['src', 'L'], ['wm1', 'I+'], L);
+      rw(p, ['wm1', 'I-'], ['tx', 'P1'], L);
+      rw(p, ['tx', 'P2'], ['src', 'N'], N);
+      rw(p, ['wm1', 'V+'], ['wm1', 'I+'], L);
+      rw(p, ['wm1', 'V-'], ['src', 'N'], N);
+      rw(p, ['tx', 'S1'], ['wm2', 'I+'], S);
+      rw(p, ['wm2', 'I-'], ['ld', '1'], S);
+      rw(p, ['ld', '2'], ['tx', 'S2'], G);
+      rw(p, ['wm2', 'V+'], ['wm2', 'I+'], S);
+      rw(p, ['wm2', 'V-'], ['tx', 'S2'], G);
+      rw(p, ['tx', 'S2'], ['src', 'N'], G);
+      rw(p, ['osc', 'CH1'], ['src', 'L'], '#f2c200');
+      rw(p, ['osc', 'CH2'], ['tx', 'S1'], '#00b3b3');
+      rw(p, ['osc', 'GND'], ['src', 'N'], G);
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
   const CATS = [
     ['DC circuits', ['No code · Battery, switch and LED', 'Electronics · Zener voltage regulator']],
-    ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing']],
+    ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing', 'Electronics · Data plotter: capacitor charging curve (save as CSV)']],
     ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Speaker: hear a function generator and an RC filter', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
+    ['AC power & three-phase', ['AC power · Power factor and its correction (motor + capacitor)', 'AC power · Three-phase star (Y) load: balanced and unbalanced', 'AC power · Three-phase delta (Δ) motor: two-wattmeter method and phasors', 'AC power · Transformer 230 V → 12 V']],
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
     ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
@@ -2063,7 +2221,7 @@ void loop() {
   for (const ex of EX) {
     ex.category = catOf.get(ex.name) || 'Other';
     // the heading already says what kind of circuit it is
-    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic) · /, '');
+    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic|AC power) · /, '');
     if (ex.category === 'Other') console.warn('JumperCraft: example without a menu category:', ex.name);
   }
   WB.EXAMPLE_CATEGORIES = CATS.map(([c]) => c).concat(EX.some((e) => e.category === 'Other') ? ['Other'] : []);

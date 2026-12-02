@@ -1988,7 +1988,8 @@
       let res = 1e-3;
       an.fine = false;
       for (const p of this.project.parts) {
-        if (p.type !== 'scope') continue;
+        const sdef = PARTS[p.type];
+        if (!sdef || !sdef.scopeChannels) continue;
         const W = ((+p.props.tdiv || 20) * WB.SCOPE_DIVX) / 1000; // screen width in seconds
         // while AUTO measures, keep every solver step (no decimation) and don't let the
         // current time base shrink the step, so any period can be found quickly
@@ -1996,12 +1997,12 @@
         if (fine) an.fine = true;
         else res = Math.min(res, W / 500);
         const idx = {};
-        for (const id of ['CH1', 'CH2', 'GND']) {
+        for (const id of sdef.scopeChannels.concat(['GND'])) {
           const k = topo.nodeOf.get(p.id + ':' + id);
           idx[id] = { k, i: an.probes.length };
           an.probes.push(k === undefined ? 0 : k);
         }
-        an.scopes.push({ p, idx, W: W * 1000, fine });
+        an.scopes.push({ p, idx, W: W * 1000, fine, chans: sdef.scopeChannels });
       }
       // logic analyzers record from the same time-domain samples
       an.las = [];
@@ -2053,6 +2054,16 @@
         an.speakers.push({ p, idx });
         res = Math.min(res, 1 / 22050);
       }
+      // AC meters (wattmeter, power analyzer, phasor diagram): their pins, sample by sample
+      an.insts = [];
+      for (const p of this.project.parts) {
+        const d = PARTS[p.type];
+        if (!d || !d.probePins) continue;
+        const idx = {};
+        for (const id of d.probePins) { const k = topo.nodeOf.get(p.id + ':' + id); idx[id] = an.probes.length; an.probes.push(k === undefined ? 0 : k); }
+        an.insts.push({ p, idx });
+        res = Math.min(res, 1 / (100 * WB.ACMeasure.supplyFreq(this))); // 100 samples per period
+      }
       an.res = res;
       return an;
     }
@@ -2064,13 +2075,15 @@
         const buf = (this.sim.scope[sc.p.id] = this.sim.scope[sc.p.id] || []);
         if (buf.length && !buf[buf.length - 1].lin) buf.length = 0;
         const ok = (id) => { const k = sc.idx[id].k; return k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k)); };
-        const c1 = ok('CH1'), c2 = ok('CH2');
+        const okc = sc.chans.map((id) => ok(id));
         const spacing = sc.fine ? 0 : sc.W / 500 * 0.999;
         for (let o = 0; o + P <= S.length; o += P) {
           const t = S[o] * 1000;
           if (buf.length && t - buf[buf.length - 1].t < spacing) continue;
           const g = S[o + 1 + sc.idx.GND.i];
-          buf.push({ t, v1: c1 ? +(S[o + 1 + sc.idx.CH1.i] - g).toFixed(5) : null, v2: c2 ? +(S[o + 1 + sc.idx.CH2.i] - g).toFixed(5) : null, lin: true });
+          const smp = { t, lin: true };
+          sc.chans.forEach((id, j) => { smp['v' + (j + 1)] = okc[j] ? +(S[o + 1 + sc.idx[id].i] - g).toFixed(5) : null; });
+          buf.push(smp);
         }
         const keep = buf.length && !sc.fine ? buf[buf.length - 1].t - 2.2 * sc.W : -Infinity;
         let drop = 0;
@@ -2098,6 +2111,20 @@
         WB.Sound.push(sp.p.id, ts, vs, 1);
         const vis = R.vis[sp.p.id];
         if (vis) vis.playing = vs.some((x) => Math.abs(x) > 0.02);
+      }
+      // AC meters keep the last 12 periods of their pins
+      if ((an.insts || []).length) {
+        const all = this.sim.inst || (this.sim.inst = {});
+        const keep = 12 / WB.ACMeasure.supplyFreq(this);
+        for (const it of an.insts) {
+          const b = all[it.p.id] || (all[it.p.id] = { t: [], v: {} });
+          for (const id in it.idx) if (!b.v[id]) b.v[id] = [];
+          for (let o = 0; o + P <= S.length; o += P) { b.t.push(S[o]); for (const id in it.idx) b.v[id].push(S[o + 1 + it.idx[id]]); }
+          let drop = 0;
+          const tEnd = b.t[b.t.length - 1];
+          while (drop < b.t.length && b.t[drop] < tEnd - keep) drop++;
+          if (drop) { b.t.splice(0, drop); for (const id in b.v) b.v[id].splice(0, drop); }
+        }
       }
       for (const la of an.las || []) {
         const ok = (id) => { const k = la.idx[id].k; return k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k)); };
@@ -2166,7 +2193,8 @@
       const topo = this.getTopo(), R = this.results;
       const t = performance.now() - this.sim.t0;
       for (const p of this.project.parts) {
-        if (p.type !== 'scope') continue;
+        const sdef = PARTS[p.type];
+        if (!sdef || !sdef.scopeChannels) continue;
         const n = (id) => topo.nodeOf.get(p.id + ':' + id);
         const ng = n('GND');
         const connected = (k) => k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k));
@@ -2177,9 +2205,10 @@
           const w = R.wave(k);
           return [+v.toFixed(4), w && { hi: w.hi - (ng ? R.V[ng] : 0), lo: w.lo - (ng ? R.V[ng] : 0), duty: w.duty, periodMs: w.periodMs }];
         };
-        const [v1, w1] = chan('CH1'), [v2, w2] = chan('CH2');
+        const smp = { t };
+        sdef.scopeChannels.forEach((id, j) => { const [v, w] = chan(id); smp['v' + (j + 1)] = v; smp['w' + (j + 1)] = w; });
         const buf = (this.sim.scope[p.id] = this.sim.scope[p.id] || []);
-        buf.push({ t, v1, w1, v2, w2 });
+        buf.push(smp);
         while (buf.length > 2 && buf[1].t < t - 10500) buf.shift(); // keep ~10 s (the longest time base)
         if (buf.length > 4000) buf.splice(0, buf.length - 4000);
       }

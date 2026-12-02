@@ -257,8 +257,18 @@ impl Element {
             None => self.v,
         }
     }
+    /// A waveform source's phase shift as a time shift: `x` holds the phase in degrees (0..360)
+    /// for sources (three-phase supplies: 0°, 240°, 120°).
+    fn phase_t(&self, t: f64) -> f64 {
+        if self.kind == Kind::Source && self.wave != Wave::None && self.freq > 0.0 && self.x != 0.0 {
+            t + self.x / (360.0 * self.freq)
+        } else {
+            t
+        }
+    }
     /// Source voltage at time `t` (seconds).
     pub fn src_at(&self, t: f64) -> f64 {
+        let t = self.phase_t(t);
         let frac = |f: f64| {
             let x = t * f;
             x - x.floor()
@@ -300,6 +310,13 @@ impl Element {
     pub fn src_step(&self, t: f64, dt: f64) -> f64 {
         if !(dt > 0.0) {
             return self.src_at(t);
+        }
+        if self.wave == Wave::Square && self.x != 0.0 {
+            // a phase-shifted square wave: shift the whole step (src_at shifts again for the rest)
+            let s = self.phase_t(t) - t;
+            let mut e = self.clone();
+            e.x = 0.0;
+            return e.src_step(t + s, dt);
         }
         match self.wave {
             Wave::None => match self.duty {
@@ -865,6 +882,21 @@ mod tests {
 
     fn close(a: f64, b: f64, tol: f64) -> bool {
         (a - b).abs() < tol
+    }
+
+    #[test]
+    fn source_phase_shift() {
+        // 230 V rms 50 Hz with phase 240° (= -120°, the third phase)
+        let mut e = Element::wave_source(1, 0, Wave::Sine, 50.0, 325.27, 0.0, 0.01);
+        e.x = 240.0;
+        assert!(close(e.src_at(0.0), 325.27 * 240f64.to_radians().sin(), 1e-6));
+        assert!(close(e.src_at(0.005), 325.27 * (90f64 + 240.0).to_radians().sin(), 1e-6));
+        // three phases add up to zero at every moment
+        let ph = |deg: f64| { let mut s = Element::wave_source(1, 0, Wave::Sine, 50.0, 325.27, 0.0, 0.01); s.x = deg; s };
+        for k in 0..20 {
+            let t = k as f64 * 0.001;
+            assert!(close(ph(0.0).src_at(t) + ph(240.0).src_at(t) + ph(120.0).src_at(t), 0.0, 1e-9));
+        }
     }
 
     #[test]
