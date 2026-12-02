@@ -59,8 +59,8 @@
     label: 'Three-phase source', category: 'AC power', prefix: 'V',
     groundPins: ['N'],
     defaults: { vline: 400, freq: 50, seq: 'abc' },
-    pins: () => [{ id: 'L1', label: 'L1 (0°)', x: 0, y: 0 }, { id: 'L2', label: 'L2 (−120°)', x: 20, y: 0 }, { id: 'L3', label: 'L3 (+120°)', x: 40, y: 0 }, { id: 'N', label: 'N (neutral, earthed)', x: 60, y: 0, kind: 'gnd' }],
-    bbox: () => [-14, -66, 88, 69],
+    pins: () => [{ id: 'L1', label: 'L1 (0°)', x: 0, y: 0 }, { id: 'L2', label: 'L2 (−120°)', x: 40, y: 0 }, { id: 'L3', label: 'L3 (+120°)', x: 80, y: 0 }, { id: 'N', label: 'N (neutral, earthed)', x: 120, y: 0, kind: 'gnd' }],
+    bbox: () => [-18, -106, 156, 109],
     summary: (p) => `${num(p.props.vline, 400)} V line (${Math.round(num(p.props.vline, 400) / SQ3)} V phase), ${num(p.props.freq, 50)} Hz, ${p.props.seq === 'acb' ? 'L1-L3-L2' : 'L1-L2-L3'}`,
     inspector: [
       { key: 'vline', label: 'Line voltage (V rms, L–L)', type: 'number', step: 'any' },
@@ -74,10 +74,11 @@
     },
     render(p) {
       const cols = ['#c97b2a', '#2b2b2b', '#8a8f96'];
-      return `${legs([0, 20, 40, 60], 0, -10)}<rect x="-12" y="-64" width="84" height="54" rx="5" fill="#2b3442" stroke="#151a22"/>
-        ${[0, 1, 2].map((k) => `<circle cx="${10 + k * 20}" cy="-45" r="8" fill="#fff" stroke="${cols[k]}" stroke-width="2"/><path d="M${4 + k * 20},-45 q3,-6 6,0 t6,0" fill="none" stroke="#151a22" stroke-width="1.2"/>`).join('')}
-        ${T(30, -26, 6.5, `3~ ${num(p.props.vline, 400)} V ${num(p.props.freq, 50)} Hz`, '#e6ebf2', ' font-weight="700"')}
-        ${['L1', 'L2', 'L3', 'N'].map((t, k) => T(k * 20, -12.5, 5, t, k === 3 ? '#b3d4ff' : '#ffd9a8', ' font-weight="700"')).join('')}`;
+      return `${legs([0, 40, 80, 120], 0, -12)}<rect x="-16" y="-104" width="152" height="92" rx="7" fill="#2b3442" stroke="#151a22" stroke-width="1.4"/>
+        ${T(60, -92, 7, 'THREE-PHASE SUPPLY', '#9fb0c4', ' font-weight="700" letter-spacing=".6"')}
+        ${[0, 1, 2].map((k) => `<circle cx="${20 + k * 40}" cy="-65" r="15" fill="#fff" stroke="${cols[k]}" stroke-width="3"/><path d="M${9 + k * 40},-65 q5.5,-11 11,0 t11,0" fill="none" stroke="#151a22" stroke-width="1.8"/>`).join('')}
+        ${T(60, -34, 9.5, `3~ ${num(p.props.vline, 400)} V  ${num(p.props.freq, 50)} Hz`, '#e6ebf2', ' font-weight="700"')}
+        ${['L1', 'L2', 'L3', 'N'].map((t, k) => T(k * 40, -17, 7, t, k === 3 ? '#b3d4ff' : '#ffd9a8', ' font-weight="700"')).join('')}`;
     },
   });
 
@@ -183,38 +184,44 @@
     { key: 'p2', label: 'P phase 2 (W) — unbalanced', type: 'number', step: 'any', allowZero: true },
     { key: 'p3', label: 'P phase 3 (W) — unbalanced', type: 'number', step: 'any', allowZero: true }])
     .concat([{ key: 'vr', label: 'Rated line voltage (V rms, L–L)', type: 'number', step: 'any' }, { key: 'fr', label: 'Rated frequency (Hz)', type: 'select', options: [[50, '50 Hz'], [60, '60 Hz']] }]);
-  const pins3 = () => [{ id: 'L1', label: 'L1', x: 0, y: 0 }, { id: 'L2', label: 'L2', x: 20, y: 0 }, { id: 'L3', label: 'L3', x: 40, y: 0 }, { id: 'N', label: 'N / star point (star connection only)', x: 60, y: 0 }];
+  const pins3 = () => [{ id: 'L1', label: 'L1', x: 0, y: 0 }, { id: 'L2', label: 'L2', x: 40, y: 0 }, { id: 'L3', label: 'L3', x: 80, y: 0 }, { id: 'N', label: 'N / star point (star connection only)', x: 120, y: 0 }];
+  const pinLabels3 = (col) => ['L1', 'L2', 'L3', 'N'].map((t, k) => T(k * 40, -16, 6.5, t, col, ' font-weight="700"')).join('');
   WB.defPart('load3', {
     label: 'Three-phase load', category: 'AC power', prefix: 'Z',
     defaults: { conn: 'Y', p: 3000, pf: 0.8, kind: 'lag', bal: 'bal', p1: 1000, p2: 1000, p3: 1000, vr: 400, fr: 50 },
     pins: pins3,
-    bbox: () => [-8, -52, 76, 55],
+    bbox: () => [-14, -98, 148, 101],
     summary: (p) => `${p.props.conn === 'D' ? 'Δ' : 'Y'}, ${p.props.bal === 'unb' ? `unbalanced ${num(p.props.p1, 0)} / ${num(p.props.p2, 0)} / ${num(p.props.p3, 0)} W` : fmt(num(p.props.p, 3000), 'W', 0)}, ${pfText(p)}`,
     inspector: LOAD3_FIELDS(false),
     elements: (c) => load3(c, 0.8),
     render(p) {
       const D = p.props.conn === 'D';
-      const sym = D ? `<path d="M30,-44 L44,-22 L16,-22 Z" fill="none" stroke="#1d2330" stroke-width="1.6"/>` : `<path d="M30,-33 V-44 M30,-33 L20,-25 M30,-33 L40,-25" stroke="#1d2330" stroke-width="1.6"/>`;
-      return `${legs([0, 20, 40, 60], 0, -8)}<rect x="-6" y="-50" width="72" height="42" rx="4" fill="#e9ecf1" stroke="#39414d"/>${sym}
-        ${T(30, -12, 5, (p.props.bal === 'unb' ? 'unbalanced · ' : '') + fmt(num(p.props.p, 3000), 'W', 0) + ' · ' + pfText(p), '#1d2330')}`;
+      // the three impedances drawn as boxes on a star or a triangle
+      const box = (x, y, a) => `<rect x="-7" y="-3.5" width="14" height="7" fill="#fff" stroke="#1d2330" stroke-width="1.3" transform="translate(${x},${y}) rotate(${a})"/>`;
+      const sym = D
+        ? `<path d="M60,-86 L84,-44 L36,-44 Z" fill="none" stroke="#1d2330" stroke-width="1.8"/>${box(72, -65, 60)}${box(48, -65, -60)}${box(60, -44, 0)}`
+        : `<path d="M60,-62 V-86 M60,-62 L39,-50 M60,-62 L81,-50" stroke="#1d2330" stroke-width="1.8"/><circle cx="60" cy="-62" r="2.2" fill="#1d2330"/>${box(60, -77, 90)}${box(48.5, -55.5, -30)}${box(71.5, -55.5, 30)}`;
+      return `${legs([0, 40, 80, 120], 0, -12)}<rect x="-12" y="-96" width="144" height="84" rx="6" fill="#e9ecf1" stroke="#39414d" stroke-width="1.4"/>${sym}
+        ${T(60, -29, 7, (p.props.bal === 'unb' ? 'unbalanced · ' : '') + fmt(num(p.props.p, 3000), 'W', 0) + ' · ' + pfText(p), '#1d2330', ' font-weight="700"')}
+        ${T(110, -84, 8, D ? 'Δ' : 'Y', '#39414d', ' font-weight="700"')}${pinLabels3('#39414d')}`;
     },
   });
   WB.defPart('motor3', {
     label: 'Three-phase induction motor', category: 'AC power', prefix: 'M', dynamic: true,
     defaults: { conn: 'D', p: 2200, pf: 0.85, vr: 400, fr: 50 },
     pins: pins3,
-    bbox: () => [-8, -62, 76, 65],
+    bbox: () => [-14, -124, 148, 127],
     summary: (p) => `${p.props.conn === 'Y' ? 'Y' : 'Δ'}, ${fmt(num(p.props.p, 2200), 'W', 0)} input, PF ${num(p.props.pf, 0.85)} lagging`,
     inspector: LOAD3_FIELDS(true),
     elements: (c) => load3(c, 0.85, 'lag'),
     visualize: (c) => ({ on: Math.abs(c.V('L1') - c.V('L2')) > 1 || c.els.some((e) => Math.abs(e.i2 || 0) > 1e-6) }),
     render(p, v) {
       const spin = v && v.on;
-      return `${legs([0, 20, 40, 60], 0, -8)}<rect x="-6" y="-58" width="72" height="50" rx="7" fill="#4a5361" stroke="#1d2330"/>
-        ${[0, 1, 2, 3, 4, 5, 6].map((k) => `<path d="M${0 + k * 10},-56 v46" stroke="#3a414c" stroke-width="2.4"/>`).join('')}
-        <circle cx="30" cy="-33" r="14" fill="#d8dde4" stroke="#1d2330"/>${T(30, -29, 12, 'M', '#1d2330', ' font-weight="700"')}${T(30, -16, 5, '3~', '#1d2330')}
-        ${spin ? `<path d="M48,-46 a18,18 0 0 1 0,28" fill="none" stroke="#ffd166" stroke-width="1.6"/><path d="M48,-18 l-4,-1 l4,-4" fill="#ffd166"/>` : ''}
-        ${T(30, -60, 5, (p.props.conn === 'Y' ? 'Y' : 'Δ') + ' · ' + fmt(num(p.props.p, 2200), 'W', 0) + ' · PF ' + num(p.props.pf, 0.85), '#e6ebf2')}`;
+      return `${legs([0, 40, 80, 120], 0, -12)}<rect x="-12" y="-108" width="144" height="96" rx="10" fill="#4a5361" stroke="#1d2330" stroke-width="1.4"/>
+        ${Array.from({ length: 13 }, (_, k) => `<path d="M${-4 + k * 11},-104 v66" stroke="#3a414c" stroke-width="3.4"/>`).join('')}
+        <circle cx="60" cy="-70" r="27" fill="#d8dde4" stroke="#1d2330" stroke-width="1.4"/>${T(60, -64, 22, 'M', '#1d2330', ' font-weight="700"')}${T(60, -50, 8, '3~', '#1d2330', ' font-weight="700"')}
+        ${spin ? `<path d="M96,-90 a32,32 0 0 1 0,40" fill="none" stroke="#ffd166" stroke-width="2.4"/><path d="M96,-50 l-6,-1 l5,-6" fill="#ffd166"/>` : ''}
+        ${T(60, -24, 7, (p.props.conn === 'Y' ? 'Y' : 'Δ') + ' · ' + fmt(num(p.props.p, 2200), 'W', 0) + ' · PF ' + num(p.props.pf, 0.85), '#e6ebf2', ' font-weight="700"')}${pinLabels3('#e6ebf2')}`;
     },
   });
 
@@ -250,8 +257,8 @@
     label: 'Current probe (clamp)', category: 'AC power', prefix: 'CP',
     groundPins: ['COM'],
     defaults: { sens: 1 },
-    pins: () => [{ id: 'A', label: 'Current in (A → B)', x: 0, y: 0 }, { id: 'B', label: 'Current out', x: 20, y: 0 }, { id: 'OUT', label: 'Output (to the scope: sensitivity × I)', x: 40, y: 0 }, { id: 'COM', label: 'Output ground', x: 60, y: 0, kind: 'gnd' }],
-    bbox: () => [-8, -46, 76, 49],
+    pins: () => [{ id: 'A', label: 'Current in (A → B)', x: 0, y: 0 }, { id: 'B', label: 'Current out', x: 30, y: 0 }, { id: 'OUT', label: 'Output (to the scope: sensitivity × I)', x: 60, y: 0 }, { id: 'COM', label: 'Output ground', x: 90, y: 0, kind: 'gnd' }],
+    bbox: () => [-14, -78, 118, 81],
     summary: (p) => `${num(p.props.sens, 1)} V/A`,
     inspector: [{ key: 'sens', label: 'Sensitivity', type: 'select', options: [[0.01, '10 mV/A'], [0.1, '100 mV/A'], [1, '1 V/A'], [10, '10 V/A'], [100, '100 V/A (small currents)']] }],
     elements(c) {
@@ -259,10 +266,11 @@
       return [{ t: 'R', a: A, b: B, r: SHUNT }, { t: 'G', a: G, b: O, p: A, q: B, gm: k / SHUNT / R_INT, i0: 0 }, { t: 'R', a: O, b: G, r: R_INT }];
     },
     render(p) {
-      return `${legs([0, 20, 40, 60], 0, -8)}<rect x="-6" y="-44" width="72" height="36" rx="5" fill="#2b3442" stroke="#151a22"/>
-        <path d="M10,-36 a8,8 0 1 0 0.1,0" fill="none" stroke="#f2c94c" stroke-width="3"/><path d="M-2,-28 H20" stroke="#e6ebf2" stroke-width="1.2"/><path d="M17,-31 l3,3 l-3,3" fill="none" stroke="#e6ebf2" stroke-width="1.2"/>
-        ${T(44, -30, 6, 'I PROBE', '#e6ebf2', ' font-weight="700"')}${T(44, -21, 5.5, num(p.props.sens, 1) + ' V/A', '#9fd0ff')}
-        ${T(0, -11, 4.6, 'A', '#e6ebf2')}${T(20, -11, 4.6, 'B', '#e6ebf2')}${T(40, -11, 4.6, 'OUT', '#e6ebf2')}${T(60, -11, 4.6, 'COM', '#e6ebf2')}`;
+      return `${legs([0, 30, 60, 90], 0, -12)}<rect x="-12" y="-76" width="114" height="64" rx="7" fill="#2b3442" stroke="#151a22" stroke-width="1.4"/>
+        <circle cx="22" cy="-48" r="15" fill="none" stroke="#f2c94c" stroke-width="5" stroke-dasharray="80 14" transform="rotate(-60 22 -48)"/>
+        <path d="M-4,-48 H44" stroke="#e6ebf2" stroke-width="2"/><path d="M39,-53 l6,5 l-6,5" fill="none" stroke="#e6ebf2" stroke-width="2"/>
+        ${T(74, -52, 9, 'I PROBE', '#e6ebf2', ' font-weight="700"')}${T(74, -39, 8, num(p.props.sens, 1) + ' V/A', '#9fd0ff', ' font-weight="700"')}
+        ${['A', 'B', 'OUT', 'COM'].map((t, k) => T(k * 30, -16, 6.5, t, '#e6ebf2', ' font-weight="700"')).join('')}`;
     },
   });
 
@@ -382,7 +390,7 @@
         ...ph.map((r, k) => `L${k + 1} ${pad(fmt(r.V, 'V'), 8)} ${pad(fmt(r.I, 'A'), 8)} ${pad(fmt(r.P, 'W'), 9)} ${pad(fmt(r.Q, 'var'), 10)} ${pad(pfStr(r), 9)}`),
         `Σ  P ${fmt(P, 'W')}   Q ${fmt(Q, 'var')}   S ${fmt(S, 'VA')}   PF ${S > 1e-9 ? (Math.abs(P) / S).toFixed(3) : '—'}`,
         `V12 ${fmt(vl(1, 2), 'V')}  V23 ${fmt(vl(2, 3), 'V')}  V31 ${fmt(vl(3, 1), 'V')}`,
-        `I(N) ${fmt(iN, 'A')}${nOpen ? '  (3-wire: phases to the star point)' : ''}`,
+        `I(N) ${fmt(iN < 1e-4 * (rms(cur(1)) + rms(cur(2)) + rms(cur(3))) ? 0 : iN, 'A')}${nOpen ? '  (3-wire: phases to the star point)' : ''}`,
         `2-wattmeter: W1 ${fmt(W1, 'W')}  W2 ${fmt(W2, 'W')}  W1+W2 ${fmt(W1 + W2, 'W')}`,
         !nOpen && iN > 0.01 * (rms(cur(1)) + rms(cur(2)) + rms(cur(3))) ? '  ✗ not valid here: the neutral carries current' : '',
         `${w.f} Hz · ${w.periods} period${w.periods > 1 ? 's' : ''}`,
