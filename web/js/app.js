@@ -83,6 +83,10 @@
         name: typeof p.name === 'string' ? p.name.replace(/[<>"'`\\]/g, '').slice(0, 40) : '',
         props: cleanProps(def, p.props),
       });
+      // 2.x: place in the schematic view
+      if (p.sch && typeof p.sch === 'object' && Number.isFinite(p.sch.x) && Number.isFinite(p.sch.y)) {
+        parts[parts.length - 1].sch = { x: num(p.sch.x, 0), y: num(p.sch.y, 0), rot: [0, 90, 180, 270].includes(p.sch.rot) ? p.sch.rot : 0 };
+      }
     }
     const end = (e) => (e && typeof e === 'object' && ids.has(String(e.part)) && typeof e.pin === 'string' && e.pin.length <= 32 && !UNSAFE.test(e.pin)
       ? { part: ids.get(String(e.part)), pin: e.pin } : null);
@@ -100,9 +104,21 @@
       if (w.curve === true) wire.curve = true;
       wires.push(wire);
     }
+    // 2.x schematic view: wires are polylines in schematic coordinates (connected by geometry),
+    // symbols are ground symbols
+    const pt = (q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]) && Math.abs(q[0]) < 1e6 && Math.abs(q[1]) < 1e6;
+    const schWires = [];
+    for (const w of Array.isArray(o.schWires) ? o.schWires.slice(0, 20000) : []) {
+      const pts = w && Array.isArray(w.pts) ? w.pts.filter(pt).map((q) => [Math.round(q[0]), Math.round(q[1])]) : [];
+      if (pts.length >= 2) schWires.push({ id: typeof w.id === 'string' && SAFE_ID.test(w.id) ? w.id : WB.uid('sw'), pts });
+    }
+    const schSyms = [];
+    for (const g of Array.isArray(o.schSyms) ? o.schSyms.slice(0, 5000) : []) {
+      if (g && g.kind === 'gnd' && Number.isFinite(g.x) && Number.isFinite(g.y)) schSyms.push({ id: typeof g.id === 'string' && SAFE_ID.test(g.id) ? g.id : WB.uid('gs'), kind: 'gnd', x: Math.round(g.x), y: Math.round(g.y) });
+    }
     // simulation time in seconds (toolbar ⏱): the run stops by itself after it; 0 = until stopped
     const simTime = Number(o.simTime);
-    return { parts, wires, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
+    return { parts, wires, schWires, schSyms, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
   }
   WB.cleanProject = cleanProject;
 
@@ -170,7 +186,7 @@
   // ------------------------------------------------------------ app
   class App {
     constructor() {
-      this.project = { parts: [], wires: [], code: '' };
+      this.project = { parts: [], wires: [], schWires: [], schSyms: [], code: '' };
       this.selection = new Set();
       this.undoStack = [];
       this.redoStack = [];
@@ -190,6 +206,7 @@
       this.syncWireMenu();
       try { localStorage.removeItem('wirebench.autoroute'); } catch (e) { /* storage unavailable */ }
       this.editor = new WB.Editor(this);
+      WB.SchView.init(this);
       this.code = new CodeEditor(() => {
         this.project.code = this.code.value;
         this.saveLocalSoon();
@@ -245,7 +262,7 @@
     wire(id) { return this.project.wires.find((w) => w.id === id); }
     boardPart() { return this.project.parts.find((p) => PARTS[p.type] && PARTS[p.type].board); }
     getTopo() { return this.topo || (this.topo = WB.Circuit.build(this.project)); }
-    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires }); }
+    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [] }); }
     pushUndo(snap) {
       this.undoStack.push(snap || this.snapshot());
       if (this.undoStack.length > 200) this.undoStack.shift();
@@ -267,6 +284,7 @@
       this.topo = null;
       for (const id of [...this.selection]) if (!this.part(id) && !this.wire(id)) this.selection.delete(id);
       this.editor.render();
+      if (WB.SchView.on) WB.SchView.render(); else WB.SchView.renderBB();
       this.markDirty();
       this.saveLocal();
       this.updateModified();
@@ -278,6 +296,8 @@
       const o = JSON.parse(s);
       this.project.parts = o.parts;
       this.project.wires = o.wires;
+      this.project.schWires = o.schWires || [];
+      this.project.schSyms = o.schSyms || [];
       this.changed();
     }
     undo() { if (this.locked()) return this.lockedToast(); if (!this.undoStack.length) return this.toast('Nothing to undo'); this.redoStack.push(this.snapshot()); this.restore(this.undoStack.pop()); }
@@ -299,6 +319,18 @@
         return;
       }
       const [bx, by, bw, bh] = def.bbox(WB.clone(def.defaults));
+      if (!at && WB.SchView && WB.SchView.on) {
+        // added in the schematic view: on the (hidden) breadboard, a free place to the right of
+        // everything, so its legs don't land on another part's and connect by accident
+        let x1 = 0, y0 = Infinity;
+        for (const p of this.project.parts) {
+          const d = PARTS[p.type];
+          if (!d) continue;
+          const [px, py, pw] = d.bbox(p.props || {});
+          x1 = Math.max(x1, p.x + px + pw); y0 = Math.min(y0, p.y + py);
+        }
+        at = { x: x1 + 60 + bw / 2, y: (Number.isFinite(y0) ? y0 : 100) + bh / 2 };
+      }
       if (!at) {
         const r = this.editor.svg.getBoundingClientRect();
         at = { x: (r.width / 2 - this.editor.view.x) / this.editor.view.s, y: (r.height / 2 - this.editor.view.y) / this.editor.view.s };
@@ -1141,6 +1173,7 @@
         case 'plotClear': WB.Plotter.clear(); break;
         case 'showLogger': WB.Logger.open(); break;
         case 'truthTable': WB.Logic.open(this); break;
+        case 'view:bb': case 'view:sch': WB.SchView.show(c === 'view:sch'); break;
         case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
@@ -1167,6 +1200,7 @@
       const stale = this.project.wires.filter((w) => w.auto && WB.Router.slanted(this, w));
       if (stale.length) WB.Router.routeMany(this, stale);
       this.selection = new Set();
+      if (WB.SchView && WB.SchView.on) setTimeout(() => WB.SchView.show(true), 0);
       this.undoStack = [];
       this.redoStack = [];
       this.transient = {};
@@ -1180,7 +1214,7 @@
       if (!quiet) this.toast('Project loaded');
     }
     saveLocal() {
-      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
+      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
     }
     saveLocalSoon() { clearTimeout(this._saveT); this._saveT = setTimeout(() => this.saveLocal(), 600); }
     loadLocal() {
@@ -1339,8 +1373,10 @@
       const list = (arr, keys) => (arr.length ? '[\n' + arr.map((x) => '    ' + JSON.stringify(ordered(x, keys))).join(',\n') + '\n  ]' : '[]');
       return '{\n'
         + Object.entries(head).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n') + '\n'
-        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props'])},\n`
+        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props', 'sch'])},\n`
         + `  "wires": ${list(this.project.wires, ['id', 'a', 'b', 'color', 'pts', 'auto'])},\n`
+        + ((this.project.schWires || []).length ? `  "schWires": ${list(this.project.schWires, ['id', 'pts'])},\n` : '')
+        + ((this.project.schSyms || []).length ? `  "schSyms": ${list(this.project.schSyms, ['id', 'kind', 'x', 'y'])},\n` : '')
         + (this.project.simTime ? `  "simTime": ${this.project.simTime},\n` : '')
         + `  "code": ${JSON.stringify(this.code.value)}\n}\n`;
     }
@@ -1378,7 +1414,7 @@
     // The project counts as modified when it differs from the last saved / opened state, so
     // undoing back to that state makes it unmodified again. Shown as a dot in the title and on Save.
     projectSig() {
-      const str = JSON.stringify([this.project.parts, this.project.wires, this.code.value, this.project.simTime || 0]);
+      const str = JSON.stringify([this.project.parts, this.project.wires, this.project.schWires || [], this.project.schSyms || [], this.code.value, this.project.simTime || 0]);
       let h = 0x811c9dc5;
       for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
       return (h >>> 0).toString(36) + ':' + str.length;
@@ -1804,6 +1840,8 @@
       if (this.results.analog) this.captureAnalog(analog, this.results.analog);
       else { this.captureLogic(); this.capturePlotters(); }
       WB.Flow.update();
+      // the schematic view shows lit LEDs / lamps: redraw it a few times a second while running
+      if (WB.SchView.on) { const now = performance.now(); if (!this._schT || now - this._schT > 250) { this._schT = now; WB.SchView.render(); } }
       // a part changed its own state (e.g. power supply switched to current limiting): solve again
       if (Object.values(this.results.vis).some((v) => v.again)) this.dirty = true;
       if (this.runtime) this.runtime.onSolved();

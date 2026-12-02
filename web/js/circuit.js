@@ -6,7 +6,7 @@
   // and by being at the same location (a leg plugged into a hole).
   // Node 0 is the common ground (all board GND pins).
   // ------------------------------------------------------------------
-  function build(project) {
+  function build(project, opts) {
     const parent = new Map();
     const add = (k) => { if (!parent.has(k)) parent.set(k, k); };
     const find = (k) => {
@@ -54,6 +54,10 @@
       if (!parent.has(ka) || !parent.has(kb)) continue;
       union(ka, kb);
       occupied.add(ka); occupied.add(kb);
+    }
+    // 2.x: connections drawn in the schematic view (wires, ground symbols) join nets too
+    if (WB.SchView && !(opts && opts.noSchematic) && ((project.schWires || []).length || (project.schSyms || []).length)) {
+      for (const g of WB.SchView.groups(project)) for (let i = 1; i < g.length; i++) if ((parent.has(g[0]) || g[0] === 'GND0') && (parent.has(g[i]) || g[i] === 'GND0')) union(g[0], g[i]);
     }
     const nodeOf = new Map();
     const rootIdx = new Map([[find('GND0'), 0]]);

@@ -748,3 +748,19 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #tt-wrap .tt-sep { width: 6px; padding: 0; border-left: 2px solid var(--border); }
 #tt-wrap .tt-out { font-weight: 700; }
 #tt-wrap td.one { color: #16a34a; }
+
+/* ---------------- schematic view (web/js/schview.js) */
+#view-switch button { padding: 4px 10px; }
+#view-switch button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#sch-wrap { position: absolute; inset: 0; }
+#sch-wrap[hidden] { display: none; }
+#sch-svg { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; font-family: Arial, Helvetica, sans-serif; }
+#sch-svg .sch-part { cursor: move; }
+#sch-svg .sch-part.sel .sch-hit { fill: rgba(37, 99, 235, .08); stroke: #2563eb; stroke-width: 1; stroke-dasharray: 4 3; }
+#sch-svg .sch-wire, #sch-svg .sch-rat { cursor: pointer; }
+#sch-wrap .sch-tools { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
+#sch-wrap .sch-tools button { padding: 4px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #c9ced6; background: #fff; color: #1d2330; cursor: pointer; }
+#sch-wrap .sch-tools button:hover { background: #eef2f7; }
+#sch-wrap .sch-tip { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: #c2410c; background: rgba(255, 255, 255, .9); padding: 2px 6px; border-radius: 4px; }
+#sch-wrap .sch-tip:empty { display: none; }
+#layer-rats path { stroke: #e8590c; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; pointer-events: none; }
