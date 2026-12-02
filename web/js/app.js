@@ -1140,6 +1140,7 @@
         case 'plotPng': this.savePlotPng(); break;
         case 'plotClear': WB.Plotter.clear(); break;
         case 'showLogger': WB.Logger.open(); break;
+        case 'truthTable': WB.Logic.open(this); break;
         case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
@@ -2201,7 +2202,7 @@
       requestAnimationFrame(this.frame);
       if (this.sim) {
         // time-domain circuits (capacitors, function generators) advance every frame
-        if (this.dirty || (this.results && this.results.analog)) this.solveNow();
+        if (this.dirty || this.ticking || (this.results && this.results.analog)) this.solveNow();
         this.captureScopes();
         this.capturePlotters();
         this.editor.applyVisuals();
@@ -2305,6 +2306,8 @@
       WB.Logger.reset(this);
       // chips that react to clock edges (74HC595): solve after every digitalWrite so no edge is missed
       this.clocked = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].clocked);
+      // parts that change with time by themselves (the logic clock): solve every frame
+      this.ticking = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].ticking);
       this.setRunUI(true);
       this.markDirty();
       if (!b) { this.log('No microcontroller board — simulating the circuit only (batteries, switches, LEDs…).', 'info'); return; }

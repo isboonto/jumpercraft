@@ -1974,6 +1974,74 @@ void loop() {
     },
   });
 
+  // ---------------------------------------------------------------- logic gates (2.x)
+  const LOGIC = (what) => `// Logic gates — no microcontroller: press Run, then click the input switches.\n${what}\n`;
+  EX.push({
+    name: 'Logic · Half adder: XOR and AND (truth table)', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// A half adder adds two bits A and B: the sum S = A XOR B, the carry C = A AND B.
+// Click the switches A and B while it runs: the lamps show S and C (1 + 1 = 10 in binary).
+// File → Export → Truth table & Boolean expressions (or double-click a lamp) shows the
+// whole truth table and the simplified expressions S = A̅·B + A·B̅ and C = A·B.`) };
+      add(p, 'a', 'logicin', [80, 100], 0, { label: 'A', on: false }, 'IN1');
+      add(p, 'b', 'logicin', [80, 220], 0, { label: 'B', on: false }, 'IN2');
+      add(p, 'x', 'gate', [260, 120], 0, { type: 'XOR', inputs: 2 }, 'G1');
+      add(p, 'n', 'gate', [260, 240], 0, { type: 'AND', inputs: 2 }, 'G2');
+      add(p, 's', 'logicout', [420, 120], 0, { label: 'S' }, 'OUT1');
+      add(p, 'c', 'logicout', [420, 240], 0, { label: 'C' }, 'OUT2');
+      rw(p, ['a', 'Y'], ['x', 'A'], '#2f7de1');
+      rw(p, ['a', 'Y'], ['n', 'A'], '#2f7de1');
+      rw(p, ['b', 'Y'], ['x', 'B'], '#f08c00');
+      rw(p, ['b', 'Y'], ['n', 'B'], '#f08c00');
+      rw(p, ['x', 'Y'], ['s', 'A'], '#16a34a');
+      rw(p, ['n', 'Y'], ['c', 'A'], '#9b59b6');
+      return p;
+    },
+  });
+  EX.push({
+    name: 'Logic · Majority vote: 3 inputs (Boolean expression)', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// The output Y is 1 when at least two of A, B, C are 1: Y = A·B + A·C + B·C.
+// Three AND gates find the pairs, a 3-input OR combines them.
+// Open the truth table (double-click the lamp): the simplified expression is worked out
+// from the table with the Quine–McCluskey method. Try changing a gate to see it change.`) };
+      add(p, 'a', 'logicin', [60, 80], 0, { label: 'A' }, 'IN1');
+      add(p, 'b', 'logicin', [60, 200], 0, { label: 'B' }, 'IN2');
+      add(p, 'c', 'logicin', [60, 320], 0, { label: 'C' }, 'IN3');
+      add(p, 'g1', 'gate', [240, 90], 0, { type: 'AND', inputs: 2 }, 'G1');
+      add(p, 'g2', 'gate', [240, 200], 0, { type: 'AND', inputs: 2 }, 'G2');
+      add(p, 'g3', 'gate', [240, 310], 0, { type: 'AND', inputs: 2 }, 'G3');
+      add(p, 'o', 'gate', [400, 200], 0, { type: 'OR', inputs: 3 }, 'G4');
+      add(p, 'y', 'logicout', [540, 200], 0, { label: 'Y' }, 'OUT1');
+      rw(p, ['a', 'Y'], ['g1', 'A'], '#2f7de1'); rw(p, ['b', 'Y'], ['g1', 'B'], '#f08c00');
+      rw(p, ['a', 'Y'], ['g2', 'A'], '#2f7de1'); rw(p, ['c', 'Y'], ['g2', 'B'], '#d62828');
+      rw(p, ['b', 'Y'], ['g3', 'A'], '#f08c00'); rw(p, ['c', 'Y'], ['g3', 'B'], '#d62828');
+      rw(p, ['g1', 'Y'], ['o', 'A'], '#16a34a'); rw(p, ['g2', 'Y'], ['o', 'B'], '#16a34a'); rw(p, ['g3', 'Y'], ['o', 'C'], '#16a34a');
+      rw(p, ['o', 'Y'], ['y', 'A'], '#9b59b6');
+      return p;
+    },
+  });
+  EX.push({
+    name: 'Logic · 4-bit counter: clock, hex display and timing diagram', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// A 2 Hz clock drives a 4-bit counter: it counts 0, 1, 2 … 15 and starts again,
+// one step on each rising edge of the clock. The hex display shows the count (0–F),
+// the lamps show the four bits Q0 (1) … Q3 (8).
+// The logic analyzer draws the timing diagram: CH1 = clock, CH2–CH5 = Q0–Q3 — each bit
+// runs at half the frequency of the one before. Switch CLR on to hold the counter at 0.`) };
+      add(p, 'clk', 'clock', [60, 160], 0, { hz: 2, label: 'CLK' }, 'CLK1');
+      add(p, 'clr', 'logicin', [60, 280], 0, { label: 'CLR' }, 'IN1');
+      add(p, 'cnt', 'counter4', [220, 210], 0, {}, 'U1');
+      add(p, 'hex', 'hexdisplay', [400, 120], 0, {}, 'HEX1');
+      ['Q0', 'Q1', 'Q2', 'Q3'].forEach((q, i) => add(p, 'l' + i, 'logicout', [400 + i * 60, 260], 0, { label: q }, 'OUT' + (i + 1)));
+      add(p, 'la', 'logicanalyzer', [180, 420], 0, { tdiv: 500, trig: 0 }, 'LA1');
+      rw(p, ['clk', 'Y'], ['cnt', 'CLK'], '#f2c200');
+      rw(p, ['clr', 'Y'], ['cnt', 'CLR'], '#d62828');
+      ['1', '2', '4', '8'].forEach((pin, i) => rw(p, ['cnt', 'Q' + i], ['hex', pin], '#2f7de1'));
+      [0, 1, 2, 3].forEach((i) => rw(p, ['cnt', 'Q' + i], ['l' + i, 'A'], '#16a34a'));
+      rw(p, ['la', 'CH1'], ['clk', 'Y'], '#f2c200');
+      [0, 1, 2, 3].forEach((i) => rw(p, ['la', 'CH' + (i + 2)], ['cnt', 'Q' + i], '#9b59b6'));
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
@@ -1982,6 +2050,7 @@ void loop() {
     ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing']],
     ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Speaker: hear a function generator and an RC filter', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
+    ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
@@ -1994,7 +2063,7 @@ void loop() {
   for (const ex of EX) {
     ex.category = catOf.get(ex.name) || 'Other';
     // the heading already says what kind of circuit it is
-    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources) · /, '');
+    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic) · /, '');
     if (ex.category === 'Other') console.warn('JumperCraft: example without a menu category:', ex.name);
   }
   WB.EXAMPLE_CATEGORIES = CATS.map(([c]) => c).concat(EX.some((e) => e.category === 'Other') ? ['Other'] : []);

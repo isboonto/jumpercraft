@@ -735,3 +735,16 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #btn-rec { color: #c0392b; }
 #btn-rec.rec-on { background: #c0392b; color: #fff; animation: recblink 1s steps(2) infinite; }
 @keyframes recblink { 50% { opacity: .55; } }
+
+/* ---------------- truth table window (web/js/logic.js) */
+#tt-wrap { right: 56px; bottom: 88px; width: 460px; height: 440px; }
+#tt-wrap .tt-body { flex: 1; overflow: auto; padding: 8px 12px; font-size: 13px; }
+#tt-wrap .tt-expr { font-family: ui-monospace, Consolas, monospace; font-size: 15px; line-height: 1.7; margin: 2px 0 4px; }
+#tt-wrap .tt-note, #tt-wrap .tt-msg { font-size: 12px; opacity: .75; margin: 4px 0 8px; }
+#tt-wrap .tt-msg { opacity: .9; }
+#tt-wrap table { border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; margin-top: 4px; }
+#tt-wrap th, #tt-wrap td { padding: 3px 12px; text-align: center; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+#tt-wrap th { position: sticky; top: -8px; background: var(--panel); font-weight: 700; }
+#tt-wrap .tt-sep { width: 6px; padding: 0; border-left: 2px solid var(--border); }
+#tt-wrap .tt-out { font-weight: 700; }
+#tt-wrap td.one { color: #16a34a; }
