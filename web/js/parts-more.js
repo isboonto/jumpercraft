@@ -54,14 +54,26 @@
     };
     return s;
   }
+  // Bipolar transistor (2.x): the intrinsic transistor is a 'Q' element (Gummel-Poon subset,
+  // see circuit.js) with the base and collector resistances as resistors on internal nodes.
+  // m: { is, bf, br, vaf, ikf, rb, rc }. Returns the elements and the Q element.
+  function bjtCore(c, m, pol, B, C, E) {
+    const out = [];
+    let b = B, col = C;
+    if (m.rb > 0) { b = c.newNode(); out.push({ t: 'R', a: B, b, r: m.rb }); }
+    if (m.rc > 0) { col = c.newNode(); out.push({ t: 'R', a: C, b: col, r: m.rc }); }
+    const q = { t: 'Q', a: col, b: E, p: b, pol, is: m.is, bf: m.bf, br: m.br, vaf: m.vaf || 0, ikf: m.ikf || 0 };
+    out.push(q);
+    return out;
+  }
   function bjtEls(c, m, pol) {
-    const B = c.n('B'), C = c.n('C'), E = c.n('E');
-    const npn = pol > 0;
-    const d = npn ? { t: 'D', a: B, b: E, vf: m.vf, rs: m.rs } : { t: 'D', a: E, b: B, vf: m.vf, rs: m.rs };
-    const from = npn ? C : E, to = npn ? E : C;
-    const g = { t: 'G', a: from, b: to, p: npn ? B : E, q: npn ? E : B, gm: m.beta / m.rs, i0: (-m.beta * m.vf) / m.rs, off: true };
-    const ic = (v) => (m.beta * Math.max(0, (npn ? v(B) - v(E) : v(E) - v(B)) - m.vf)) / m.rs;
-    return [d, g, ceSwitch(from, to, g, ic, m.vsat, m.rsat || 2)];
+    return bjtCore(c, m, pol, c.n('B'), c.n('C'), c.n('E'));
+  }
+  // TIP120 Darlington: driver Q1 feeds the base of output Q2; R1 (8 kΩ, base to Q2's base) and
+  // R2 (120 Ω, Q2's base to emitter) are inside the package, as in its datasheet schematic.
+  function darlingtonEls(c, m1, m2) {
+    const B = c.n('B'), C = c.n('C'), E = c.n('E'), B2 = c.newNode();
+    return [...bjtCore(c, m1, 1, B, C, B2), ...bjtCore(c, m2, 1, B2, C, E), { t: 'R', a: B, b: B2, r: 8000 }, { t: 'R', a: B2, b: E, r: 120 }];
   }
   // MOSFET: off below Vth; above it either a resistor (Rds(on)) or a current source K·(Vgs−Vth),
   // whichever passes less current. Includes the body diode.
@@ -751,8 +763,19 @@
   });
 
   // ---------------------------------------------------------------- Transistors
-  const NPN = { '2N2222': { beta: 150, vf: 0.65, rs: 20, vsat: 0.2 }, BC547: { beta: 300, vf: 0.65, rs: 30, vsat: 0.15 } };
-  const PNP = { '2N3906': { beta: 150, vf: 0.65, rs: 20, vsat: 0.2 }, BC557: { beta: 300, vf: 0.65, rs: 30, vsat: 0.15 } };
+  // Typical SPICE model values (Gummel-Poon subset): Is, forward / reverse β, Early voltage,
+  // high-current knee Ikf, base and collector resistance. beta is the β shown in the summary.
+  const NPN = {
+    '2N2222': { beta: 256, is: 14.34e-15, bf: 255.9, br: 6.092, vaf: 74.03, ikf: 0.2847, rb: 10, rc: 1 },
+    BC547: { beta: 294, is: 2.39e-14, bf: 294.3, br: 7.946, vaf: 63.2, ikf: 0.1357, rb: 10, rc: 1 },
+  };
+  const PNP = {
+    '2N3906': { beta: 181, is: 1.41e-15, bf: 180.7, br: 4.977, vaf: 18.7, ikf: 0.08, rb: 10, rc: 2.5 },
+    BC557: { beta: 344, is: 3.83e-14, bf: 344.4, br: 14.84, vaf: 21.11, ikf: 0.08, rb: 10, rc: 1 },
+  };
+  // TIP120: a small driver transistor and a power output transistor (overall β about 1000 at 1 A)
+  const TIP_Q1 = { is: 5e-14, bf: 120, br: 3, vaf: 100, ikf: 0.5, rb: 10, rc: 0 };
+  const TIP_Q2 = { is: 1e-12, bf: 40, br: 3, vaf: 100, ikf: 5, rb: 0, rc: 0.05 };
   function to92(label, sub) {
     return `${legs([0, 10, 20], 0, -8)}<path d="M-4,-8 H24 V-14 A14,9 0 0 0 -4,-14 Z" fill="#222" stroke="#000"/>
       ${T(10, -11, 4.8, label, '#ddd', ' font-family="monospace"')}${sub ? T(10, -26, 5, sub, '#7d8798') : ''}`;
@@ -763,15 +786,19 @@
       ${pinsTxt ? T(10, -16, 3.8, pinsTxt, '#9aa0a8') : ''}`;
   }
   const bjtPins = (pnp) => [{ id: 'E', label: 'Emitter' + (pnp ? ' (to +)' : ' (to GND)'), x: 0, y: 0 }, { id: 'B', label: 'Base (through a 1 kΩ resistor)', x: 10, y: 0 }, { id: 'C', label: 'Collector (to the load)', x: 20, y: 0 }];
+  // Shown state: off, active, saturated (base–collector forward biased) or switching (PWM).
   function bjtVis(c, pol, imax) {
-    const s = c.els.find((e) => e.mode !== undefined);
-    const d = c.els.find((e) => e.t === 'D');
-    if (d && d.i > 0.1) c.warn(`${c.name}: ${Math.round(d.i * 1000)} mA into the base — use a base resistor (about 1 kΩ).`);
-    const g = c.els.find((e) => e.t === 'G');
-    const ic = s ? (s.mode === 'act' && g ? g.i : s.mode === 'sat' ? -s.i : 0) : 0;
-    if (Math.abs(ic) > (imax || 0.8)) c.warn(`${c.name}: ${Math.abs(ic).toFixed(1)} A collector current is too much for this transistor (max ${imax || 0.8} A).`);
-    let mode = s ? s.mode : 'off';
-    if (mode === 'off' && d && d.i > 1e-5) mode = 'pwm'; // switched on and off by PWM: the last phase was off
+    const qs = c.els.filter((e) => e.t === 'Q');
+    if (!qs.length) return { mode: 'off' };
+    const out = qs[qs.length - 1];          // output transistor (Q2 of a Darlington)
+    const ib = Math.abs(qs[0].ib || 0), ic = qs.reduce((t, q) => t + Math.abs(q.i || 0), 0);
+    if (ib > 0.1) c.warn(`${c.name}: ${Math.round(ib * 1000)} mA into the base — use a base resistor (about 1 kΩ).`);
+    if (ic > (imax || 0.8)) c.warn(`${c.name}: ${ic.toFixed(1)} A collector current is too much for this transistor (max ${imax || 0.8} A).`);
+    let mode = 'off';
+    // saturated: a base–collector junction is forward biased (in a Darlington the driver saturates)
+    if (Math.abs(out.i || 0) > 1e-6) mode = qs.some((q) => (q.vbc || 0) > 0.4) ? 'sat' : 'act';
+    // last PWM phase off, but on average current flows: switching
+    if (mode === 'off' && ib > 1e-6) mode = 'pwm';
     return { mode };
   }
   const MODE_TXT = { off: 'off', act: 'active', sat: 'saturated (on)', pwm: 'switching (PWM)' };
@@ -801,8 +828,8 @@
     label: 'Power transistor (TIP120)', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     pins: () => [{ id: 'B', label: 'Base (through a 1 kΩ resistor)', x: 0, y: 0 }, { id: 'C', label: 'Collector (to the load)', x: 10, y: 0 }, { id: 'E', label: 'Emitter (to GND)', x: 20, y: 0 }],
     bbox: () => [-7, -58, 34, 61],
-    summary: () => 'NPN Darlington, β 1000, 5 A',
-    elements: (c) => bjtEls(c, { beta: 1000, vf: 1.3, rs: 50, vsat: 0.9, rsat: 0.2 }, 1),
+    summary: () => 'NPN Darlington, β about 1000, 5 A',
+    elements: (c) => darlingtonEls(c, TIP_Q1, TIP_Q2),
     visualize: (c) => bjtVis(c, 1, 5),
     render: (p, v) => to220('TIP120', v && v.mode ? MODE_TXT[v.mode] : 'B  C  E'),
   });
