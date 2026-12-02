@@ -528,7 +528,7 @@
     bbRatLines() {
       const app = this.app, P = app.project;
       if (!(P.schWires || []).length && !(P.schSyms || []).length) return [];
-      const full = app.getTopo(), bb = WB.Circuit.build(P, { noSchematic: true });
+      const full = app.getTopo(), bb = WB.Circuit.build(P, { noSchematic: true, noPcb: true });
       const pos = new Map();
       for (const p of P.parts) { const def = PARTS[p.type]; if (!def || def.holes) continue; for (const q of WB.worldPins(p)) pos.set(p.id + ':' + q.id, [q.x, q.y]); }
       return ratsnest(full.nets, (k) => 'n' + bb.nodeOf.get(k), (k) => pos.get(k) || null);

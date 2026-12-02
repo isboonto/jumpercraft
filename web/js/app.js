@@ -84,6 +84,9 @@
         props: cleanProps(def, p.props),
       });
       // 2.x: place in the schematic view
+      if (p.pcb && typeof p.pcb === 'object' && Number.isFinite(p.pcb.x) && Number.isFinite(p.pcb.y)) {
+        parts[parts.length - 1].pcb = { x: num(p.pcb.x, 0), y: num(p.pcb.y, 0), rot: [0, 90, 180, 270].includes(p.pcb.rot) ? p.pcb.rot : 0 };
+      }
       if (p.sch && typeof p.sch === 'object' && Number.isFinite(p.sch.x) && Number.isFinite(p.sch.y)) {
         parts[parts.length - 1].sch = { x: num(p.sch.x, 0), y: num(p.sch.y, 0), rot: [0, 90, 180, 270].includes(p.sch.rot) ? p.sch.rot : 0 };
       }
@@ -116,9 +119,20 @@
     for (const g of Array.isArray(o.schSyms) ? o.schSyms.slice(0, 5000) : []) {
       if (g && g.kind === 'gnd' && Number.isFinite(g.x) && Number.isFinite(g.y)) schSyms.push({ id: typeof g.id === 'string' && SAFE_ID.test(g.id) ? g.id : WB.uid('gs'), kind: 'gnd', x: Math.round(g.x), y: Math.round(g.y) });
     }
+    // 2.x PCB: board size (mm), traces and vias
+    let pcb = null;
+    if (o.pcb && typeof o.pcb === 'object') {
+      const fin = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+      pcb = { w: fin(o.pcb.w, 5, 1000, 80), h: fin(o.pcb.h, 5, 1000, 60), traces: [], vias: [] };
+      for (const t of Array.isArray(o.pcb.traces) ? o.pcb.traces.slice(0, 20000) : []) {
+        const pts = t && Array.isArray(t.pts) ? t.pts.filter(pt).map((q) => [+q[0], +q[1]]) : [];
+        if (pts.length >= 2) pcb.traces.push({ id: typeof t.id === 'string' && SAFE_ID.test(t.id) ? t.id : WB.uid('tr'), layer: t.layer === 'B' ? 'B' : 'F', w: fin(+t.w, 0.1, 5, 0.5), pts });
+      }
+      for (const v of Array.isArray(o.pcb.vias) ? o.pcb.vias.slice(0, 5000) : []) if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) pcb.vias.push({ id: typeof v.id === 'string' && SAFE_ID.test(v.id) ? v.id : WB.uid('via'), x: +v.x, y: +v.y });
+    }
     // simulation time in seconds (toolbar ⏱): the run stops by itself after it; 0 = until stopped
     const simTime = Number(o.simTime);
-    return { parts, wires, schWires, schSyms, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
+    return { parts, wires, schWires, schSyms, pcb, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
   }
   WB.cleanProject = cleanProject;
 
@@ -207,6 +221,7 @@
       try { localStorage.removeItem('wirebench.autoroute'); } catch (e) { /* storage unavailable */ }
       this.editor = new WB.Editor(this);
       WB.SchView.init(this);
+      WB.PcbView.init(this);
       this.code = new CodeEditor(() => {
         this.project.code = this.code.value;
         this.saveLocalSoon();
@@ -262,7 +277,7 @@
     wire(id) { return this.project.wires.find((w) => w.id === id); }
     boardPart() { return this.project.parts.find((p) => PARTS[p.type] && PARTS[p.type].board); }
     getTopo() { return this.topo || (this.topo = WB.Circuit.build(this.project)); }
-    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [] }); }
+    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], pcb: this.project.pcb || null }); }
     pushUndo(snap) {
       this.undoStack.push(snap || this.snapshot());
       if (this.undoStack.length > 200) this.undoStack.shift();
@@ -284,7 +299,7 @@
       this.topo = null;
       for (const id of [...this.selection]) if (!this.part(id) && !this.wire(id)) this.selection.delete(id);
       this.editor.render();
-      if (WB.SchView.on) WB.SchView.render(); else WB.SchView.renderBB();
+      if (WB.SchView.on) WB.SchView.render(); else if (WB.PcbView.on) WB.PcbView.render(); else WB.SchView.renderBB();
       this.markDirty();
       this.saveLocal();
       this.updateModified();
@@ -298,6 +313,7 @@
       this.project.wires = o.wires;
       this.project.schWires = o.schWires || [];
       this.project.schSyms = o.schSyms || [];
+      this.project.pcb = o.pcb || null;
       this.changed();
     }
     undo() { if (this.locked()) return this.lockedToast(); if (!this.undoStack.length) return this.toast('Nothing to undo'); this.redoStack.push(this.snapshot()); this.restore(this.undoStack.pop()); }
@@ -1173,7 +1189,9 @@
         case 'plotClear': WB.Plotter.clear(); break;
         case 'showLogger': WB.Logger.open(); break;
         case 'truthTable': WB.Logic.open(this); break;
-        case 'view:bb': case 'view:sch': WB.SchView.show(c === 'view:sch'); break;
+        case 'view:bb': WB.PcbView.show(false); WB.SchView.show(false); break;
+        case 'view:sch': WB.PcbView.show(false); WB.SchView.show(true); break;
+        case 'view:pcb': WB.SchView.show(false); WB.PcbView.show(true); break;
         case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
@@ -1201,6 +1219,7 @@
       if (stale.length) WB.Router.routeMany(this, stale);
       this.selection = new Set();
       if (WB.SchView && WB.SchView.on) setTimeout(() => WB.SchView.show(true), 0);
+      if (WB.PcbView && WB.PcbView.on) setTimeout(() => WB.PcbView.show(true), 0);
       this.undoStack = [];
       this.redoStack = [];
       this.transient = {};
@@ -1214,7 +1233,7 @@
       if (!quiet) this.toast('Project loaded');
     }
     saveLocal() {
-      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
+      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], pcb: this.project.pcb || null, code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
     }
     saveLocalSoon() { clearTimeout(this._saveT); this._saveT = setTimeout(() => this.saveLocal(), 600); }
     loadLocal() {
@@ -1373,10 +1392,11 @@
       const list = (arr, keys) => (arr.length ? '[\n' + arr.map((x) => '    ' + JSON.stringify(ordered(x, keys))).join(',\n') + '\n  ]' : '[]');
       return '{\n'
         + Object.entries(head).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n') + '\n'
-        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props', 'sch'])},\n`
+        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props', 'sch', 'pcb'])},\n`
         + `  "wires": ${list(this.project.wires, ['id', 'a', 'b', 'color', 'pts', 'auto'])},\n`
         + ((this.project.schWires || []).length ? `  "schWires": ${list(this.project.schWires, ['id', 'pts'])},\n` : '')
         + ((this.project.schSyms || []).length ? `  "schSyms": ${list(this.project.schSyms, ['id', 'kind', 'x', 'y'])},\n` : '')
+        + (this.project.pcb ? `  "pcb": ${JSON.stringify(this.project.pcb)},\n` : '')
         + (this.project.simTime ? `  "simTime": ${this.project.simTime},\n` : '')
         + `  "code": ${JSON.stringify(this.code.value)}\n}\n`;
     }
@@ -1414,7 +1434,7 @@
     // The project counts as modified when it differs from the last saved / opened state, so
     // undoing back to that state makes it unmodified again. Shown as a dot in the title and on Save.
     projectSig() {
-      const str = JSON.stringify([this.project.parts, this.project.wires, this.project.schWires || [], this.project.schSyms || [], this.code.value, this.project.simTime || 0]);
+      const str = JSON.stringify([this.project.parts, this.project.wires, this.project.schWires || [], this.project.schSyms || [], this.project.pcb || null, this.code.value, this.project.simTime || 0]);
       let h = 0x811c9dc5;
       for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
       return (h >>> 0).toString(36) + ':' + str.length;

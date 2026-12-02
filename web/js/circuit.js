@@ -59,6 +59,10 @@
     if (WB.SchView && !(opts && opts.noSchematic) && ((project.schWires || []).length || (project.schSyms || []).length)) {
       for (const g of WB.SchView.groups(project)) for (let i = 1; i < g.length; i++) if ((parent.has(g[0]) || g[0] === 'GND0') && (parent.has(g[i]) || g[i] === 'GND0')) union(g[0], g[i]);
     }
+    // 2.x: copper on the PCB joins nets as well
+    if (WB.PCB && !(opts && opts.noPcb) && project.pcb && ((project.pcb.traces || []).length || (project.pcb.vias || []).length)) {
+      for (const g of WB.PCB.groups(project)) for (let i = 1; i < g.length; i++) if (parent.has(g[0]) && parent.has(g[i])) union(g[0], g[i]);
+    }
     const nodeOf = new Map();
     const rootIdx = new Map([[find('GND0'), 0]]);
     const nets = [[]];
