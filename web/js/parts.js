@@ -1258,7 +1258,8 @@
     const extraW = nch > 2 ? COL2 : 0;
     const chans = Array.from({ length: nch }, (_, i) => i + 1);
     // the 2-channel scope keeps its pins under the screen; the 4-channel one has them under the panel
-    const pinX = nch > 2 ? (n) => 150 + (n - 1) * 20 : (n) => (n - 1) * 20;
+    // (16 apart on the 4-channel scope: it is drawn 1.25× bigger, which puts them 20 apart)
+    const pinX = nch > 2 ? (n) => 144 + (n - 1) * 16 : (n) => (n - 1) * 20;
     const gndX = pinX(nch + 1);
     const vkey = (n) => (n === 1 ? 'vdiv' : 'vdiv' + n);
     const defaults = { tdiv: 20 };
@@ -1466,6 +1467,14 @@
   }
   makeScope('scope', 2);
   makeScope('scope4', 4);
+  // The 4-channel scope is drawn 1.25× bigger: pins, outline, drawing and its button hit areas.
+  (() => {
+    const d = PARTS.scope4, k = 1.25, pins = d.pins, bbox = d.bbox, render = d.render, hit = d.hit;
+    d.pins = (pr) => pins(pr).map((q) => Object.assign({}, q, { x: q.x * k, y: q.y * k }));
+    d.bbox = (pr) => bbox(pr).map((v) => v * k);
+    d.render = function () { return `<g transform="scale(${k})">${render.apply(this, arguments)}</g>`; };
+    d.hit = (lx, ly) => hit(lx / k, ly / k);
+  })();
 
   // ---------------------------------------------------------------- Bode plotter
   // A frequency-response analyser: OUT drives the circuit's input with a small sine, IN measures
