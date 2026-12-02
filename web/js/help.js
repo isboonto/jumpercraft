@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.0.0';
+  WB.VERSION = '1.0.1';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -32,6 +32,7 @@
     if (kind === 'feature') return base + 'issues/new?template=feature_request.yml';
     if (kind === 'contribute') return LINKS.contribute;
     if (kind === 'sponsor') return LINKS.sponsor;
+    if (kind === 'download') return LINKS.releases + '/latest'; // the newest final release's page
     return LINKS.issues;
   };
   const LOGO = '<svg viewBox="0 0 24 24" width="56" height="56" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="10" r="1.3" fill="currentColor"/><circle cx="11" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="14" r="1.3" fill="currentColor"/><path d="M7 10 C 9 16, 13 16, 15 14" fill="none" stroke="#ffb020" stroke-width="1.8" stroke-linecap="round"/></svg>';
@@ -270,6 +271,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.0</h3>
       <ul>
+        <li>1.0.1: <b>Help → Download for Windows…</b> in the web version opens the page with the newest desktop installer.</li>
         <li><b>1.0.0</b>: the first stable release of JumperCraft — everything from the betas and release candidates below. From now on the desktop app tells you when a new version is out (Help → Check for updates…).</li>
         <li>1.0.0-rc.3 (update 3): <b>in-app updates</b> (desktop app) — JumperCraft looks for a new release once a day (or Help → <b>Check for updates…</b>), downloads it in the background with a progress bar, checks its SHA-256 checksum against GitHub's, and installs it with <b>Restart and update</b> (you are asked to save first). Release candidates and betas are offered only to someone already running one.</li>
         <li>1.0.0-rc.3 (update 2): the oscilloscope keeps <b>0 V on the centre line</b> for both channels — in the examples and after AUTO (POS ▲ ▼ still moves it).</li>
