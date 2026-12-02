@@ -274,6 +274,16 @@
     },
   });
 
+  // Drawn 2× bigger: these parts sit next to the large instruments, so they are scaled as a
+  // whole (pins, outline and drawing) rather than redrawn.
+  const enlarge = (type, k) => {
+    const d = WB.PARTS[type], pins = d.pins, bbox = d.bbox, render = d.render;
+    d.pins = (pr) => pins(pr).map((q) => Object.assign({}, q, { x: q.x * k, y: q.y * k }));
+    d.bbox = (pr) => bbox(pr).map((v) => v * k);
+    d.render = function () { return `<g transform="scale(${k})">${render.apply(this, arguments)}</g>`; };
+  };
+  ['ac3phase', 'load3', 'motor3', 'iprobe'].forEach((t) => enlarge(t, 2));
+
   // ---------------------------------------------------------------- measurement helpers
   // Supply frequency of the circuit: the first AC source / function generator, else 50 Hz.
   const supplyFreq = (app) => {

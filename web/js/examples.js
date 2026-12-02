@@ -1872,11 +1872,11 @@ void loop() {
       add(p, 'src', 'acsource', [80, 330], 0, { vrms: 230, freq: 50 }, 'V1');
       add(p, 'wm', 'wattmeter', [250, 330], 0, {}, 'W1');
       add(p, 'ip', 'iprobe', [470, 330], 0, { sens: 1 }, 'CP1');
-      add(p, 'mot', 'acmotor', [700, 330], 0, { p: 750, pf: 0.8 }, 'M1');
-      add(p, 'sw', 'switch', [880, 250], 0, { on: false }, 'SW1');
-      add(p, 'cap', 'pfcap', [960, 330], 0, { q: 563 }, 'C1');
+      add(p, 'mot', 'acmotor', [760, 330], 0, { p: 750, pf: 0.8 }, 'M1');
+      add(p, 'sw', 'switch', [940, 250], 0, { on: false }, 'SW1');
+      add(p, 'cap', 'pfcap', [1020, 330], 0, { q: 563 }, 'C1');
       add(p, 'ph', 'phasor', [330, 760], 0, { m1: 'V', m2: 'I', m3: 'off', m4: 'off' }, 'PH1');
-      add(p, 'osc', 'scope', [860, 760], 0, { tdiv: 5, vdiv: 100, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
+      add(p, 'osc', 'scope', [900, 780], 0, { tdiv: 5, vdiv: 100, vdiv2: 2, pos1: 0, pos2: 0 }, 'OSC1');
       const L = '#d62828', N = '#2f6fd6', G = '#1f1f1f';
       rw(p, ['src', 'L'], ['wm', 'I+'], L);
       rw(p, ['wm', 'I-'], ['ph', 'C2+'], L);
@@ -1912,10 +1912,10 @@ void loop() {
 // one through the current probe): without a neutral the star point shifts and the
 // phase voltages across the load become unequal.`) };
       add(p, 'src', 'ac3phase', [80, 330], 0, { vline: 400, freq: 50 }, 'V1');
-      add(p, 'pa', 'pa3', [330, 330], 0, {}, 'PA1');
-      add(p, 'ld', 'load3', [700, 330], 0, { conn: 'Y', p: 3000, pf: 0.8, kind: 'lag' }, 'Z1');
-      add(p, 'ip', 'iprobe', [700, 520], 0, { sens: 1 }, 'CP1');
-      add(p, 'osc', 'scope4', [1120, 760], 0, { tdiv: 5, vdiv: 100, vdiv2: 100, vdiv3: 100, vdiv4: 5, pos1: 0, pos2: 0, pos3: 0, pos4: 0 }, 'OSC1');
+      add(p, 'pa', 'pa3', [440, 330], 0, {}, 'PA1');
+      add(p, 'ld', 'load3', [780, 330], 0, { conn: 'Y', p: 3000, pf: 0.8, kind: 'lag' }, 'Z1');
+      add(p, 'ip', 'iprobe', [780, 600], 0, { sens: 1 }, 'CP1');
+      add(p, 'osc', 'scope4', [1260, 880], 0, { tdiv: 5, vdiv: 100, vdiv2: 100, vdiv3: 100, vdiv4: 5, pos1: 0, pos2: 0, pos3: 0, pos4: 0 }, 'OSC1');
       const C = ['#8b5a2b', '#1f1f1f', '#7f8c8d'], N = '#2f6fd6', G = '#1f1f1f';
       [1, 2, 3].forEach((k) => {
         rw(p, ['src', 'L' + k], ['pa', `L${k}i`], C[k - 1]);
@@ -1947,11 +1947,11 @@ void loop() {
 // PF 0.5 one wattmeter reads negative. Swap the phase sequence on the source
 // (double-click it) and the two readings swap.`) };
       add(p, 'src', 'ac3phase', [80, 330], 0, { vline: 400, freq: 50 }, 'V1');
-      add(p, 'w1', 'wattmeter', [300, 200], 0, {}, 'W1');
-      add(p, 'w2', 'wattmeter', [300, 470], 0, {}, 'W2');
-      add(p, 'pa', 'pa3', [560, 330], 0, {}, 'PA1');
-      add(p, 'mot', 'motor3', [1000, 330], 0, { conn: 'D', p: 2200, pf: 0.85 }, 'M1');
-      add(p, 'ph', 'phasor', [700, 780], 0, { m1: 'V', m2: 'I', m3: 'V', m4: 'I' }, 'PH1');
+      add(p, 'w1', 'wattmeter', [450, 200], 0, {}, 'W1');
+      add(p, 'w2', 'wattmeter', [450, 470], 0, {}, 'W2');
+      add(p, 'pa', 'pa3', [700, 330], 0, {}, 'PA1');
+      add(p, 'mot', 'motor3', [1060, 330], 0, { conn: 'D', p: 2200, pf: 0.85 }, 'M1');
+      add(p, 'ph', 'phasor', [780, 820], 0, { m1: 'V', m2: 'I', m3: 'V', m4: 'I' }, 'PH1');
       const C = ['#8b5a2b', '#1f1f1f', '#7f8c8d'], N = '#2f6fd6';
       rw(p, ['src', 'L1'], ['w1', 'I+'], C[0]);
       rw(p, ['w1', 'I-'], ['pa', 'L1i'], C[0]);
