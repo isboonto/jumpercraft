@@ -1853,6 +1853,53 @@ void loop() {
     },
   });
 
+  EX.push({
+    name: 'UNO Q · Data logger: capacitor charging, saved as CSV', build: () => {
+      const p = P('board-uno-q', `// Data logger: record what the sketch measures and save it as a CSV file.
+// Pin 9 charges a 100 µF capacitor through 10 kΩ (time constant 1 s) for 4 s,
+// then lets it discharge for 4 s. Every 100 ms the sketch reads the capacitor
+// voltage on A0 and prints one line:  pin9:1,vcap:2.087
+// Open the Data logger (📋 above the Serial Monitor): each line becomes a row
+// with its time, in the columns "pin9" and "vcap". Press CSV to save the table
+// and plot it in MATLAB, Julia, Python or Excel — the curve is
+// 3.3 V × (1 − e^(−t / 1 s)) while charging.
+// Any numbers you print are logged: "label:value" pairs, a word before a number
+// ("Temperature = 23.5"), or plain values separated by commas, tabs or spaces.
+int level = HIGH;
+unsigned long switched = 0;
+
+void setup() {
+  pinMode(9, OUTPUT);
+  digitalWrite(9, level);
+  Serial.begin(115200);
+  Serial.println("Logging the capacitor voltage every 100 ms");
+}
+
+void loop() {
+  if (millis() - switched >= 4000) {
+    switched = millis();
+    level = !level;
+    digitalWrite(9, level);
+  }
+  float vcap = analogRead(A0) * (3.3 / 1023.0);
+  Serial.print("pin9:");
+  Serial.print(level);
+  Serial.print(",vcap:");
+  Serial.println(vcap, 3);
+  delay(100);
+}
+`);
+      breadboard(p);
+      boardGndToTopRail(p, 0);
+      signal(p, 'D9', 'a8', '#2f7de1', 10);
+      add(p, 'r1', 'resistor', hole('b8'), 0, { ohms: 10000 }, 'R1');
+      add(p, 'c1', 'ecap', hole('c12'), 0, { farads: 100e-6 }, 'C1');
+      wire(p, ['bb', 'a13'], ['bb', rail('TN', 14)], '#1f1f1f');
+      signal(p, 'A0', 'e12', '#22a34a', 18);
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
@@ -1863,7 +1910,7 @@ void loop() {
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard']],
-    ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO R3 · Transistor motor driver (PWM speed)']],
+    ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
     ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
     ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],

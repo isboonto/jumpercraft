@@ -715,3 +715,14 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
 #update-card .up-heart { color: #e5354f; }
 .menu button.mi-update span { color: var(--accent); font-weight: 600; }
 body:not(.is-desktop) .desktop-only { display: none; }
+
+/* ---------------- Data logger window (web/js/logger.js) */
+#log-wrap { right: 40px; bottom: 72px; width: 560px; height: 380px; }
+#log-wrap .log-info { padding: 5px 10px; font-size: 12px; opacity: .8; border-bottom: 1px solid var(--border); }
+#log-wrap .log-body { flex: 1; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+#log-wrap table { border-collapse: collapse; width: 100%; }
+#log-wrap th { position: sticky; top: 0; background: var(--panel2, var(--panel)); text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--border); font-weight: 600; }
+#log-wrap td { text-align: right; padding: 2px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); font-variant-numeric: tabular-nums; }
+#log-wrap td:first-child, #log-wrap th:first-child { opacity: .55; }
+#log-wrap tr.log-more td { text-align: center; opacity: .6; font-style: italic; }
+#log-wrap .fw-head button.on { background: var(--accent); color: #fff; }

@@ -228,6 +228,7 @@
       this.buildPalette();
       this.bindUI();
       WB.Plotter.bind(this);
+      WB.Logger.bind(this);
       $('#simtime').addEventListener('change', () => this.readSimTimeUI());
       $('#simtime').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { this.readSimTimeUI(); e.target.blur(); }
@@ -1162,6 +1163,8 @@
         case 'plotCsv': this.savePlotCsv(); break;
         case 'plotPng': this.savePlotPng(); break;
         case 'plotClear': WB.Plotter.clear(); break;
+        case 'showLogger': WB.Logger.open(); break;
+        case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
@@ -1191,6 +1194,7 @@
       this.code.value = this.project.code;
       this.syncSimTimeUI();
       WB.Plotter.newProject(this);
+      WB.Logger.reset(this);
       this.clearConsole();
       this.scheduleLiveCheck();
       this.changed();
@@ -1250,6 +1254,11 @@
       if (!blob) { this.toast('Nothing recorded yet: add a Data plotter, connect its probes and press Run.'); return; }
       const base = (this.docName || 'plot').replace(/[\\/:*?"<>|]+/g, '_');
       this.saveAs(base + ' - plot.png', blob, 'PNG image', ['png']);
+    }
+    saveLogCsv() {
+      if (!WB.Logger.hasData()) { this.toast('Nothing logged yet: print numbers from the sketch (Serial.println) and press Run.'); return; }
+      const base = (this.docName || 'log').replace(/[\\/:*?"<>|]+/g, '_');
+      this.saveAs(base + ' - log.csv', new Blob([WB.Logger.csv()], { type: 'text/csv' }), 'CSV (comma-separated values)', ['csv']);
     }
     savePlotCsv() {
       if (!WB.Plotter.hasData()) { this.toast('Nothing recorded yet: add a Data plotter, connect its probes and press Run.'); return; }
@@ -1754,7 +1763,15 @@
       this.fitAfterResize();
     }
     clearConsole() { const c = $('#console'); c.textContent = ''; c.classList.remove('has'); }
-    serialOut(s) { this.serialBuf += s; }
+    serialOut(s) {
+      this.serialBuf += s;
+      // the Data logger gets every printed line, stamped with the simulation time — the same
+      // clock as the Data plotter: the circuit's time when capacitors / coils are simulated
+      // (it can run slower than real time), otherwise the sketch's millis() / 1000
+      const rt = this.runtime;
+      const t = !rt || !rt.started ? 0 : this.results && this.results.analog && this.sim ? this.sim.clock : rt.millis() / 1000;
+      WB.Logger.feed(s, t);
+    }
     flushSerial() {
       if (!this.serialBuf) return;
       const el = $('#serial-out');
@@ -2232,6 +2249,7 @@
       this.editor.renderWires(); // a selected wire drops its joint handles while running
       this.sim.clock = 0; // simulation time (s), for the ⏱ limit and the data plotter
       WB.Plotter.reset(this);
+      WB.Logger.reset(this);
       // chips that react to clock edges (74HC595): solve after every digitalWrite so no edge is missed
       this.clocked = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].clocked);
       this.setRunUI(true);
