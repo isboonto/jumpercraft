@@ -375,6 +375,38 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
   white-space: pre-wrap; word-break: break-all;
 }
 #serial-form { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--border); }
+/* Data plotter: floating window (drag by the title bar, resize from the corner) */
+.float-win { position: fixed; z-index: 70; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .45); overflow: hidden; resize: both; min-width: 360px; min-height: 240px; max-width: calc(100vw - 8px); max-height: calc(100vh - 8px);
+  right: 24px; bottom: 56px; width: 620px; height: 420px; }
+.float-win[hidden] { display: none; }
+.float-win:focus { outline: none; }
+.fw-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 6px 5px 10px; background: var(--panel2, var(--panel)); border-bottom: 1px solid var(--border); cursor: move; user-select: none; touch-action: none; }
+.fw-head .fw-title { font-weight: 600; }
+.fw-head button { padding: 2px 8px; font-size: 12px; cursor: pointer; }
+.fw-head .fw-close { border: 0; background: transparent; font-size: 14px; }
+@media (max-width: 700px) { .float-win { left: 6px !important; right: 6px !important; width: auto !important; min-width: 0; } }
+.plot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.plot-bar button { padding: 2px 8px; font-size: 12px; }
+.plot-bar button.on { background: var(--active-bg); color: var(--active-fg); border-color: var(--active-border, var(--accent)); }
+.plot-bar .pb-group { display: inline-flex; align-items: center; gap: 2px; }
+.plot-bar .pb-lbl { color: var(--muted); font-size: 11px; margin: 0 2px 0 4px; }
+#plot { flex: 1 1 auto; min-height: 140px; }
+#plot-info { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 5px 8px; font-size: 12px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+#plot-info[hidden] { display: none; }
+#plot-info i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; }
+#plot-info .pi-t { color: #e0b100; } #plot-info .pi-v { color: #c565e0; }
+#plot { width: 100%; display: block; cursor: crosshair; --plot-bg: #0f141a; --plot-grid: #222c39; --plot-fg: #93a0b0; }
+/* toolbar: simulation time and Run again */
+#simtime-box { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 3px 2px 8px; border: 1px solid var(--accent); border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel2)); }
+#simtime-box .ico { color: var(--accent); width: 17px; height: 17px; }
+#simtime-box .st-lbl { color: var(--text); font-size: 12px; font-weight: 700; white-space: nowrap; margin-right: 1px; }
+#toolbar.c8 #simtime-box .st-lbl { display: none; }
+#simtime { width: 60px; padding: 3px 6px; font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+#simtime::placeholder { color: var(--text); opacity: .85; font-weight: 700; }
+#simtime-unit { padding: 3px 2px; font-weight: 700; color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; }
+#btn-rerun { flex-shrink: 0; font-size: 15px; padding: 4px 9px; }
 #serial-form input { flex: 1; min-width: 0; }
 
 /* ------------------------------------------------ modal */
@@ -635,6 +667,9 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
   #print-area.landscape .pr-fig { max-height: 150mm; }
   #print-area.portrait .pr-fig { max-height: 235mm; }
   #print-area .pr-insts { display: flex; flex-wrap: wrap; gap: 8mm; justify-content: center; }
+  #print-area .pr-wide { flex-basis: 100%; }
+  #print-area .pr-wide .pr-plot { width: 100%; max-height: none !important; max-width: 100% !important; border: 1px solid #ccc; }
+  #print-area .pr-plot-empty { padding: 10mm; border: 1px dashed #aaa; color: #666; text-align: center; }
   #print-area figure { margin: 0; break-inside: avoid; text-align: center; }
   #print-area .pr-inst { display: block; margin: 0 auto 3pt; max-width: 100%; }
   #print-area.landscape .pr-inst { max-height: 85mm; }
@@ -652,3 +687,31 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
   #print-area td:first-child, #print-area th:first-child { width: 1%; white-space: nowrap; padding-right: 14pt; }
   #print-area h3 { font-size: 11pt; margin: 6pt 0 4pt; }
 }
+
+/* ---------------- in-app update window (web/js/update.js) */
+#update-card { position: fixed; z-index: 90; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px));
+  background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.35); padding: 18px 20px 16px; font-size: 14px; }
+#update-card[hidden] { display: none; }
+#update-card .up-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+#update-card .up-head h3 { margin: 0; font-size: 17px; flex: 1; }
+#update-card .up-ico { color: var(--accent); display: inline-flex; }
+#update-card .up-ico .ico { width: 20px; height: 20px; }
+#update-card .up-x { border: 0; background: none; color: inherit; font-size: 15px; cursor: pointer; padding: 4px 7px; border-radius: 6px; }
+#update-card .up-x:hover { background: var(--hover); }
+#update-card .up-bar { height: 10px; border-radius: 6px; background: var(--hover); overflow: hidden; }
+#update-card .up-bar > div { height: 100%; background: var(--accent); border-radius: 6px; transition: width .2s; }
+#update-card .up-pct { margin: 8px 0 0; opacity: .85; font-variant-numeric: tabular-nums; }
+#update-card .up-msg { margin: 6px 0; line-height: 1.45; }
+#update-card .up-note { margin: 10px 0 0; opacity: .7; line-height: 1.45; font-size: 13px; }
+#update-card .up-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#update-card .up-actions button { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: inherit; cursor: pointer; font: inherit; font-size: 13px; }
+#update-card .up-actions button:hover { background: var(--hover); }
+#update-card .up-actions button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#update-card .up-like { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-weight: 600; }
+#update-card .up-like > span { flex: 1; }
+#update-card .up-link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; font-weight: 600; padding: 2px 0; }
+#update-card .up-link:hover { text-decoration: underline; }
+#update-card .up-star { color: #f0a020; }
+#update-card .up-heart { color: #e5354f; }
+.menu button.mi-update span { color: var(--accent); font-weight: 600; }
+body:not(.is-desktop) .desktop-only { display: none; }

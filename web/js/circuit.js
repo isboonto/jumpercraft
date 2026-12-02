@@ -117,8 +117,21 @@
         return e.v;
     }
   }
+  // Fraction of (t0, t1] that a pulse train of frequency f is high for the first `duty` of each period.
+  function onFraction(t0, t1, f, duty) {
+    if (!(t1 > t0) || !(f > 0)) return duty > 0 ? 1 : 0;
+    const d = Math.min(1, Math.max(0, duty)), acc = (x) => Math.floor(x) * d + Math.min(x - Math.floor(x), d);
+    return Math.min(1, Math.max(0, (acc(t1 * f) - acc(t0 * f)) / ((t1 - t0) * f)));
+  }
+  // Source voltage averaged over the step (t - dt, t]: PWM and square waves use the exact part of the
+  // step they are high (so their average does not depend on the step size), others the value at t.
+  function srcStep(e, t, dt) {
+    if ((e.shape | 0) === 2) return e.v + e.amp * (2 * onFraction(t - dt, t, e.freq, 0.5) - 1);
+    if (!e.shape && e.duty != null) return e.v * onFraction(t - dt, t, e.freq > 0 ? e.freq : 490, e.duty);
+    return srcAt(e, t);
+  }
   // m: { phase } for a DC solve, { t, dt } for one transient step.
-  const value = (e, m) => (m.dt ? srcAt(e, m.t) : srcV(e, m.phase));
+  const value = (e, m) => (m.dt ? srcStep(e, m.t, m.dt) : srcV(e, m.phase));
 
   const rwOf = (e) => Math.max(1e-3, e.rw || 0);
   // Discretised derivative of a capacitor voltage / inductor current y (same as wb-core's

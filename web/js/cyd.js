@@ -468,10 +468,18 @@
   const T = (x, y, s, txt, fill, extra) => `<text x="${x}" y="${y}" font-size="${s}" text-anchor="middle" fill="${fill}" font-family="sans-serif"${extra || ''}>${txt}</text>`;
   const LIVE = { d: null };
   // connector housings along the bottom edge, pins at height y, pin names above them
+  // realistic details shared by both CYD boards
+  const cHole = (x, y) => `<circle cx="${x}" cy="${y}" r="4.6" fill="#c9a04a"/><circle cx="${x}" cy="${y}" r="3.8" fill="#e3c57a"/><circle cx="${x}" cy="${y}" r="2.5" fill="#2a2a2a"/>`;
+  const cBtn = (x, y, pressed) => `<rect x="${x}" y="${y}" width="16" height="16" rx="1.5" fill="url(#wbMetalV)" stroke="#6d737a" stroke-width=".5"/><circle cx="${x + 8}" cy="${y + 8}" r="5" fill="${pressed ? '#555' : '#2b2b2b'}"/><circle cx="${x + 7}" cy="${y + 7}" r="1.6" fill="#666" opacity="${pressed ? 0.3 : 0.8}"/>`;
+  const cBoard = (w, h, color, edge) => `<rect x="0" y="0" width="${w}" height="${h}" rx="5" fill="${color}"/><rect x="0" y="0" width="${w}" height="${h}" rx="5" fill="url(#wbShadeV)" opacity=".25"/><rect x="0" y="0" width="${w}" height="${h}" rx="5" fill="none" stroke="${edge}" stroke-width="1.2"/>`;
+  // screen bezel with a soft glass reflection on top of the picture
+  const cBezel = (x, y, w, h, pad) => `<rect x="${x - pad}" y="${y - pad}" width="${w + pad * 2}" height="${h + pad * 2 + 6}" rx="3" fill="#121418"/><rect x="${x - pad}" y="${y - pad}" width="${w + pad * 2}" height="${h + pad * 2 + 6}" rx="3" fill="url(#wbShadeV)" opacity=".35"/>`;
+  const cGlass = (x, y, w, h) => `<path d="M${x},${y} H${x + w * 0.55} L${x + w * 0.25},${y + h} H${x} Z" fill="#fff" opacity=".045" pointer-events="none"/>`;
+  const cUsb = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="url(#wbMetal)" stroke="#6d737a" stroke-width=".6"/><rect x="${x + w - 5}" y="${y + h * 0.28}" width="4" height="${h * 0.44}" rx="1.5" fill="#26292d"/>`;
   function connSVG(conns, pins, y, S) {
     let s = '';
     for (const cn of conns) {
-      s += `<rect x="${cn.x - 6}" y="${y - 6}" width="${(cn.pins.length - 1) * 10 + 12}" height="12" rx="1.5" fill="#f4f2ea" stroke="#9a968a"/><text x="${cn.x - 9}" y="${y + 3}" font-size="5.5" text-anchor="end" fill="${S}" font-family="sans-serif" font-weight="700">${cn.name}</text>`;
+      s += `<rect x="${cn.x - 6}" y="${y - 6}" width="${(cn.pins.length - 1) * 10 + 12}" height="12" rx="1.5" fill="#f4f2ea" stroke="#9a968a"/><rect x="${cn.x - 6}" y="${y - 6}" width="${(cn.pins.length - 1) * 10 + 12}" height="12" rx="1.5" fill="url(#wbShadeV)" opacity=".3"/><text x="${cn.x - 9}" y="${y + 3}" font-size="5.5" text-anchor="end" fill="${S}" font-family="sans-serif" font-weight="700">${cn.name}</text>`;
       cn.pins.forEach(([id], i) => {
         const p = pins.find((q) => q.id === id);
         s += `<rect x="${cn.x + i * 10 - 2.5}" y="${y - 2.5}" width="5" height="5" fill="#000"/><text transform="translate(${cn.x + i * 10 + 1.8},${y - 9}) rotate(-90)" font-size="4.6" fill="${S}" font-family="monospace">${p.short}</text>`;
@@ -559,18 +567,17 @@
       };
       const conn = connSVG(CONN, PINS, 240, S);
       const pressed = vis.pressed;
-      return `<rect x="0" y="0" width="${BW}" height="${BH}" rx="5" fill="${spec.pcb}" stroke="#8a7210"/>
-        <circle cx="8" cy="8" r="3.5" fill="#f6f1d8" stroke="#a8901c"/><circle cx="${BW - 8}" cy="8" r="3.5" fill="#f6f1d8" stroke="#a8901c"/>
-        <circle cx="8" cy="${BH - 8}" r="3.5" fill="#f6f1d8" stroke="#a8901c"/><circle cx="${BW - 8}" cy="${BH - 8}" r="3.5" fill="#f6f1d8" stroke="#a8901c"/>
-        <rect x="${SX - 6}" y="${SY - 6}" width="${sw + 12}" height="${sh + 16}" rx="2" fill="#16181c"/>
-        ${screen}
-        <rect x="${BW - 4}" y="96" width="12" height="24" rx="2" fill="#c9cdd2" stroke="#7d8287"/>
+      return `${cBoard(BW, BH, spec.pcb, '#8a7210')}
+        ${cHole(8, 8)}${cHole(BW - 8, 8)}${cHole(8, BH - 8)}${cHole(BW - 8, BH - 8)}
+        ${cBezel(SX, SY, sw, sh, 6)}
+        ${screen}${cGlass(SX, SY, sw, sh)}
+        ${cUsb(BW - 6, 95, 14, 26)}
         <circle cx="296" cy="44" r="7" fill="#c9673a" stroke="#6b3a1d"/><path d="M291,41 h10 M291,44 h10 M291,47 h10" stroke="#f2d08a" stroke-width="1"/>
         ${T(296, 61, 5, 'LDR · IO34', S)}
         ${led(296, 88, vis.rgbR || 0, vis.rgbG || 0, vis.rgbB || 0)}
         ${T(296, 104, 5, 'RGB · 4/16/17', S)}
-        <rect x="276" y="160" width="16" height="16" rx="2" fill="#d9d9d9" stroke="#777"/><circle cx="284" cy="168" r="5" fill="${pressed ? '#555' : '#2b2b2b'}"/>${T(284, 186, 5, 'BOOT', S)}
-        <rect x="300" y="160" width="16" height="16" rx="2" fill="#d9d9d9" stroke="#777"/><circle cx="308" cy="168" r="5" fill="#2b2b2b"/>${T(308, 186, 5, 'RST', S)}
+        ${cBtn(276, 160, pressed)}${T(284, 186, 5, 'BOOT', S)}
+        ${cBtn(300, 160, false)}${T(308, 186, 5, 'RST', S)}
         <text transform="translate(${BW - 14},140) rotate(-90)" font-size="6" fill="${S}" font-family="sans-serif" font-weight="700">ESP32-2432S028R</text>
         ${T(296, 136, 5, 'P4 SPK · IO26', S)}
         ${conn}
@@ -661,12 +668,13 @@
         screen += `<image x="${SX7}" y="${SY7}" width="${sw}" height="${sh}" href="${screenURL(d)}" preserveAspectRatio="none"${vis.inv ? ' style="filter:invert(1)"' : ''}/>`;
         if (lit < 1) screen += `<rect x="${SX7}" y="${SY7}" width="${sw}" height="${sh}" fill="#000" opacity="${(1 - lit).toFixed(2)}"/>`;
       } else if (!d) screen += `<path d="M${SX7 + 20},${SY7 + sh - 20} L${SX7 + sw * 0.45},${SY7 + 20}" stroke="#ffffff0d" stroke-width="80"/>${T(SX7 + sw / 2, SY7 + sh / 2 + 4, 14, '7" 800 × 480 touch screen', '#3b4048')}`;
-      return `<rect x="0" y="0" width="${BW7}" height="${BH7}" rx="6" fill="${spec7.pcb}" stroke="#000"/>
-        <rect x="${SX7 - 8}" y="${SY7 - 8}" width="${sw + 16}" height="${sh + 16}" rx="3" fill="#0b0c0e"/>
-        ${screen}
-        <rect x="${BW7 - 3}" y="150" width="10" height="26" rx="2" fill="#c9cdd2" stroke="#7d8287"/>
-        <rect x="560" y="412" width="16" height="16" rx="2" fill="#d9d9d9" stroke="#777"/><circle cx="568" cy="420" r="5" fill="${vis.pressed ? '#555' : '#2b2b2b'}"/>${T(568, 438, 5, 'BOOT', S)}
-        <rect x="590" y="412" width="16" height="16" rx="2" fill="#d9d9d9" stroke="#777"/><circle cx="598" cy="420" r="5" fill="#2b2b2b"/>${T(598, 438, 5, 'RST', S)}
+      return `${cBoard(BW7, BH7, spec7.pcb, '#000')}
+        ${cHole(10, 10)}${cHole(BW7 - 10, 10)}${cHole(10, BH7 - 10)}${cHole(BW7 - 10, BH7 - 10)}
+        ${cBezel(SX7, SY7, sw, sh, 8)}
+        ${screen}${cGlass(SX7, SY7, sw, sh)}
+        ${cUsb(BW7 - 5, 149, 12, 28)}
+        ${cBtn(560, 412, vis.pressed)}${T(568, 438, 5, 'BOOT', S)}
+        ${cBtn(590, 412, false)}${T(598, 438, 5, 'RST', S)}
         ${connSVG(CONN7, PINS7, 434, S)}
         ${T(490, 410, 8, 'ESP32-8048S070C', S, ' font-weight="700"')}${T(490, 424, 6, 'CYD 7" · ESP32-S3 · BL = IO2', S)}`;
     },

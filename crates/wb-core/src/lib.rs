@@ -168,12 +168,42 @@ impl Element {
     fn active(&self) -> bool {
         self.cond.is_none() || self.cond_on
     }
+    /// Source voltage averaged over the step (t - dt, t]. Switching waveforms (PWM, square) use
+    /// the exact fraction of the step they are high, so their average does not depend on how the
+    /// step lines up with the edges; smooth waveforms use the value at t.
+    pub fn src_step(&self, t: f64, dt: f64) -> f64 {
+        if !(dt > 0.0) {
+            return self.src_at(t);
+        }
+        match self.wave {
+            Wave::None => match self.duty {
+                Some(d) => {
+                    let f = if self.freq > 0.0 { self.freq } else { 490.0 };
+                    self.v * on_fraction(t - dt, t, f, d)
+                }
+                None => self.v,
+            },
+            Wave::Square => self.v + self.amp * (2.0 * on_fraction(t - dt, t, self.freq, 0.5) - 1.0),
+            _ => self.src_at(t),
+        }
+    }
     fn value(&self, mode: Mode) -> f64 {
         match mode {
             Mode::Dc(phase) => self.src_v(phase),
-            Mode::Tran { t, .. } => self.src_at(t),
+            Mode::Tran { t, dt } => self.src_step(t, dt),
         }
     }
+}
+
+/// Fraction of the time between t0 and t1 that a pulse train of frequency f is high, when it is
+/// high for the first `duty` part of every period (exact, from the accumulated high time).
+fn on_fraction(t0: f64, t1: f64, f: f64, duty: f64) -> f64 {
+    if !(t1 > t0) || !(f > 0.0) {
+        return if duty > 0.0 { 1.0 } else { 0.0 };
+    }
+    let d = duty.clamp(0.0, 1.0);
+    let acc = |x: f64| x.floor() * d + (x - x.floor()).min(d); // high time in periods up to phase x
+    ((acc(t1 * f) - acc(t0 * f)) / ((t1 - t0) * f)).clamp(0.0, 1.0)
 }
 
 /// How elements are evaluated: DC operating point at a PWM phase (capacitors
@@ -807,6 +837,26 @@ mod tests {
         pwm.duty = Some(0.25);
         pwm.freq = 100.0;
         assert!(close(pwm.src_at(0.001), 5.0, 1e-9) && close(pwm.src_at(0.004), 0.0, 1e-9));
+        // averaged over a step: a step that is half high gives half the voltage
+        assert!(close(pwm.src_step(0.0035, 0.002), 2.5, 1e-9)); // high 1.5–2.5 ms of 1.5–3.5 ms
+        assert!(close(sq.src_step(0.06, 0.02), 0.0, 1e-9));
+    }
+
+    #[test]
+    fn pwm_average_does_not_depend_on_step() {
+        // 25.1 % PWM (analogWrite 64) at 490 Hz into 1 kΩ / 10 µF: the capacitor settles at
+        // duty × V, whatever the step size (also when the step does not divide the period).
+        let duty = 64.0 / 255.0;
+        for &dt in &[1.0 / 490.0 / 50.0, 37e-6, 13e-6, 4.1e-6] {
+            let mut src = Element::source(1, 0, 3.3, 0.01);
+            src.duty = Some(duty);
+            src.freq = 490.0;
+            let mut els = vec![src, Element::resistor(1, 2, 1000.0), Element::capacitor(2, 0, 10e-6)];
+            let settle = (0.1 / dt) as usize;
+            transient(3, &mut els, 0.0, dt, settle, &[], 1);
+            let tr = transient(3, &mut els, settle as f64 * dt, dt, (0.1 / dt) as usize, &[], 1);
+            assert!(close(tr.v[2], duty * 3.3, 0.004), "dt = {} average = {} want {}", dt, tr.v[2], duty * 3.3);
+        }
     }
     #[test]
     fn zener_regulates() {

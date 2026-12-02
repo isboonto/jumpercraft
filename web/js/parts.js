@@ -717,10 +717,10 @@
         <text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + 2}" font-size="5.6" text-anchor="middle" fill="#eef1f6" font-family="sans-serif" font-weight="700">${b.t}</text></g>`).join('');
       return `<rect x="-38" y="-94" width="106" height="88" rx="6" fill="#d7dbe0" stroke="#7d848c"/>
         <rect x="-32" y="-89" width="60" height="33" rx="3" fill="#10151b"/>
-        <text x="24" y="-75" font-size="12" text-anchor="end" fill="#ff5a4a" font-family="monospace" font-weight="700">${vs}</text>
-        <text x="26" y="-75" font-size="6" fill="#ff5a4a" font-family="monospace">V</text>
-        <text x="24" y="-60" font-size="9" text-anchor="end" fill="#4ade80" font-family="monospace" font-weight="700">${is}</text>
-        <text x="26" y="-60" font-size="6" fill="#4ade80" font-family="monospace">A</text>
+        <text x="20" y="-75" font-size="12" text-anchor="end" fill="#ff5a4a" font-family="monospace" font-weight="700">${vs}</text>
+        <text x="21.5" y="-75" font-size="6" fill="#ff5a4a" font-family="monospace">V</text>
+        <text x="20" y="-60" font-size="9" text-anchor="end" fill="#4ade80" font-family="monospace" font-weight="700">${is}</text>
+        <text x="21.5" y="-60" font-size="6" fill="#4ade80" font-family="monospace">A</text>
         <text x="-30" y="-60" font-size="4.3" fill="#7f8a99" font-family="monospace">≤${lim}A</text>
         ${btns}
         <text x="48" y="-55" font-size="4.6" text-anchor="middle" fill="#444" font-family="sans-serif">current limit</text>
@@ -1101,6 +1101,37 @@
     }
     return n > 1 ? d : '';
   }
+  // Rising-edge trigger for the per-frame (digital) samples: each sample holds its value until the
+  // next one, and a PWM sample ({hi, lo, duty, periodMs}) rises at every whole period (see scopeTrace).
+  // Returns the latest edge time in [now - 1.5 W, now - W / 2], or null.
+  function digitalTrigger(samples, n, now, W) {
+    const k = 'v' + n, wk = 'w' + n, a = now - 1.5 * W, b = now - W / 2;
+    let lo = Infinity, hi = -Infinity;
+    for (const s of samples) {
+      if (s.t > now || s[k] === null || s[k] === undefined) continue;
+      const wv = s[wk];
+      lo = Math.min(lo, wv ? wv.lo : s[k]); hi = Math.max(hi, wv ? wv.hi : s[k]);
+    }
+    if (!swings(lo, hi)) return null;
+    const mid = (lo + hi) / 2;
+    let best = null, prev = null;
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i], nx = samples[i + 1], v = s[k];
+      if (v === null || v === undefined) { prev = null; continue; }
+      const wv = s[wk], t1 = nx ? nx.t : now;
+      if (wv && W / wv.periodMs <= 80) {
+        // PWM: edges at whole periods inside this sample's span
+        const e = Math.floor(Math.min(t1, b) / wv.periodMs) * wv.periodMs;
+        if (e >= Math.max(s.t, a) && e <= b) best = e;
+        prev = wv.hi;
+      } else {
+        if (prev !== null && prev < mid && v >= mid && s.t >= a && s.t <= b) best = s.t;
+        prev = v;
+      }
+      if (s.t > b) break;
+    }
+    return best;
+  }
   function scopeTrace(samples, key, wkey, now, W, Ymap) {
     const { x0, w } = SCOPE;
     const t0 = now - W;
@@ -1115,37 +1146,33 @@
       if (s[key] === null) { pen = false; continue; }
       const wv = s[wkey];
       if (wv && W / wv.periodMs <= 80) {
+        // high from k·P to k·P + D in every period k (edges computed from k, so round-off can't drift)
         const P = wv.periodMs, D = wv.duty * P;
-        let t = a, level = ((t % P) + P) % P < D ? wv.hi : wv.lo;
-        pt(t, level);
-        for (let guard = 0; guard < 2000 && t < b; guard++) {
-          const ph = ((t % P) + P) % P;
-          const edge = ph < D ? t - ph + D : t - ph + P;
-          const te = Math.min(edge <= t ? t + P : edge, b);
-          pt(te, level);
-          if (te >= b) break;
-          level = level === wv.hi ? wv.lo : wv.hi;
-          pt(te, level);
-          t = te;
+        const lvl = (t) => (t - Math.floor(t / P) * P < D ? wv.hi : wv.lo);
+        let level = lvl(a);
+        pt(a, level);
+        if (D > 0 && D < P) {
+          for (let k = Math.floor(a / P), guard = 0; k * P < b && guard < 2000; k++, guard++) {
+            for (const [e, after] of [[k * P, wv.hi], [k * P + D, wv.lo]]) {
+              if (e <= a || e >= b || after === level) continue;
+              pt(e, level);
+              level = after;
+              pt(e, level);
+            }
+          }
         }
+        pt(b, level);
       } else { pt(a, s[key]); pt(b, s[key]); }
     }
     return d;
   }
-  // AUTO: volts/div and position so the signal fills about 6 of the 8 divisions.
+  // AUTO: 0 V stays on the centre line; the smallest volts/div that keeps the whole signal on screen
+  // (up to about 3.6 of the 4 divisions above or below the centre).
   function pickVdiv(lo, hi) {
-    const span = hi - lo, c = (hi + lo) / 2;
-    if (!swings(lo, hi) || span < 0.002 * Math.abs(c)) { // (nearly) steady DC: ripple too small to show around its level
-      if (Math.abs(c) < 0.005) return { vdiv: 1, pos: 0 };
-      const d = VDIV.find(([v]) => Math.abs(c) <= 5 * v) || VDIV[VDIV.length - 1];
-      return { vdiv: d[0], pos: c >= 0 ? -2 : 2 };
-    }
-    for (const [v] of VDIV) {
-      if (span / v > 6) continue;
-      const pos = WB.clamp(Math.round(-c / v), -4, 4);
-      if (Math.abs(c / v + pos) + span / (2 * v) <= 4) return { vdiv: v, pos };
-    }
-    return { vdiv: VDIV[VDIV.length - 1][0], pos: 0 };
+    const m = Math.max(Math.abs(lo), Math.abs(hi));
+    if (!(m >= 0.005)) return { vdiv: 1, pos: 0 };
+    const d = VDIV.find(([v]) => m <= 3.6 * v) || VDIV[VDIV.length - 1];
+    return { vdiv: d[0], pos: 0 };
   }
   // Runs each frame while AUTO is pending; returns true once the settings were chosen.
   function autoStep(p, data, app) {
@@ -1297,7 +1324,7 @@
         <g stroke="#2e5a40" stroke-width=".6">${ticks}</g>
         <rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#2e5a40" stroke-width=".8"/>
         ${p.props.xy ? (() => { const xz = x0 + w / 2 + c1.pos * dx; return `<path d="M${xz},${y0} l-3.5,-5 h7 z" fill="#ffd23f"/><text x="${xz + 5}" y="${y0 - 1}" font-size="5.5" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`; })()
-          : `<path d="M${x0 - 5},${z1} l5,-3.5 v7 z" fill="#ffd23f"/><text x="${x0 - 9}" y="${z1 + 2}" font-size="5.5" text-anchor="end" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text>`}
+          : `<path d="M${x0 - 5},${z1} l5,-3.5 v7 z" fill="#ffd23f"/><text x="${x0 - 9}" y="${z1 + 2}" font-size="5.5" text-anchor="end" fill="#ffd23f" font-family="sans-serif" font-weight="700">1</text><path d="M${x0 + w / 2},${y0} l-3.5,-5 h7 z" fill="#ff8c42"/><text x="${x0 + w / 2 + 5}" y="${y0 - 1}" font-size="5.5" fill="#ff8c42" font-family="sans-serif" font-weight="700">T</text>`}
         <path d="M${x0 + w + 5},${z2} l-5,-3.5 v7 z" fill="#3fd0ff"/><text x="${x0 + w + 8}" y="${z2 + 2}" font-size="5.5" fill="#3fd0ff" font-family="sans-serif" font-weight="700">2</text>
         <path class="tr2" d="" fill="none" stroke="#3fd0ff" stroke-width="1.4" stroke-linejoin="round"/>
         <path class="tr1" d="" fill="none" stroke="#ffd23f" stroke-width="1.4" stroke-linejoin="round"/>
@@ -1373,6 +1400,10 @@
       }
       // One sample per frame (DC / PWM circuits without capacitors).
       const now = performance.now() - app.sim.t0;
+      // Trigger like the analog view: the latest rising edge of CH1 (else CH2) with half a screen
+      // after it is put at the screen centre, so repeating signals stand still. Without one: roll.
+      const tc = digitalTrigger(data, last.v1 !== null && last.v1 !== undefined ? 1 : 2, now, W);
+      const end = tc === null ? now : tc + W / 2;
       for (const n of [1, 2]) {
         const k = 'v' + n, wk = 'w' + n, c = cfg[n], v = last[k], wv = last[wk];
         const tr = g.querySelector('.tr' + n), ro = g.querySelector('.ro' + n);
@@ -1382,13 +1413,13 @@
           if (wv) off = v; // v is the PWM average
           else { let s = 0, m = 0; for (const x of data) if (x.t >= now - W && x[k] !== null) { s += x[k]; m++; } off = m ? s / m : v; }
         }
-        tr.setAttribute('d', scopeTrace(data, k, wk, now, W, yMap(c, off)));
+        tr.setAttribute('d', scopeTrace(data, k, wk, end, W, yMap(c, off)));
         let txt = `CH${n} ${c.ac ? 'AC' : 'DC'}  ` + (c.ac ? fmtV(wv ? (wv.hi - wv.lo) * Math.sqrt(wv.duty * (1 - wv.duty)) : 0) + 'rms' : fmtV(v) + ' avg');
         if (wv) txt += `  ${Math.round(1000 / wv.periodMs)} Hz  ${Math.round(wv.duty * 100)}%  ${fmtV(wv.hi - wv.lo)}pp`;
         if (c.ac) txt += `  (DC ${fmtV(v)})`;
         ro.textContent = txt;
       }
-      if (st) st.textContent = autoTxt;
+      if (st) st.textContent = autoTxt + (tc === null ? '' : 'TRIG');
     },
   });
 
@@ -1683,6 +1714,61 @@
       g.querySelector('.la-msg').textContent = '';
       g.querySelector('.la-trig').setAttribute('d', te !== null ? `M${X(te).toFixed(1)},${y0}V${y0 + n * lane}` : '');
       g.querySelector('.la-ro').textContent = `${optLabel(LA_TDIV, p.props.tdiv)}  ` + (tc < 0 ? 'ROLL' : te === null ? `TRIG CH${tc + 1} ${fall ? '↓' : '↑'} waiting…` : `TRIG CH${tc + 1} ${fall ? '↓' : '↑'}${full ? '' : ' (capturing)'}`);
+    },
+  });
+
+  // ---------------------------------------------------------------- Data plotter
+  // Records up to four voltages over the whole run and draws them in the Plotter tab (next to the
+  // Serial Monitor), from where they can be saved as CSV. Each channel measures between its + and −
+  // pin; a channel whose − is left open is measured against GND. The probes are ideal (they draw no
+  // current). The recording is made by WB.Plotter (js/plotter.js).
+  WB.PLOT_COLORS = ['#f2c200', '#22b8cf', '#ff5a5f', '#40c057'];
+  // Drawn in half-size units and scaled ×2 (PLOT_K) so the panel is easy to read and click; the
+  // pins then sit 0.2" apart, on every other breadboard hole.
+  const PLOT_K = 2;
+  const PLOT_BTN = { x: 44, y: -31, w: 32, h: 9 };   // "double-click" badge (half-size units)
+  const PLOT_SCREEN = { x: 1, y: -58, w: 76, h: 24 };
+  WB.defPart('plotter', {
+    label: 'Data plotter', category: 'Instruments', prefix: 'PLT',
+    pins: () => {
+      const pins = [];
+      for (let c = 1; c <= 4; c++) {
+        pins.push({ id: `CH${c}+`, label: `CH${c} + (the point to measure)`, x: (c - 1) * 20 * PLOT_K, y: 0 });
+        pins.push({ id: `CH${c}-`, label: `CH${c} − (reference; leave open to measure against GND)`, x: ((c - 1) * 20 + 10) * PLOT_K, y: 0 });
+      }
+      return pins;
+    },
+    bbox: () => [-8, -62, 86, 65].map((v) => v * PLOT_K),
+    summary: () => '4 channels · double-click it for the graph',
+    elements: () => [],
+    // a double-click anywhere on it opens the plot window (a single click selects / drags it)
+    dblclick(p, app) { app.showPlotter(); },
+    render(p) {
+      const C = WB.PLOT_COLORS;
+      const T = (x, y, s, t, fill, extra = '') => `<text x="${x}" y="${y}" font-size="${s}" text-anchor="middle" fill="${fill}" font-family="sans-serif"${extra}>${t}</text>`;
+      let legs = '', labels = '', traces = '';
+      for (let c = 0; c < 4; c++) {
+        const x = c * 20;
+        legs += `<path d="M${x},0 V-6" ${MLEG}/><path d="M${x + 10},0 V-6" ${MLEG}/>`;
+        labels += `<rect x="${x - 3}" y="-13" width="16" height="6" rx="1.5" fill="${C[c]}"/>` + T(x, -8.6, 4.2, '+', '#111', ' font-weight="700"') + T(x + 10, -8.6, 4.2, '−', '#111', ' font-weight="700"') + T(x + 5, -15.2, 3.4, 'CH' + (c + 1), '#cfd6df', ' font-weight="700"');
+      }
+      const sc = PLOT_SCREEN, b = PLOT_BTN;
+      const wave = [
+        'M4,-38 C14,-38 16,-54 26,-54 S40,-38 52,-38 S66,-54 74,-54',
+        'M4,-43 L18,-43 L18,-51 L36,-51 L36,-43 L54,-43 L54,-51 L74,-51',
+        'M4,-40 Q30,-57 74,-56',
+        'M4,-48 L74,-41',
+      ];
+      wave.forEach((d, i) => { traces += `<path d="${d}" stroke="${C[i]}" stroke-width="1" fill="none" stroke-linecap="round"/>`; });
+      return `<g transform="scale(${PLOT_K})">${legs}
+        <rect x="-7" y="-61" width="84" height="56" rx="3" fill="url(#wbPlastic)" stroke="#0b0b0b" stroke-width=".5"/>
+        <rect x="${sc.x}" y="${sc.y}" width="${sc.w}" height="${sc.h}" rx="1.5" fill="#0f141a" stroke="#2c3440" stroke-width=".4"/>
+        <path d="M${sc.x},${sc.y + sc.h / 2} H${sc.x + sc.w} M20,${sc.y} V${sc.y + sc.h} M39,${sc.y} V${sc.y + sc.h} M58,${sc.y} V${sc.y + sc.h}" stroke="#223040" stroke-width=".35"/>
+        ${traces}
+        ${T(3, -27.6, 4, 'DATA PLOTTER', '#e6ebf1', ' font-weight="700" text-anchor="start" letter-spacing=".3"').replace('text-anchor="middle" ', '')}
+        <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="1.8" fill="#2f7de1" stroke="#1b4f97" stroke-width=".5"/>
+        ${T(b.x + b.w / 2, b.y + 4, 2.9, 'DOUBLE-CLICK', '#fff', ' font-weight="700"')}${T(b.x + b.w / 2, b.y + 7.6, 2.9, 'FOR THE PLOT', '#dbe8ff', ' font-weight="700"')}
+        ${labels}</g>`;
     },
   });
 
