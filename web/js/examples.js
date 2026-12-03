@@ -1908,9 +1908,13 @@ void loop() {
 //    the neutral current from the current probe on CH4 (1 V per ampere)
 // Balanced: the three currents add up to zero, so I(N) = 0 and CH4 is flat.
 // Try it: double-click the load and choose "unbalanced" (e.g. 2000 / 1000 / 500 W):
-// now the neutral carries current. Then delete the neutral wire to the load (the
-// one through the current probe): without a neutral the star point shifts and the
-// phase voltages across the load become unequal.`) };
+// now the neutral carries current (5.7 A, on the analyzer and CH4).
+// Then remove the neutral: delete the wire from the load's N pin to the current
+// probe and connect scope CH4 to the load's N pin instead. The star point floats
+// away from the neutral (about 87 V rms for 2000 / 1000 / 500 W), so the three
+// load phases get unequal voltages (about 151, 262 and 302 V). The analyzer still
+// measures from the supply's neutral: its total P and Q stay correct, but its
+// per-phase values are now the supply's, not the load's own phases.`) };
       add(p, 'src', 'ac3phase', [80, 330], 0, { vline: 400, freq: 50 }, 'V1');
       add(p, 'pa', 'pa3', [440, 330], 0, {}, 'PA1');
       add(p, 'ld', 'load3', [880, 330], 0, { conn: 'Y', p: 3000, pf: 0.8, kind: 'lag' }, 'Z1');
