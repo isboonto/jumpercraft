@@ -481,7 +481,7 @@
         // On-board "L" LED on pin 13 (series resistor + LED to ground)
         const m = c.newNode();
         els.push({ t: 'R', a: c.n('D13'), b: m, r: 1000 });
-        els.push({ t: 'D', a: m, b: 0, vf: 1.8, rs: 10, tag: 'L' });
+        els.push(WB.ledEl(m, 0, 1.8, 10, { tag: 'L' }));
         return els;
       },
       visualize(c) {

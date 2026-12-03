@@ -8,32 +8,7 @@
   // circuit warnings on the canvas: shown at least this long after they last occurred, then faded out
   const WARN_HOLD = 4000, WARN_FADE = 600, WARN_MAX = 4;
 
-  // ------------------------------------------------------------ audio
-  const Audio = {
-    ctx: null, osc: {}, muted: false,
-    ensure() {
-      try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) { /* no audio */ }
-    },
-    set(id, freq) {
-      if (!this.ctx || this.muted) freq = 0;
-      let o = this.osc[id];
-      if (freq > 0) {
-        if (!o) {
-          const osc = this.ctx.createOscillator();
-          const g = this.ctx.createGain();
-          osc.type = 'square'; g.gain.value = 0.035;
-          osc.connect(g).connect(this.ctx.destination);
-          osc.start();
-          o = this.osc[id] = { osc, g, f: 0 };
-        }
-        if (o.f !== freq) { o.osc.frequency.setValueAtTime(freq, this.ctx.currentTime); o.f = freq; }
-      } else if (o) {
-        try { o.osc.stop(); o.osc.disconnect(); } catch (e) { /* ignore */ }
-        delete this.osc[id];
-      }
-    },
-    stopAll() { for (const id in this.osc) this.set(id, 0); },
-  };
+  // ------------------------------------------------------------ audio: see sound.js (WB.Sound)
 
   // ------------------------------------------------------------ code editor
   const KW = new Set('if else for while do switch case default break continue return goto sizeof const static volatile unsigned signed struct class new delete true false void bool boolean char short int long float double byte word String size_t uint8_t int8_t uint16_t int16_t uint32_t int32_t uint64_t int64_t auto'.split(' '));
@@ -108,6 +83,13 @@
         name: typeof p.name === 'string' ? p.name.replace(/[<>"'`\\]/g, '').slice(0, 40) : '',
         props: cleanProps(def, p.props),
       });
+      // 2.x: place in the schematic view
+      if (p.pcb && typeof p.pcb === 'object' && Number.isFinite(p.pcb.x) && Number.isFinite(p.pcb.y)) {
+        parts[parts.length - 1].pcb = { x: num(p.pcb.x, 0), y: num(p.pcb.y, 0), rot: [0, 90, 180, 270].includes(p.pcb.rot) ? p.pcb.rot : 0 };
+      }
+      if (p.sch && typeof p.sch === 'object' && Number.isFinite(p.sch.x) && Number.isFinite(p.sch.y)) {
+        parts[parts.length - 1].sch = { x: num(p.sch.x, 0), y: num(p.sch.y, 0), rot: [0, 90, 180, 270].includes(p.sch.rot) ? p.sch.rot : 0 };
+      }
     }
     const end = (e) => (e && typeof e === 'object' && ids.has(String(e.part)) && typeof e.pin === 'string' && e.pin.length <= 32 && !UNSAFE.test(e.pin)
       ? { part: ids.get(String(e.part)), pin: e.pin } : null);
@@ -125,9 +107,32 @@
       if (w.curve === true) wire.curve = true;
       wires.push(wire);
     }
+    // 2.x schematic view: wires are polylines in schematic coordinates (connected by geometry),
+    // symbols are ground symbols
+    const pt = (q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]) && Math.abs(q[0]) < 1e6 && Math.abs(q[1]) < 1e6;
+    const schWires = [];
+    for (const w of Array.isArray(o.schWires) ? o.schWires.slice(0, 20000) : []) {
+      const pts = w && Array.isArray(w.pts) ? w.pts.filter(pt).map((q) => [Math.round(q[0]), Math.round(q[1])]) : [];
+      if (pts.length >= 2) schWires.push({ id: typeof w.id === 'string' && SAFE_ID.test(w.id) ? w.id : WB.uid('sw'), pts });
+    }
+    const schSyms = [];
+    for (const g of Array.isArray(o.schSyms) ? o.schSyms.slice(0, 5000) : []) {
+      if (g && g.kind === 'gnd' && Number.isFinite(g.x) && Number.isFinite(g.y)) schSyms.push({ id: typeof g.id === 'string' && SAFE_ID.test(g.id) ? g.id : WB.uid('gs'), kind: 'gnd', x: Math.round(g.x), y: Math.round(g.y) });
+    }
+    // 2.x PCB: board size (mm), traces and vias
+    let pcb = null;
+    if (o.pcb && typeof o.pcb === 'object') {
+      const fin = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+      pcb = { w: fin(o.pcb.w, 5, 1000, 80), h: fin(o.pcb.h, 5, 1000, 60), traces: [], vias: [] };
+      for (const t of Array.isArray(o.pcb.traces) ? o.pcb.traces.slice(0, 20000) : []) {
+        const pts = t && Array.isArray(t.pts) ? t.pts.filter(pt).map((q) => [+q[0], +q[1]]) : [];
+        if (pts.length >= 2) pcb.traces.push({ id: typeof t.id === 'string' && SAFE_ID.test(t.id) ? t.id : WB.uid('tr'), layer: t.layer === 'B' ? 'B' : 'F', w: fin(+t.w, 0.1, 5, 0.5), pts });
+      }
+      for (const v of Array.isArray(o.pcb.vias) ? o.pcb.vias.slice(0, 5000) : []) if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) pcb.vias.push({ id: typeof v.id === 'string' && SAFE_ID.test(v.id) ? v.id : WB.uid('via'), x: +v.x, y: +v.y });
+    }
     // simulation time in seconds (toolbar ⏱): the run stops by itself after it; 0 = until stopped
     const simTime = Number(o.simTime);
-    return { parts, wires, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
+    return { parts, wires, schWires, schSyms, pcb, code: typeof o.code === 'string' ? o.code : WB.DEFAULT_CODE, simTime: Number.isFinite(simTime) && simTime > 0 ? Math.min(simTime, 3600) : 0 };
   }
   WB.cleanProject = cleanProject;
 
@@ -195,7 +200,7 @@
   // ------------------------------------------------------------ app
   class App {
     constructor() {
-      this.project = { parts: [], wires: [], code: '' };
+      this.project = { parts: [], wires: [], schWires: [], schSyms: [], code: '' };
       this.selection = new Set();
       this.undoStack = [];
       this.redoStack = [];
@@ -215,6 +220,8 @@
       this.syncWireMenu();
       try { localStorage.removeItem('wirebench.autoroute'); } catch (e) { /* storage unavailable */ }
       this.editor = new WB.Editor(this);
+      WB.SchView.init(this);
+      WB.PcbView.init(this);
       this.code = new CodeEditor(() => {
         this.project.code = this.code.value;
         this.saveLocalSoon();
@@ -228,6 +235,8 @@
       this.buildPalette();
       this.bindUI();
       WB.Plotter.bind(this);
+      WB.Logger.bind(this);
+      WB.Flow.init(this);
       $('#simtime').addEventListener('change', () => this.readSimTimeUI());
       $('#simtime').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { this.readSimTimeUI(); e.target.blur(); }
@@ -268,7 +277,7 @@
     wire(id) { return this.project.wires.find((w) => w.id === id); }
     boardPart() { return this.project.parts.find((p) => PARTS[p.type] && PARTS[p.type].board); }
     getTopo() { return this.topo || (this.topo = WB.Circuit.build(this.project)); }
-    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires }); }
+    snapshot() { return JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], pcb: this.project.pcb || null }); }
     pushUndo(snap) {
       this.undoStack.push(snap || this.snapshot());
       if (this.undoStack.length > 200) this.undoStack.shift();
@@ -290,6 +299,7 @@
       this.topo = null;
       for (const id of [...this.selection]) if (!this.part(id) && !this.wire(id)) this.selection.delete(id);
       this.editor.render();
+      if (WB.SchView.on) WB.SchView.render(); else if (WB.PcbView.on) WB.PcbView.render(); else WB.SchView.renderBB();
       this.markDirty();
       this.saveLocal();
       this.updateModified();
@@ -301,6 +311,9 @@
       const o = JSON.parse(s);
       this.project.parts = o.parts;
       this.project.wires = o.wires;
+      this.project.schWires = o.schWires || [];
+      this.project.schSyms = o.schSyms || [];
+      this.project.pcb = o.pcb || null;
       this.changed();
     }
     undo() { if (this.locked()) return this.lockedToast(); if (!this.undoStack.length) return this.toast('Nothing to undo'); this.redoStack.push(this.snapshot()); this.restore(this.undoStack.pop()); }
@@ -322,6 +335,18 @@
         return;
       }
       const [bx, by, bw, bh] = def.bbox(WB.clone(def.defaults));
+      if (!at && WB.SchView && WB.SchView.on) {
+        // added in the schematic view: on the (hidden) breadboard, a free place to the right of
+        // everything, so its legs don't land on another part's and connect by accident
+        let x1 = 0, y0 = Infinity;
+        for (const p of this.project.parts) {
+          const d = PARTS[p.type];
+          if (!d) continue;
+          const [px, py, pw] = d.bbox(p.props || {});
+          x1 = Math.max(x1, p.x + px + pw); y0 = Math.min(y0, p.y + py);
+        }
+        at = { x: x1 + 60 + bw / 2, y: (Number.isFinite(y0) ? y0 : 100) + bh / 2 };
+      }
       if (!at) {
         const r = this.editor.svg.getBoundingClientRect();
         at = { x: (r.width / 2 - this.editor.view.x) / this.editor.view.s, y: (r.height / 2 - this.editor.view.y) / this.editor.view.s };
@@ -1162,12 +1187,20 @@
         case 'plotCsv': this.savePlotCsv(); break;
         case 'plotPng': this.savePlotPng(); break;
         case 'plotClear': WB.Plotter.clear(); break;
+        case 'showLogger': WB.Logger.open(); break;
+        case 'truthTable': WB.Logic.open(this); break;
+        case 'view:bb': WB.PcbView.show(false); WB.SchView.show(false); break;
+        case 'view:sch': WB.PcbView.show(false); WB.SchView.show(true); break;
+        case 'view:pcb': WB.SchView.show(false); WB.PcbView.show(true); break;
+        case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
         case 'clearSerial': $('#serial-out').textContent = ''; break;
-        case 'mute': Audio.muted = !Audio.muted; $('#btn-mute').textContent = Audio.muted ? '🔇' : '🔊'; if (Audio.muted) Audio.stopAll(); break;
+        case 'flow': WB.Flow.toggle(); break;
+        case 'mute': WB.Sound.setMuted(!WB.Sound.muted); $('#btn-mute').textContent = WB.Sound.muted ? '🔇' : '🔊'; break;
+        case 'recAudio': this.toggleAudioRec(); break;
       }
     }
 
@@ -1185,19 +1218,22 @@
       const stale = this.project.wires.filter((w) => w.auto && WB.Router.slanted(this, w));
       if (stale.length) WB.Router.routeMany(this, stale);
       this.selection = new Set();
+      if (WB.SchView && WB.SchView.on) setTimeout(() => WB.SchView.show(true), 0);
+      if (WB.PcbView && WB.PcbView.on) setTimeout(() => WB.PcbView.show(true), 0);
       this.undoStack = [];
       this.redoStack = [];
       this.transient = {};
       this.code.value = this.project.code;
       this.syncSimTimeUI();
       WB.Plotter.newProject(this);
+      WB.Logger.reset(this);
       this.clearConsole();
       this.scheduleLiveCheck();
       this.changed();
       if (!quiet) this.toast('Project loaded');
     }
     saveLocal() {
-      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
+      try { localStorage.setItem(LS_KEY, JSON.stringify({ parts: this.project.parts, wires: this.project.wires, schWires: this.project.schWires || [], schSyms: this.project.schSyms || [], pcb: this.project.pcb || null, code: this.code.value, simTime: this.project.simTime || 0 })); } catch (e) { /* storage unavailable */ }
     }
     saveLocalSoon() { clearTimeout(this._saveT); this._saveT = setTimeout(() => this.saveLocal(), 600); }
     loadLocal() {
@@ -1250,6 +1286,31 @@
       if (!blob) { this.toast('Nothing recorded yet: add a Data plotter, connect its probes and press Run.'); return; }
       const base = (this.docName || 'plot').replace(/[\\/:*?"<>|]+/g, '_');
       this.saveAs(base + ' - plot.png', blob, 'PNG image', ['png']);
+    }
+    // ⏺ in the toolbar: record everything the circuit plays, then save it as a WAV file
+    toggleAudioRec() {
+      const b = $('#btn-rec');
+      if (!WB.Sound.recording()) {
+        if (!WB.Sound.startRec()) { this.toast('Sound is not available here.'); return; }
+        b.classList.add('rec-on'); b.title = 'Recording the sound — press again to stop and save it as a WAV file';
+        this.toast('Recording sound — press ⏺ again to stop and save it as a WAV file');
+        return;
+      }
+      const r = WB.Sound.stopRec();
+      b.classList.remove('rec-on'); b.title = 'Record the sound the circuit plays and save it as a WAV file';
+      if (!r || r.seconds < 0.05) { this.toast('Nothing recorded.'); return; }
+      const base = (this.docName || 'sound').replace(/[\\/:*?"<>|]+/g, '_');
+      this.saveAs(base + ' - sound.wav', r.blob, 'WAV sound', ['wav']);
+    }
+    // a sound sensor set to "Computer's microphone": ask for the microphone when the run starts
+    startMicIfNeeded() {
+      if (!this.project.parts.some((p) => p.type === 'soundsensor' && p.props.src === 'mic')) return;
+      WB.Sound.micStart().catch((e) => this.toast("The computer's microphone is not available: " + (e && e.message ? e.message : e)));
+    }
+    saveLogCsv() {
+      if (!WB.Logger.hasData()) { this.toast('Nothing logged yet: print numbers from the sketch (Serial.println) and press Run.'); return; }
+      const base = (this.docName || 'log').replace(/[\\/:*?"<>|]+/g, '_');
+      this.saveAs(base + ' - log.csv', new Blob([WB.Logger.csv()], { type: 'text/csv' }), 'CSV (comma-separated values)', ['csv']);
     }
     savePlotCsv() {
       if (!WB.Plotter.hasData()) { this.toast('Nothing recorded yet: add a Data plotter, connect its probes and press Run.'); return; }
@@ -1331,8 +1392,11 @@
       const list = (arr, keys) => (arr.length ? '[\n' + arr.map((x) => '    ' + JSON.stringify(ordered(x, keys))).join(',\n') + '\n  ]' : '[]');
       return '{\n'
         + Object.entries(head).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n') + '\n'
-        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props'])},\n`
+        + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props', 'sch', 'pcb'])},\n`
         + `  "wires": ${list(this.project.wires, ['id', 'a', 'b', 'color', 'pts', 'auto'])},\n`
+        + ((this.project.schWires || []).length ? `  "schWires": ${list(this.project.schWires, ['id', 'pts'])},\n` : '')
+        + ((this.project.schSyms || []).length ? `  "schSyms": ${list(this.project.schSyms, ['id', 'kind', 'x', 'y'])},\n` : '')
+        + (this.project.pcb ? `  "pcb": ${JSON.stringify(this.project.pcb)},\n` : '')
         + (this.project.simTime ? `  "simTime": ${this.project.simTime},\n` : '')
         + `  "code": ${JSON.stringify(this.code.value)}\n}\n`;
     }
@@ -1370,7 +1434,7 @@
     // The project counts as modified when it differs from the last saved / opened state, so
     // undoing back to that state makes it unmodified again. Shown as a dot in the title and on Save.
     projectSig() {
-      const str = JSON.stringify([this.project.parts, this.project.wires, this.code.value, this.project.simTime || 0]);
+      const str = JSON.stringify([this.project.parts, this.project.wires, this.project.schWires || [], this.project.schSyms || [], this.project.pcb || null, this.code.value, this.project.simTime || 0]);
       let h = 0x811c9dc5;
       for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
       return (h >>> 0).toString(36) + ':' + str.length;
@@ -1754,7 +1818,15 @@
       this.fitAfterResize();
     }
     clearConsole() { const c = $('#console'); c.textContent = ''; c.classList.remove('has'); }
-    serialOut(s) { this.serialBuf += s; }
+    serialOut(s) {
+      this.serialBuf += s;
+      // the Data logger gets every printed line, stamped with the simulation time — the same
+      // clock as the Data plotter: the circuit's time when capacitors / coils are simulated
+      // (it can run slower than real time), otherwise the sketch's millis() / 1000
+      const rt = this.runtime;
+      const t = !rt || !rt.started ? 0 : this.results && this.results.analog && this.sim ? this.sim.clock : rt.millis() / 1000;
+      WB.Logger.feed(s, t);
+    }
     flushSerial() {
       if (!this.serialBuf) return;
       const el = $('#serial-out');
@@ -1787,6 +1859,9 @@
       this.results = WB.Circuit.solve(this.getTopo(), this.project, this.sim, { boardId: b && b.id, transient: this.transient, analog });
       if (this.results.analog) this.captureAnalog(analog, this.results.analog);
       else { this.captureLogic(); this.capturePlotters(); }
+      WB.Flow.update();
+      // the schematic view shows lit LEDs / lamps: redraw it a few times a second while running
+      if (WB.SchView.on) { const now = performance.now(); if (!this._schT || now - this._schT > 250) { this._schT = now; WB.SchView.render(); } }
       // a part changed its own state (e.g. power supply switched to current limiting): solve again
       if (Object.values(this.results.vis).some((v) => v.again)) this.dirty = true;
       if (this.runtime) this.runtime.onSolved();
@@ -1956,6 +2031,29 @@
         const lim = this.project.simTime;
         res = Math.min(res, lim ? Math.max(lim / 4000, 1e-6) : 1e-3); // ~4000 points over the run
       }
+      // board pins the sketch reads with analogRead(): recorded sample by sample (see pinReading)
+      an.ain = [];
+      const bp = this.boardPart();
+      for (const name of this.sim.ainUsed || []) {
+        const k = bp ? topo.nodeOf.get(bp.id + ':' + name) : undefined;
+        if (k === undefined) continue;
+        an.ain.push({ name, i: an.probes.length });
+        an.probes.push(k);
+        res = Math.min(res, 1e-4);
+      }
+      // speakers play the simulated voltage across them: sample it finely enough for sound
+      an.speakers = [];
+      for (const p of this.project.parts) {
+        if (p.type !== 'speaker' || p.props.sound === 'off') continue;
+        const idx = {};
+        for (const id of ['+', '-']) {
+          const k = topo.nodeOf.get(p.id + ':' + id);
+          idx[id] = { k, i: an.probes.length };
+          an.probes.push(k === undefined ? 0 : k);
+        }
+        an.speakers.push({ p, idx });
+        res = Math.min(res, 1 / 22050);
+      }
       // AC meters (wattmeter, power analyzer, phasor diagram): their pins, sample by sample
       an.insts = [];
       for (const p of this.project.parts) {
@@ -2002,6 +2100,18 @@
         }
       }
       if (S.length >= P) this.sim.clock = Math.max(this.sim.clock, S[S.length - P]);
+      if (an.ain && an.ain.length) {
+        const v = {};
+        for (const a of an.ain) { const arr = []; for (let o = 0; o + P <= S.length; o += P) arr.push(S[o + 1 + a.i]); v[a.name] = arr; }
+        this.sim.ain = { v, real: performance.now(), span: Math.max(an.elapsed || 0, 1 / 120) };
+      }
+      for (const sp of an.speakers || []) {
+        const ts = [], vs = [];
+        for (let o = 0; o + P <= S.length; o += P) { ts.push(S[o]); vs.push(S[o + 1 + sp.idx['+'].i] - S[o + 1 + sp.idx['-'].i]); }
+        WB.Sound.push(sp.p.id, ts, vs, 1);
+        const vis = R.vis[sp.p.id];
+        if (vis) vis.playing = vs.some((x) => Math.abs(x) > 0.02);
+      }
       // AC meters keep the last 12 periods of their pins
       if ((an.insts || []).length) {
         const all = this.sim.inst || (this.sim.inst = {});
@@ -2160,13 +2270,26 @@
       const node = this.getTopo().nodeOf.get(b.id + ':' + name);
       if (node === undefined || !this.results) return { v: 0, floating: true };
       if (node === 0) return { v: 0, floating: false };
-      return { v: this.results.V[node], floating: this.results.floating.has(node) };
+      const floating = this.results.floating.has(node);
+      // circuits simulated through time: the voltage at this moment, not the frame's average
+      // (a sound or any fast signal would average out). The pin's samples from the last solve
+      // are played back over the next frame, so the sketch sees the waveform (one frame late).
+      if (this.results.analog && this.sim) {
+        const ain = this.sim.ain;
+        (this.sim.ainUsed || (this.sim.ainUsed = new Set())).add(name);
+        const s = ain && ain.v[name];
+        if (s && s.length) {
+          const frac = WB.clamp((performance.now() - ain.real) / 1000 / Math.max(1e-3, ain.span), 0, 1);
+          return { v: s[Math.min(s.length - 1, Math.floor(frac * s.length))], floating };
+        }
+      }
+      return { v: this.results.V[node], floating };
     }
     frame() {
       requestAnimationFrame(this.frame);
       if (this.sim) {
         // time-domain circuits (capacitors, function generators) advance every frame
-        if (this.dirty || (this.results && this.results.analog)) this.solveNow();
+        if (this.dirty || this.ticking || (this.results && this.results.analog)) this.solveNow();
         this.captureScopes();
         this.capturePlotters();
         this.editor.applyVisuals();
@@ -2182,12 +2305,17 @@
         }
         $('#sim-time').textContent = 'Running ' + Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') + (an && an.speed < 0.95 ? ` · analog slow-motion ${Math.max(1, Math.round(an.speed * 100))}%` : '');
         if (this.results) {
-          const live = new Set();
+          // tones: buzzers, and speakers driven straight by tone() / PWM. A speaker in a circuit
+          // simulated through time plays its simulated waveform instead (captureAnalog).
+          const live = new Set(), streaming = this.results.analog ? this.sim.analog.speakers || [] : [];
           for (const id in this.results.vis) {
             const v = this.results.vis[id];
-            if (v.on && v.freq) { Audio.set(id, v.freq); live.add(id); }
+            const snd = v.sound !== undefined ? v.sound : v.on && v.freq ? { freq: v.freq, vol: 0.5, wave: 'square' } : null;
+            if (!snd || streaming.some((sp) => sp.p.id === id)) continue;
+            WB.Sound.tone(id, snd.freq, snd.vol, snd.wave);
+            live.add(id);
           }
-          for (const id in Audio.osc) if (!live.has(id)) Audio.set(id, 0);
+          WB.Sound.sync(live);
         }
       }
       this.flushSerial();
@@ -2250,7 +2378,8 @@
       this.toast(`✗ Compilation error${line ? ' on line ' + line : ''} — see below the code`);
     }
     async startSim() {
-      Audio.ensure();
+      WB.Sound.ensure();
+      this.startMicIfNeeded();
       this.clearConsole();
       $('#serial-out').textContent = '';
       this.clearWarnings();
@@ -2261,8 +2390,11 @@
       this.editor.renderWires(); // a selected wire drops its joint handles while running
       this.sim.clock = 0; // simulation time (s), for the ⏱ limit and the data plotter
       WB.Plotter.reset(this);
+      WB.Logger.reset(this);
       // chips that react to clock edges (74HC595): solve after every digitalWrite so no edge is missed
       this.clocked = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].clocked);
+      // parts that change with time by themselves (the logic clock): solve every frame
+      this.ticking = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].ticking);
       this.setRunUI(true);
       this.markDirty();
       if (!b) { this.log('No microcontroller board — simulating the circuit only (batteries, switches, LEDs…).', 'info'); return; }
@@ -2280,12 +2412,14 @@
       rt.run(prog);
     }
     stopSim() {
+      WB.Flow.stop();
       if (this.runtime) this.runtime.stop();
       this.runtime = null;
       this.sim = null;
       this.results = null;
       this.transient = {};
-      Audio.stopAll();
+      WB.Sound.stopAll();
+      WB.Sound.micStop();
       this.clearWarnings();
       this.setRunUI(false);
       WB.Plotter.requestDraw();

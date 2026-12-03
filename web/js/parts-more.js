@@ -54,14 +54,26 @@
     };
     return s;
   }
+  // Bipolar transistor (2.x): the intrinsic transistor is a 'Q' element (Gummel-Poon subset,
+  // see circuit.js) with the base and collector resistances as resistors on internal nodes.
+  // m: { is, bf, br, vaf, ikf, rb, rc }. Returns the elements and the Q element.
+  function bjtCore(c, m, pol, B, C, E) {
+    const out = [];
+    let b = B, col = C;
+    if (m.rb > 0) { b = c.newNode(); out.push({ t: 'R', a: B, b, r: m.rb }); }
+    if (m.rc > 0) { col = c.newNode(); out.push({ t: 'R', a: C, b: col, r: m.rc }); }
+    const q = { t: 'Q', a: col, b: E, p: b, pol, is: m.is, bf: m.bf, br: m.br, vaf: m.vaf || 0, ikf: m.ikf || 0 };
+    out.push(q);
+    return out;
+  }
   function bjtEls(c, m, pol) {
-    const B = c.n('B'), C = c.n('C'), E = c.n('E');
-    const npn = pol > 0;
-    const d = npn ? { t: 'D', a: B, b: E, vf: m.vf, rs: m.rs } : { t: 'D', a: E, b: B, vf: m.vf, rs: m.rs };
-    const from = npn ? C : E, to = npn ? E : C;
-    const g = { t: 'G', a: from, b: to, p: npn ? B : E, q: npn ? E : B, gm: m.beta / m.rs, i0: (-m.beta * m.vf) / m.rs, off: true };
-    const ic = (v) => (m.beta * Math.max(0, (npn ? v(B) - v(E) : v(E) - v(B)) - m.vf)) / m.rs;
-    return [d, g, ceSwitch(from, to, g, ic, m.vsat, m.rsat || 2)];
+    return bjtCore(c, m, pol, c.n('B'), c.n('C'), c.n('E'));
+  }
+  // TIP120 Darlington: driver Q1 feeds the base of output Q2; R1 (8 kΩ, base to Q2's base) and
+  // R2 (120 Ω, Q2's base to emitter) are inside the package, as in its datasheet schematic.
+  function darlingtonEls(c, m1, m2) {
+    const B = c.n('B'), C = c.n('C'), E = c.n('E'), B2 = c.newNode();
+    return [...bjtCore(c, m1, 1, B, C, B2), ...bjtCore(c, m2, 1, B2, C, E), { t: 'R', a: B, b: B2, r: 8000 }, { t: 'R', a: B2, b: E, r: 120 }];
   }
   // MOSFET: off below Vth; above it either a resistor (Rds(on)) or a current source K·(Vgs−Vth),
   // whichever passes less current. Includes the body diode.
@@ -308,7 +320,7 @@
     ],
     elements(c) {
       const an = c.props.common === 'anode', vf = (SEGC[c.props.color] || SEGC.red)[2];
-      return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'DP'].map((s) => ({ t: 'D', a: an ? c.n('COM') : c.n(s), b: an ? c.n(s) : c.n('COM'), vf, rs: 20, tag: s }));
+      return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'DP'].map((s) => WB.ledEl(an ? c.n('COM') : c.n(s), an ? c.n(s) : c.n('COM'), vf, 20, { tag: s }));
     },
     visualize(c) {
       const out = {};
@@ -352,7 +364,7 @@
     elements(c) {
       const vf = (SEGC[c.props.color] || SEGC.red)[2];
       const out = [];
-      for (let i = 1; i <= 10; i++) out.push({ t: 'D', a: c.n('A' + i), b: c.n('K' + i), vf, rs: 20, tag: i });
+      for (let i = 1; i <= 10; i++) out.push(WB.ledEl(c.n('A' + i), c.n('K' + i), vf, 20, { tag: i }));
       return out;
     },
     visualize(c) {
@@ -397,7 +409,7 @@
     ],
     elements(c) {
       if (c.props.iface === 'i2c') return [{ t: 'R', a: c.n('VCC'), b: c.n('GND'), r: 200 }];
-      return [{ t: 'R', a: c.n('VDD'), b: c.n('VSS'), r: 5000 }, { t: 'D', a: c.n('A'), b: c.n('K'), vf: 3.0, rs: 10 }];
+      return [{ t: 'R', a: c.n('VDD'), b: c.n('VSS'), r: 5000 }, WB.ledEl(c.n('A'), c.n('K'), 3.0, 10)];
     },
     visualize(c) {
       const i2c = c.props.iface === 'i2c';
@@ -750,9 +762,73 @@
     },
   });
 
+  // ---------------------------------------------------------------- Sound sensor module (2.x)
+  // A microphone module (like the KY-038 / MAX4466 boards): AO = half the supply plus the
+  // sound wave, DO = LOW while the sound is louder than the threshold (a comparator, so it
+  // flickers with the wave, as on the real module). The sound is a test tone, a clap
+  // (click the module while the simulation runs) or the computer's microphone.
+  WB.defPart('soundsensor', {
+    label: 'Sound sensor (microphone)', category: 'Input', prefix: 'MIC', dynamic: true, interact: 'press',
+    defaults: { src: 'tone', freq: 440, level: 1, thr: 0.5 },
+    pins: () => [{ id: 'AO', label: 'AO (analog: VCC/2 + sound)', x: 0, y: 0 }, { id: 'GND', label: 'GND', x: 10, y: 0 }, { id: 'VCC', label: 'VCC (3.3–5 V)', x: 20, y: 0 }, { id: 'DO', label: 'DO (LOW = loud)', x: 30, y: 0 }],
+    bbox: () => [-8, -52, 46, 55],
+    summary: (p) => (p.props.src === 'mic' ? 'computer microphone' : p.props.src === 'clap' ? 'clap (click it)' : `test tone ${p.props.freq} Hz`) + `, ${p.props.level} V`,
+    inspector: [
+      { key: 'src', label: 'Sound', type: 'select', options: [['tone', 'Test tone'], ['clap', 'Clap (click the module while running)'], ['mic', "Computer's microphone"]] },
+      { key: 'freq', label: 'Tone frequency (Hz)', type: 'number', step: 'any' },
+      { key: 'level', label: 'Loudness at AO (V peak)', type: 'range', min: 0, max: 2.5, step: 0.05, fmt: (v) => (+v).toFixed(2) + ' V' },
+      { key: 'thr', label: 'DO threshold (V from the middle)', type: 'range', min: 0.05, max: 2, step: 0.05, fmt: (v) => (+v).toFixed(2) + ' V' },
+    ],
+    elements(c) {
+      const VCC = c.n('VCC'), G = c.n('GND'), AO = c.n('AO'), DO = c.n('DO'), mid = c.newNode();
+      const st = c.state, lvl = Math.max(0, +c.props.level || 0);
+      // clap: a decaying noise burst from the moment the module is pressed (simulation time)
+      const t = c.sim.analog ? c.sim.analog.t || 0 : 0;
+      if (c.ui.pressed && !st.held) st.clapAt = t;
+      st.held = !!c.ui.pressed;
+      // the sound is a custom waveform (the JavaScript solver evaluates fn(t)); `freq` only sets
+      // the time step (10 steps per period): tone 10 per cycle, clap 5 kHz, microphone 8 kHz
+      let seed = 1;
+      const noise = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741823.5 - 1; };
+      const f = Math.max(1, +c.props.freq || 440);
+      const fn = c.props.src === 'clap' ? (tt) => (st.clapAt != null && tt >= st.clapAt ? lvl * noise() * Math.exp(-(tt - st.clapAt) / 0.04) : 0)
+        : c.props.src === 'mic' ? (tt) => lvl * 2.5 * (WB.Sound ? WB.Sound.micAt(tt) : 0)
+        : (tt) => lvl * Math.sin(2 * Math.PI * f * tt);
+      const src = { t: 'V', a: AO, b: mid, v: 0, r: 100, shape: 9, fn, amp: lvl, freq: c.props.src === 'clap' ? 500 : c.props.src === 'mic' ? 800 : f };
+      // DO: pulled up to VCC; a comparator pulls it LOW while |AO − mid| is above the threshold
+      const pd = { t: 'R', a: DO, b: G, r: 100, off: true };
+      const thr = Math.max(0.01, +c.props.thr || 0.5);
+      pd.upd = (v) => { const loud = Math.abs(v(AO) - v(mid)) > thr; if (pd.off === !loud) return false; pd.off = !loud; return true; };
+      return [{ t: 'R', a: VCC, b: mid, r: 10000 }, { t: 'R', a: mid, b: G, r: 10000 }, src, { t: 'R', a: VCC, b: DO, r: 10000 }, pd, { t: 'R', a: VCC, b: G, r: 5000 }];
+    },
+    visualize(c) {
+      const pd = c.els.find((e) => e.upd);
+      return { loud: pd && !pd.off };
+    },
+    render(p, v) {
+      return `${legs([0, 10, 20, 30], 0, -10)}<rect x="-6" y="-48" width="48" height="38" rx="3" fill="#1f5fa8" stroke="#123c6b"/>
+        <circle cx="10" cy="-30" r="9" fill="#c9ccd1" stroke="#777"/><circle cx="10" cy="-30" r="6" fill="#222"/>
+        <rect x="26" y="-44" width="11" height="9" rx="1" fill="#2a6fd0" stroke="#0d3a73"/><circle cx="31.5" cy="-39.5" r="2.4" fill="#e8e8e8"/>
+        <circle cx="32" cy="-24" r="2.2" fill="${v && v.loud ? '#ff4040' : '#5a1a1a'}"/>
+        ${T(15, -14, 4.4, 'A0 G + D0', '#e6eefc')}
+        ${p.props.src === 'clap' ? T(18, -51, 5, 'click = clap', '#7d8798') : ''}`;
+    },
+  });
+
   // ---------------------------------------------------------------- Transistors
-  const NPN = { '2N2222': { beta: 150, vf: 0.65, rs: 20, vsat: 0.2 }, BC547: { beta: 300, vf: 0.65, rs: 30, vsat: 0.15 } };
-  const PNP = { '2N3906': { beta: 150, vf: 0.65, rs: 20, vsat: 0.2 }, BC557: { beta: 300, vf: 0.65, rs: 30, vsat: 0.15 } };
+  // Typical SPICE model values (Gummel-Poon subset): Is, forward / reverse β, Early voltage,
+  // high-current knee Ikf, base and collector resistance. beta is the β shown in the summary.
+  const NPN = {
+    '2N2222': { beta: 256, is: 14.34e-15, bf: 255.9, br: 6.092, vaf: 74.03, ikf: 0.2847, rb: 10, rc: 1 },
+    BC547: { beta: 294, is: 2.39e-14, bf: 294.3, br: 7.946, vaf: 63.2, ikf: 0.1357, rb: 10, rc: 1 },
+  };
+  const PNP = {
+    '2N3906': { beta: 181, is: 1.41e-15, bf: 180.7, br: 4.977, vaf: 18.7, ikf: 0.08, rb: 10, rc: 2.5 },
+    BC557: { beta: 344, is: 3.83e-14, bf: 344.4, br: 14.84, vaf: 21.11, ikf: 0.08, rb: 10, rc: 1 },
+  };
+  // TIP120: a small driver transistor and a power output transistor (overall β about 1000 at 1 A)
+  const TIP_Q1 = { is: 5e-14, bf: 120, br: 3, vaf: 100, ikf: 0.5, rb: 10, rc: 0 };
+  const TIP_Q2 = { is: 1e-12, bf: 40, br: 3, vaf: 100, ikf: 5, rb: 0, rc: 0.05 };
   function to92(label, sub) {
     return `${legs([0, 10, 20], 0, -8)}<path d="M-4,-8 H24 V-14 A14,9 0 0 0 -4,-14 Z" fill="#222" stroke="#000"/>
       ${T(10, -11, 4.8, label, '#ddd', ' font-family="monospace"')}${sub ? T(10, -26, 5, sub, '#7d8798') : ''}`;
@@ -763,15 +839,19 @@
       ${pinsTxt ? T(10, -16, 3.8, pinsTxt, '#9aa0a8') : ''}`;
   }
   const bjtPins = (pnp) => [{ id: 'E', label: 'Emitter' + (pnp ? ' (to +)' : ' (to GND)'), x: 0, y: 0 }, { id: 'B', label: 'Base (through a 1 kΩ resistor)', x: 10, y: 0 }, { id: 'C', label: 'Collector (to the load)', x: 20, y: 0 }];
+  // Shown state: off, active, saturated (base–collector forward biased) or switching (PWM).
   function bjtVis(c, pol, imax) {
-    const s = c.els.find((e) => e.mode !== undefined);
-    const d = c.els.find((e) => e.t === 'D');
-    if (d && d.i > 0.1) c.warn(`${c.name}: ${Math.round(d.i * 1000)} mA into the base — use a base resistor (about 1 kΩ).`);
-    const g = c.els.find((e) => e.t === 'G');
-    const ic = s ? (s.mode === 'act' && g ? g.i : s.mode === 'sat' ? -s.i : 0) : 0;
-    if (Math.abs(ic) > (imax || 0.8)) c.warn(`${c.name}: ${Math.abs(ic).toFixed(1)} A collector current is too much for this transistor (max ${imax || 0.8} A).`);
-    let mode = s ? s.mode : 'off';
-    if (mode === 'off' && d && d.i > 1e-5) mode = 'pwm'; // switched on and off by PWM: the last phase was off
+    const qs = c.els.filter((e) => e.t === 'Q');
+    if (!qs.length) return { mode: 'off' };
+    const out = qs[qs.length - 1];          // output transistor (Q2 of a Darlington)
+    const ib = Math.abs(qs[0].ib || 0), ic = qs.reduce((t, q) => t + Math.abs(q.i || 0), 0);
+    if (ib > 0.1) c.warn(`${c.name}: ${Math.round(ib * 1000)} mA into the base — use a base resistor (about 1 kΩ).`);
+    if (ic > (imax || 0.8)) c.warn(`${c.name}: ${ic.toFixed(1)} A collector current is too much for this transistor (max ${imax || 0.8} A).`);
+    let mode = 'off';
+    // saturated: a base–collector junction is forward biased (in a Darlington the driver saturates)
+    if (Math.abs(out.i || 0) > 1e-6) mode = qs.some((q) => (q.vbc || 0) > 0.4) ? 'sat' : 'act';
+    // last PWM phase off, but on average current flows: switching
+    if (mode === 'off' && ib > 1e-6) mode = 'pwm';
     return { mode };
   }
   const MODE_TXT = { off: 'off', act: 'active', sat: 'saturated (on)', pwm: 'switching (PWM)' };
@@ -801,8 +881,8 @@
     label: 'Power transistor (TIP120)', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     pins: () => [{ id: 'B', label: 'Base (through a 1 kΩ resistor)', x: 0, y: 0 }, { id: 'C', label: 'Collector (to the load)', x: 10, y: 0 }, { id: 'E', label: 'Emitter (to GND)', x: 20, y: 0 }],
     bbox: () => [-7, -58, 34, 61],
-    summary: () => 'NPN Darlington, β 1000, 5 A',
-    elements: (c) => bjtEls(c, { beta: 1000, vf: 1.3, rs: 50, vsat: 0.9, rsat: 0.2 }, 1),
+    summary: () => 'NPN Darlington, β about 1000, 5 A',
+    elements: (c) => darlingtonEls(c, TIP_Q1, TIP_Q2),
     visualize: (c) => bjtVis(c, 1, 5),
     render: (p, v) => to220('TIP120', v && v.mode ? MODE_TXT[v.mode] : 'B  C  E'),
   });
