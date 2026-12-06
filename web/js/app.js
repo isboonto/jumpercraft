@@ -140,7 +140,8 @@
     constructor(onChange) {
       this.ta = $('#code'); this.hl = $('#hl'); this.gutter = $('#gutter'); this.errEl = $('#err-line');
       this.onChange = onChange;
-      this.errLine = null;
+      this.errLine = null; // the first error's line
+      this.errLines = []; // every error line
       this.ta.addEventListener('input', () => { this.clearError(); this.update(); this.onChange(); });
       this.ta.addEventListener('scroll', () => this.sync());
       this.ta.addEventListener('keydown', (e) => this.key(e));
@@ -151,20 +152,27 @@
       this.hl.innerHTML = highlight(this.ta.value) + '\n';
       const n = this.ta.value.split('\n').length;
       let g = '';
-      for (let i = 1; i <= n; i++) g += `<div${i === this.errLine ? ' class="err"' : ''}>${i}</div>`;
+      const bad = new Set(this.errLines);
+      for (let i = 1; i <= n; i++) g += `<div${bad.has(i) ? ' class="err"' : ''}>${i}</div>`;
       this.gutter.innerHTML = g;
       this.sync();
     }
     sync() {
       this.hl.style.transform = `translate(${-this.ta.scrollLeft}px, ${-this.ta.scrollTop}px)`;
       this.gutter.style.transform = `translateY(${-this.ta.scrollTop}px)`;
-      if (this.errLine) {
+      if (this.errLines.length) {
         const lh = parseFloat(getComputedStyle(this.ta).lineHeight);
-        this.errEl.style.top = 8 + (this.errLine - 1) * lh - this.ta.scrollTop + 'px';
+        [...this.errEl.children].forEach((d, k) => { d.style.top = 8 + (this.errLines[k] - 1) * lh - this.ta.scrollTop + 'px'; });
       }
     }
-    showError(line, noScroll) {
+    // Mark the error lines (a number or a list); the view scrolls to the first one.
+    showError(lines, noScroll) {
+      const list = [...new Set([].concat(lines).filter((l) => l > 0))].sort((a, b) => a - b);
+      if (!list.length) return;
+      const line = list[0];
       this.errLine = line;
+      this.errLines = list;
+      this.errEl.innerHTML = list.map(() => '<div></div>').join('');
       this.errEl.style.display = 'block';
       this.update();
       const lh = parseFloat(getComputedStyle(this.ta).lineHeight);
@@ -172,7 +180,17 @@
       if (!noScroll && (y < this.ta.scrollTop || y > this.ta.scrollTop + this.ta.clientHeight - 40)) this.ta.scrollTop = Math.max(0, y - 60);
       this.sync();
     }
-    clearError() { if (this.errLine) { this.errLine = null; this.errEl.style.display = 'none'; this.update(); } }
+    goToLine(line) {
+      const lines = this.ta.value.split('\n');
+      const start = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+      this.ta.focus();
+      this.ta.setSelectionRange(start, start + (lines[line - 1] || '').length);
+      const lh = parseFloat(getComputedStyle(this.ta).lineHeight);
+      const y = (line - 1) * lh;
+      if (y < this.ta.scrollTop || y > this.ta.scrollTop + this.ta.clientHeight - 40) this.ta.scrollTop = Math.max(0, y - 60);
+      this.sync();
+    }
+    clearError() { if (this.errLine) { this.errLine = null; this.errLines = []; this.errEl.innerHTML = ''; this.errEl.style.display = 'none'; this.update(); } }
     key(e) {
       const ta = this.ta;
       if (e.key === 'Tab') {
@@ -228,6 +246,7 @@
         this.updateModified();
         const st = $('#code-status'); st.className = 'busy'; st.textContent = 'Checking…';
         this.scheduleLiveCheck();
+        this.syncCodePending();
       });
       this.hiddenCats = new Set();
       try { this.hiddenCats = new Set(JSON.parse(localStorage.getItem('wirebench.hiddenCats') || '[]')); } catch (e) { /* storage unavailable */ }
@@ -1048,6 +1067,9 @@
       if (e.key === 'F1') { e.preventDefault(); this.showHelp('guide'); return; }
       if (mod && k === 's') { e.preventDefault(); this.cmd('save'); return; }
       if (mod && k === 'p') { e.preventDefault(); this.cmd('print'); return; }
+      // as in the Arduino IDE: Ctrl+R verify, Ctrl+U upload
+      if (mod && !e.shiftKey && k === 'r') { e.preventDefault(); this.cmd('verify'); return; }
+      if (mod && !e.shiftKey && k === 'u') { e.preventDefault(); this.cmd('upload'); return; }
       if (mod && e.key === 'Enter') { e.preventDefault(); this.cmd('run'); return; }
       if (mod && k === 'b') { e.preventDefault(); this.cmd(e.shiftKey ? 'toggleLeft' : 'togglePanel'); return; }
       // Undo / redo also from a settings box (number, slider, drop-down): the change is committed,
@@ -1194,6 +1216,7 @@
         case 'view:pcb': WB.SchView.show(false); WB.PcbView.show(true); break;
         case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
+        case 'upload': this.upload(); break;
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
@@ -1762,6 +1785,7 @@
       c.scrollTop = c.scrollHeight;
       c.classList.add('has');
       if (kind === 'error') { this.setCodePanel(true); this.setSection('sketch', true); } // sketch errors must be visible
+      return d;
     }
     // Collapsible panel sections: parts, inspector, sketch, serial (▾ / ▸ buttons in their headers).
     setSection(sec, show) {
@@ -2337,6 +2361,12 @@
       clearTimeout(this._liveT);
       this._liveT = setTimeout(() => this.liveCheck(), 900);
     }
+    // "✗ Line 5: message (+2 more)" for the badge above the code
+    errorBadge(err) {
+      const all = err.all || [err];
+      const msg = WB.Sketch.friendlyMessage(err.message);
+      return `✗ ${err.line ? 'Line ' + err.line + ': ' : ''}${msg}${all.length > 1 ? ` (+${all.length - 1} more)` : ''}`;
+    }
     async liveCheck() {
       const src = this.code.value;
       const status = $('#code-status');
@@ -2347,11 +2377,11 @@
         this.code.clearError();
       } catch (err) {
         if (this.code.value !== src) return;
-        const msg = WB.Sketch.friendlyMessage(err.message);
+        const all = err.all || [err];
         status.className = 'err';
-        status.textContent = `✗ ${err.line ? 'Line ' + err.line + ': ' : ''}${msg}`;
-        status.title = err.hint || '';
-        if (err.line) this.code.showError(err.line, true);
+        status.textContent = this.errorBadge(err);
+        status.title = all.map((e) => `${e.line ? 'Line ' + e.line + ': ' : ''}${WB.Sketch.friendlyMessage(e.message)}`).join('\n');
+        this.code.showError(all.map((e) => e.line), true);
       }
     }
     async verify() {
@@ -2365,17 +2395,39 @@
         this.toast('✓ No errors');
       } catch (err) { this.reportCompileError(err); }
     }
+    // → Upload, as in the Arduino IDE: check the sketch, then run it on the board. While the
+    // simulation runs, the board restarts with the new code (a real board resets after an upload).
+    async upload() {
+      if (!this.boardPart()) { this.toast('There is no Arduino board in this circuit to upload to'); return; }
+      try { await this.compile(this.apiNamesFor()); }
+      catch (err) { this.reportCompileError(err); return; }
+      const wasRunning = !!this.sim;
+      this.rerun();
+      this.toast(wasRunning ? '→ Uploaded — the board restarted with the new code' : '→ Uploaded — the board is running');
+    }
+    // "Code changed" notice: the simulation keeps running the sketch it started with
+    syncCodePending() {
+      const pending = !!(this.sim && this.runtime && this.runCode !== undefined && this.code.value !== this.runCode);
+      $('#code-pending').hidden = !pending;
+      $('#btn-upload').classList.toggle('pending', pending);
+    }
+    // Every error on its own line below the code (click one to go to its line), all lines marked.
     reportCompileError(err) {
-      const line = err.line;
-      const msg = WB.Sketch.friendlyMessage(err.message);
-      this.log(`✗ Compilation error${line ? ' on line ' + line : ''}: ${msg}`, 'error');
-      if (err.hint) this.log('   ' + err.hint, 'info');
+      const all = err.all || [err];
+      if (all.length > 1) this.log(`✗ ${all.length} compilation errors:`, 'error');
+      for (const e of all) {
+        const msg = WB.Sketch.friendlyMessage(e.message);
+        const d = this.log(`✗ ${all.length > 1 ? '' : 'Compilation error '}${e.line ? (all.length > 1 ? 'Line ' : 'on line ') + e.line + ': ' : ''}${msg}`, 'error');
+        if (e.line && d) { d.classList.add('goto'); d.title = 'Go to line ' + e.line; d.addEventListener('click', () => this.code.goToLine(e.line)); }
+        if (e.hint) this.log('   ' + e.hint, 'info');
+      }
       const st = $('#code-status');
       st.className = 'err';
-      st.textContent = `✗ ${line ? 'Line ' + line + ': ' : ''}${msg}`;
-      st.title = err.hint || '';
-      if (line) this.code.showError(line);
-      this.toast(`✗ Compilation error${line ? ' on line ' + line : ''} — see below the code`);
+      st.textContent = this.errorBadge(err);
+      st.title = all.map((e) => `${e.line ? 'Line ' + e.line + ': ' : ''}${WB.Sketch.friendlyMessage(e.message)}`).join('\n');
+      this.code.showError(all.map((e) => e.line));
+      $('#console').scrollTop = 0; // start the list at the first error
+      this.toast(all.length > 1 ? `✗ ${all.length} compilation errors — see below the code` : `✗ Compilation error${err.line ? ' on line ' + err.line : ''} — see below the code`);
     }
     async startSim() {
       WB.Sound.ensure();
@@ -2399,6 +2451,7 @@
       this.markDirty();
       if (!b) { this.log('No microcontroller board — simulating the circuit only (batteries, switches, LEDs…).', 'info'); return; }
       const rt = (this.runtime = new WB.Runtime(this, b, spec));
+      this.runCode = this.code.value; // the sketch this run uses (for the "code changed" notice)
       const api = rt.makeApi();
       let compiled;
       try { compiled = await this.compile(Object.keys(api)); }
@@ -2422,6 +2475,7 @@
       WB.Sound.micStop();
       this.clearWarnings();
       this.setRunUI(false);
+      this.syncCodePending();
       WB.Plotter.requestDraw();
       this.editor.render();
     }

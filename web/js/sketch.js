@@ -69,6 +69,7 @@
   // the runtime call that stores value E into integer variable `name` (or char variable)
   const wrapInt = (kind, e) => (kind === 'mixed' ? `__i(${e})` : `__w(${e}, ${KCODE[kind]})`);
 
+  const MAX_ERRORS = 20; // a sketch full of mistakes still gives a readable list
   class CompileError {
     constructor(line, message, hint) { this.line = line; this.message = message; this.hint = hint || ''; }
   }
@@ -113,7 +114,8 @@
       const missing = OPEN[s.ch];
       return new CompileError(s.line, `expected '${missing}' at end of input — the '${s.ch}' on this line is never closed`, `Add a matching '${missing}'.`);
     }
-    // Missing semicolons
+    // Missing semicolons (all of them)
+    const semis = [];
     const nextLine = (i) => { for (let j = i + 1; j < lines.length; j++) { const t = lines[j].trim(); if (t) return t; } return ''; };
     for (let i = 0; i < lines.length; i++) {
       const t = lines[i].trim();
@@ -127,9 +129,9 @@
       if (/^(\}\s*)?(else|do)$/.test(t)) continue;
       if (/^(\}\s*)?(else\s+)?(if|for|while|switch)\s*\(.*\)$/.test(t)) continue;
       const nextTok = (n.match(/^[A-Za-z_]\w*|^\S/) || [''])[0];
-      return new CompileError(i + 1, `expected ';' at end of line${nextTok && nextTok !== '}' ? ` (before '${nextTok}')` : ''}`, 'Every statement must end with a semicolon.');
+      semis.push(new CompileError(i + 1, `expected ';' at end of line${nextTok && nextTok !== '}' ? ` (before '${nextTok}')` : ''}`, 'Every statement must end with a semicolon.'));
     }
-    return null;
+    return semis.length ? semis : null;
   }
 
   // ------------------------------------------------------------------
@@ -173,21 +175,23 @@
   const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
 
   function checkIncludes(code, lits, board) {
+    const errs = [];
     const lines = code.split('\n');
     const included = new Set();
+    const err = (...a) => { errs.push(new CompileError(...a)); };
     for (let i = 0; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!/^#\s*include\b/.test(t)) continue;
       const raw = t.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
       const m = raw.match(/^#\s*include\s*(?:<\s*([^>]+?)\s*>|"\s*([^"]+?)\s*")\s*$/);
-      if (!m) return new CompileError(i + 1, '#include expects "FILENAME" or <FILENAME>', 'Example: #include <Servo.h>');
+      if (!m) { err(i + 1, '#include expects "FILENAME" or <FILENAME>', 'Example: #include <Servo.h>'); continue; }
       const name = m[1] || m[2];
       if (STD_HEADERS.includes(name)) continue;
       if (LIBRARIES[name]) {
         const lib = LIBRARIES[name];
-        if (board && lib.needs === 'matrix' && !board.matrix) return new CompileError(i + 1, `${name} can't be used with the ${board.label}`, `This library is only for the ${lib.boards}. Change the board or remove the include.`);
-        if (board && lib.needs === 'bridge' && board.short !== 'UNO Q') return new CompileError(i + 1, `${name} can't be used with the ${board.label}`, `The Bridge library is only for the ${lib.boards}.`);
-        if (board && (lib.needs === 'cyd' || lib.needs === 'cyd7') && !board[lib.needs]) return new CompileError(i + 1, `${name} can't be used with the ${board.label} in the simulator`, `It works with the ${lib.boards}. Change the board, or remove the include.`);
+        if (board && lib.needs === 'matrix' && !board.matrix) { err(i + 1, `${name} can't be used with the ${board.label}`, `This library is only for the ${lib.boards}. Change the board or remove the include.`); continue; }
+        if (board && lib.needs === 'bridge' && board.short !== 'UNO Q') { err(i + 1, `${name} can't be used with the ${board.label}`, `The Bridge library is only for the ${lib.boards}.`); continue; }
+        if (board && (lib.needs === 'cyd' || lib.needs === 'cyd7') && !board[lib.needs]) { err(i + 1, `${name} can't be used with the ${board.label} in the simulator`, `It works with the ${lib.boards}. Change the board, or remove the include.`); continue; }
         included.add(name);
         continue;
       }
@@ -197,7 +201,7 @@
         const d = editDistance(name.toLowerCase(), k.toLowerCase());
         if (d < bd) { bd = d; best = k; }
       }
-      return new CompileError(i + 1, `fatal error: ${name}: No such file or directory`,
+      err(i + 1, `fatal error: ${name}: No such file or directory`,
         best ? `Did you mean <${best}>? (Library names are case-sensitive.)` : `This library isn't supported by the simulator. Supported libraries: ${LIB_LIST}.`);
     }
     // Library classes used without their #include
@@ -210,13 +214,14 @@
         const mm = re.exec(lines[i]);
         re.lastIndex = 0;
         if (mm) {
-          if (board && lib.needs === 'matrix' && !board.matrix) return new CompileError(i + 1, `'${mm[1]}' was not declared in this scope`, `The ${board.label} has no built-in LED matrix (only the ${lib.boards} do).`);
-          if (board && lib.needs === 'bridge' && board.short !== 'UNO Q') return new CompileError(i + 1, `'${mm[1]}' was not declared in this scope`, `${mm[1]} is part of the UNO Q Bridge library. On this board use Serial instead.`);
-          return new CompileError(i + 1, `'${mm[1]}' was not declared in this scope`, `Add #include <${hdr}> at the top of the sketch.`);
+          if (board && lib.needs === 'matrix' && !board.matrix) err(i + 1, `'${mm[1]}' was not declared in this scope`, `The ${board.label} has no built-in LED matrix (only the ${lib.boards} do).`);
+          else if (board && lib.needs === 'bridge' && board.short !== 'UNO Q') err(i + 1, `'${mm[1]}' was not declared in this scope`, `${mm[1]} is part of the UNO Q Bridge library. On this board use Serial instead.`);
+          else err(i + 1, `'${mm[1]}' was not declared in this scope`, `Add #include <${hdr}> at the top of the sketch.`);
+          break; // once per library
         }
       }
     }
-    return null;
+    return errs.length ? errs : null;
   }
 
   const SUPPORTED_LIBS = ['Servo', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
@@ -238,10 +243,12 @@
   function checkIdentifiers(code, known, libs) {
     const unsupported = (libs || []).map((l) => (l.match(/[<\u0003"]\s*([\w./-]+?)(?:\.h)?\s*[>"\u0003]?$/) || [])[1]).filter((n) => n && !SUPPORTED_LIBS.includes(n));
     const re = /(?<![\w.$\u0003])[A-Za-z_]\w*/g;
+    const errs = [], seen = new Set();
     let m;
     while ((m = re.exec(code))) {
       const name = m[0];
-      if (known.has(name) || JS_WORDS.has(name) || name.startsWith('__')) continue;
+      if (known.has(name) || JS_WORDS.has(name) || name.startsWith('__') || seen.has(name)) continue;
+      seen.add(name);
       const line = WB.countNL(code.slice(0, m.index)) + 1;
       let best = null, bd = 3;
       for (const k of known) {
@@ -257,9 +264,9 @@
       else if (isType) hint = `'${name}' is not a known type. Supported libraries: ${LIB_LIST}.`;
       else if (isCall) hint = 'This function does not exist (or its library is not supported).';
       else hint = 'Declare the variable first, e.g. int ' + name + ' = 0;';
-      return new CompileError(line, `'${name}' was not declared in this scope`, hint);
+      errs.push(new CompileError(line, `'${name}' was not declared in this scope`, hint));
     }
-    return null;
+    return errs.length ? errs : null;
   }
 
   function splitTop(s, sep) {
@@ -709,6 +716,33 @@
     return s;
   }
 
+  // setup() and loop() must both be defined. A near miss (Setup, LOOP, setp, void loop without
+  // its braces...) gets a hint and its line, so a beginner sees what to fix.
+  function checkSetupLoop(src, userFns) {
+    const errs = [];
+    const plain = src.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/\/\/.*$/gm, '');
+    const lines = plain.split('\n');
+    for (const name of ['setup', 'loop']) {
+      if (userFns.has(name)) continue;
+      let line = null, hint = '';
+      const near = [...userFns].find((f) => f.toLowerCase() === name || (f.length > 2 && editDistance(f.toLowerCase(), name) === 1));
+      if (near) {
+        hint = near.toLowerCase() === name
+          ? `Your function is called ${near}() — it must be written exactly ${name}() (all lower-case).`
+          : `Your function is called ${near}() — did you mean ${name}()? It must be spelled exactly ${name}().`;
+        const re = new RegExp('\\b' + near + '\\s*\\(');
+        const i = lines.findIndex((l) => re.test(l));
+        if (i >= 0) line = i + 1;
+      } else {
+        const i = lines.findIndex((l) => new RegExp('\\b' + name + '\\s*\\(').test(l));
+        if (i >= 0) { line = i + 1; hint = `${name}() is used but not defined. Write it as  void ${name}() { … }  with its curly braces.`; }
+        else hint = `Every Arduino sketch needs both  void setup() { … }  (runs once at the start) and  void loop() { … }  (runs over and over).`;
+      }
+      errs.push(new CompileError(line, `undefined reference to \`${name}'`, hint));
+    }
+    return errs.length ? errs : null;
+  }
+
   function transpile(src, apiNames, opts) {
     opts = opts || {};
     const libs = [];
@@ -720,12 +754,17 @@
     let { code, lits } = protect(src.replace(/\r\n?/g, '\n'));
 
     // #include lines, then Arduino-style structure checks (brackets, semicolons)
-    const incErr = checkIncludes(code, lits, opts.board);
-    if (incErr) return { error: incErr };
-    const structErr = checkStructure(code);
-    if (structErr) return { error: structErr };
+    // Independent problems are all reported (as the Arduino IDE lists several errors); a later
+    // stage runs only when the earlier ones found nothing, since it relies on what they check.
+    const fail = (list) => {
+      const all = list.slice().sort((a, b) => (a.line || 1e9) - (b.line || 1e9)).slice(0, MAX_ERRORS);
+      all[0].all = all;
+      return { error: all[0], errors: all };
+    };
+    const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
+    if (early.length) return fail(early);
     const safeErr = checkSafety(code);
-    if (safeErr) return { error: safeErr };
+    if (safeErr) return fail([safeErr]);
 
     // Preprocessor
     code = code.split('\n').map((line) => {
@@ -816,8 +855,12 @@
 
     // Every name used must be declared somewhere (sketch, Arduino API or a supported library).
     const known = new Set([...apiNames, ...DECLARED, ...userFns]);
-    const idErr = checkIdentifiers(code, known, libs.map((l) => l.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k])));
-    if (idErr) return { error: idErr };
+    const idErrs = checkIdentifiers(code, known, libs.map((l) => l.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]))) || [];
+
+    // Every sketch needs setup() and loop(), as on the real board (there it is a link error).
+    // Not checked for a circuit without a board: it has no sketch to run.
+    const mainErrs = (opts.board ? checkSetupLoop(src, userFns) : null) || [];
+    if (idErrs.length || mainErrs.length) return fail(idErrs.concat(mainErrs));
 
     code = code.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
 
