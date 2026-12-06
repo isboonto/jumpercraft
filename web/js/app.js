@@ -1798,6 +1798,19 @@
     updateBoardLabel() {
       const b = this.boardPart();
       $('#board-label').textContent = b ? PARTS[b.type].board.short : 'no board';
+      // Without a board there is nothing to program: the sketch panel is disabled (its code is kept)
+      const off = !b;
+      if (document.body.classList.contains('no-board') === off && this._boardSynced) return;
+      this._boardSynced = true;
+      document.body.classList.toggle('no-board', off);
+      const ta = $('#code');
+      ta.readOnly = off;
+      ta.tabIndex = off ? -1 : 0;
+      if (off && document.activeElement === ta) ta.blur();
+      $('#btn-verify').disabled = off;
+      $('#btn-upload').disabled = off;
+      $('#no-board-msg').hidden = !off;
+      if (off) { this.clearCodeStatus(); $('#code-pending').hidden = true; $('#btn-upload').classList.remove('pending'); }
     }
 
     // ---------------- simulation
@@ -2241,6 +2254,7 @@
       this.code.clearError();
     }
     async verify() {
+      if (!this.boardPart()) { this.toast('Add an Arduino board to the circuit first'); return; }
       this.clearConsole();
       const b = this.boardPart();
       const spec = b ? PARTS[b.type].board : WB.BOARDS['board-uno-q'];
@@ -2254,7 +2268,7 @@
     // → Upload, as in the Arduino IDE: check the sketch, then run it on the board. While the
     // simulation runs, the board restarts with the new code (a real board resets after an upload).
     async upload() {
-      if (!this.boardPart()) { this.toast('There is no Arduino board in this circuit to upload to'); return; }
+      if (!this.boardPart()) { this.toast('Add an Arduino board to the circuit first'); return; }
       try { await this.compile(this.apiNamesFor()); }
       catch (err) { this.reportCompileError(err); return; }
       const wasRunning = !!this.sim;
