@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JumperCraft — free breadboard designer &amp; Arduino simulator for teaching</title>
+  <meta name="description" content="Build circuits on a virtual breadboard, run real Arduino sketches and measure them with a multimeter, oscilloscope and more. Free, open source, works offline — in your browser or on Windows.">
+  <meta property="og:title" content="JumperCraft — breadboard designer &amp; Arduino simulator">
+  <meta property="og:description" content="Build circuits, run Arduino code and measure everything. Free and open source, in the browser or on Windows.">
+  <meta property="og:image" content="https://isboonto.github.io/jumpercraft/img/measure.webp">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="1.3" fill="currentColor"/><circle cx="11" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="14" r="1.3" fill="currentColor"/><path d="M7 10 C 9 16, 13 16, 15 14" fill="none" stroke="#ffb020" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <span>JumperCraft</span>
+    </a>
+    <nav class="links">
+      <a href="#features">Features</a>
+      <a href="#boards">Boards</a>
+      <a href="#get">Download</a>
+      <a href="#support">Support</a>
+    </nav>
+    <div class="nav-btns">
+      <a class="btn btn-small btn-ghost icon-btn" href="https://github.com/isboonto/jumpercraft" title="JumperCraft on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+      <a class="btn btn-small btn-sponsor icon-btn" href="https://github.com/sponsors/isboonto" title="Sponsor JumperCraft on GitHub"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 14.25.345 6.896A4.25 4.25 0 016.36.884L8 2.52 9.64.884a4.25 4.25 0 016.015 6.012z"/></svg><span>Sponsor</span></a>
+      <a class="btn btn-small btn-primary" href="app/">Open the app</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Free · open source · works offline</p>
+    <h1>Build circuits. Run Arduino code.<br><span class="hl">Measure everything.</span></h1>
+    <p class="lead">JumperCraft is a breadboard designer and electronics simulator made for teaching. Wire up an Arduino on a virtual breadboard, upload a real sketch, and watch it on a multimeter and an oscilloscope — no hardware, no account, nothing to install.</p>
+    <div class="cta">
+      <a class="btn btn-primary btn-big" href="app/">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+        Open in your browser
+      </a>
+      <a class="btn btn-ghost btn-big" href="https://github.com/isboonto/jumpercraft/releases/latest">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Download for Windows
+      </a>
+    </div>
+    <p class="fine">Runs in Chrome, Edge and Firefox. The Windows app works fully offline and updates itself.</p>
+    <figure class="shot shot-hero">
+      <div class="shot-bar"><i></i><i></i><i></i></div>
+      <img src="img/measure.webp" width="1600" height="1000" alt="JumperCraft in the dark theme: an Arduino UNO Q fades an LED on a breadboard while a multimeter and an oscilloscope show the PWM signal">
+    </figure>
+  </div>
+</section>
+
+<section class="facts">
+  <div class="wrap facts-in">
+    <div><b>~70 parts</b><span>LEDs, sensors, motors, displays, ICs, op-amps…</span></div>
+    <div><b>8 boards</b><span>Arduino UNO Q, R4, R3, Nano, Mega, ESP32 CYD</span></div>
+    <div><b>10+ instruments</b><span>Multimeter, scopes, logic analyzer, Bode plotter…</span></div>
+    <div><b>50 examples</b><span>Ready-made circuits to open and explore</span></div>
+  </div>
+</section>
+
+<section id="features" class="features">
+  <div class="wrap">
+
+    <article class="row">
+      <div class="text">
+        <p class="tag">Breadboard + Arduino</p>
+        <h2>Wire it like the real thing</h2>
+        <p>Drag parts onto a breadboard and connect them with jumper wires. Legs in the holes connect by themselves, connected holes turn green, and hovering a pin highlights its whole net — or shows its voltage while the circuit runs.</p>
+        <ul>
+          <li>Write your sketch, then <b>Verify</b> and <b>Upload</b> — just like the Arduino IDE.</li>
+          <li>Clear compiler errors for beginners, with every error line marked.</li>
+          <li><code>Serial</code> monitor, <code>analogWrite</code>, interrupts, <code>millis()</code>, popular libraries.</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="img/cyd.webp" width="1600" height="1000" loading="lazy" alt="An ESP32 Cheap Yellow Display shows a gauge driven by a potentiometer, with the Arduino sketch next to it"></figure>
+    </article>
+
+    <article class="row flip">
+      <div class="text">
+        <p class="tag">Bench instruments</p>
+        <h2>See what the circuit is doing</h2>
+        <p>Every instrument has a clickable front panel, just like the ones on a lab bench. Students learn to set volts/div and time/div, not just read a number.</p>
+        <ul>
+          <li>Multimeter, 2- and 4-channel oscilloscopes with X-Y mode.</li>
+          <li>Function generator, single and dual power supplies with DC sweep.</li>
+          <li>Data plotter (save as CSV), Bode plotter, 8-channel logic analyzer.</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="img/timer555.webp" width="1600" height="1000" loading="lazy" alt="A 555 timer LED blinker on a breadboard; the oscilloscope shows the output square wave and the capacitor voltage"></figure>
+    </article>
+
+    <article class="row">
+      <div class="text">
+        <p class="tag">AC power &amp; three-phase</p>
+        <h2>From an LED to a three-phase motor</h2>
+        <p>Not only microcontrollers: JumperCraft simulates analog circuits too — RC, RL and RLC circuits, rectifiers, transistors, op-amps, and AC power systems.</p>
+        <ul>
+          <li>Single- and three-phase sources, star and delta loads, induction motors.</li>
+          <li>Power meter, three-phase power analyzer, two-wattmeter method.</li>
+          <li>A live <b>phasor diagram</b> and power-factor correction.</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="img/threephase.webp" width="1600" height="1000" loading="lazy" alt="A three-phase supply drives a delta-connected motor; a power analyzer and a phasor diagram show voltages, currents and power factor"></figure>
+    </article>
+
+    <article class="row flip">
+      <div class="text">
+        <p class="tag">Schematics &amp; reports</p>
+        <h2>From breadboard to schematic in one click</h2>
+        <p>JumperCraft draws a clean schematic diagram of your breadboard with standard symbols, routed wires, a parts list and a title block — ready for a lab report.</p>
+        <ul>
+          <li>Export the schematic (SVG, PNG), the breadboard, and the sketch.</li>
+          <li>Print or save as PDF: breadboard, schematic, instrument screens, code.</li>
+          <li>Export a SPICE netlist for LTspice.</li>
+        </ul>
+      </div>
+      <figure class="shot shot-paper"><img src="img/schematic.webp" width="1414" height="1000" loading="lazy" alt="An A4 schematic sheet: an Arduino UNO Q, an RC filter, a multimeter and an oscilloscope, with a parts list and title block"></figure>
+    </article>
+
+    <article class="row">
+      <div class="text">
+        <p class="tag">Displays &amp; touch screens</p>
+        <h2>Projects students actually want to build</h2>
+        <p>LCDs, LED matrices, NeoPixel rings, servos, ultrasonic sensors, Nextion and ESP32 touch screens — they all respond to your code and to your mouse while the simulation runs.</p>
+        <ul>
+          <li>Press buttons, flip switches and turn knobs during the run.</li>
+          <li>Touch-screen displays with real drawing libraries.</li>
+          <li>Hear buzzers and melodies through your speakers.</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="img/nextion.webp" width="1600" height="1000" loading="lazy" alt="An Arduino UNO R3 drives a Nextion 7-inch touch display with a progress bar, a gauge and LED buttons"></figure>
+    </article>
+
+  </div>
+</section>
+
+<section class="cards">
+  <div class="wrap">
+    <h2 class="center">Made for the classroom</h2>
+    <div class="grid">
+      <div class="card"><h3>No accounts, no cloud</h3><p>Nothing to sign up for. Work is saved on the student's own computer, and autosaved as they go.</p></div>
+      <div class="card"><h3>Good habits</h3><p>Code is checked when students press Verify or Upload, as with real boards — not nagged while they type.</p></div>
+      <div class="card"><h3>Honest physics</h3><p>A real circuit solver (written in Rust) — LEDs light at the right current, floating pins are reported, capacitors charge over time.</p></div>
+      <div class="card"><h3>Easy to share</h3><p>Projects are small, readable files. Hand out a circuit, collect the students' work, keep it in Git.</p></div>
+      <div class="card"><h3>Built-in help</h3><p>Getting started guide, shortcuts, every part and board, the supported Arduino functions and troubleshooting — press F1.</p></div>
+      <div class="card"><h3>Light, dark or default</h3><p>Three themes, and a canvas that is easy to read on a projector.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="boards" class="boards">
+  <div class="wrap">
+    <h2 class="center">Boards you can program</h2>
+    <ul class="chips">
+      <li>Arduino UNO Q</li><li>Arduino UNO R4 WiFi</li><li>Arduino UNO R4 Minima</li><li>Arduino UNO R3</li>
+      <li>Arduino Nano</li><li>Arduino Mega 2560</li><li>ESP32 Cheap Yellow Display</li><li>ESP32-S3 7" display</li>
+    </ul>
+    <p class="center muted">…or no board at all: batteries, switches, transistors, 555 timers and op-amps work on their own.</p>
+  </div>
+</section>
+
+<section id="get" class="get">
+  <div class="wrap">
+    <h2 class="center">Get JumperCraft</h2>
+    <div class="get-grid">
+      <div class="get-card">
+        <h3>In your browser</h3>
+        <p>Nothing to install. Your work is autosaved in the browser.</p>
+        <a class="btn btn-primary" href="app/">Open the app</a>
+      </div>
+      <div class="get-card">
+        <h3>Windows app</h3>
+        <p>Works fully offline, opens <code>.wbproj</code> files with a double-click, and updates itself.</p>
+        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download the latest release</a>
+        <p class="fine">Take <code>JumperCraft_…_x64-setup.exe</code>. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="support" class="support">
+  <div class="wrap support-in">
+    <div class="support-text">
+      <h2>Support JumperCraft</h2>
+      <p>JumperCraft is free for every student and teacher, with no ads and no accounts. If it helps your classes, you can keep it growing: sponsor its development, star it on GitHub so other teachers find it, or tell us what to improve.</p>
+    </div>
+    <div class="support-btns">
+      <a class="btn btn-sponsor btn-big" href="https://github.com/sponsors/isboonto"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 14.25.345 6.896A4.25 4.25 0 016.36.884L8 2.52 9.64.884a4.25 4.25 0 016.015 6.012z"/></svg>Sponsor on GitHub</a>
+      <a class="btn btn-ghost btn-big" href="https://github.com/isboonto/jumpercraft"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Star on GitHub</a>
+      <a class="support-link" href="https://github.com/isboonto/jumpercraft/issues">Suggest a feature or report a problem →</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <p>JumperCraft is free and open source (MIT license), made by Sudchai Boonto.</p>
+    <nav>
+      <a href="https://github.com/isboonto/jumpercraft">Source code</a>
+      <a href="https://github.com/isboonto/jumpercraft/issues">Report a problem</a>
+      <a href="https://github.com/isboonto/jumpercraft/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="https://github.com/sponsors/isboonto">♥ Sponsor</a>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

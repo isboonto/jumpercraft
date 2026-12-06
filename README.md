@@ -4,11 +4,11 @@
 
 A free, offline breadboard designer and electronics simulator. Inspired by the breadboard view in tools like Fritzing, with built-in simulation for the **Arduino UNO Q** and similar boards, and bench instruments (multimeter, oscilloscope, data plotter, Bode plotter, logic analyzer, function generator, power supply) for analog circuits with or without a microcontroller.
 
-![JumperCraft in the dark theme: an Arduino UNO Q fading an LED on a breadboard, with a multimeter and an oscilloscope showing the PWM signal while the simulation runs](docs/screenshot-dark.png)
+![JumperCraft in the dark theme: an Arduino UNO Q fading an LED on a breadboard, with a multimeter and an oscilloscope showing the PWM signal while the simulation runs](site/img/measure.webp)
 
 ## Run it
 
-**In a browser, nothing to install:** open **https://isboonto.github.io/jumpercraft/**. The site is rebuilt from the `web` folder by `.github/workflows/pages.yml` on every push to `main` that changes it.
+**In a browser, nothing to install:** open **https://isboonto.github.io/jumpercraft/app/** (the website, **https://isboonto.github.io/jumpercraft/**, has an *Open in your browser* button). The site is rebuilt by `.github/workflows/pages.yml` on every push to `main` that changes it: the landing page from the `site` folder, the app from the `web` folder. Run `node serve.js --site` to preview the same layout at http://localhost:8081.
 
 **Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.1.6**. Take `JumperCraft_1.1.6_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
 
