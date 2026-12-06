@@ -87,8 +87,8 @@
         <li><b>Wire it up.</b> Click a pin or hole to start a jumper wire, then click another pin to finish. The wire is <b>auto-routed</b> into a tidy right-angle path around parts (and re-routes when you move a part). Click empty space on the way to place joints yourself instead; the wire still runs at right angles through your joints (also when you drag a joint later). Wires are always kept at right angles; drag any piece of a wire to move it. Right-click a wire (on a touch screen: press and hold) to auto-route it again, add or remove a joint, or change its color; <b>Tidy wires</b> (toolbar) re-routes everything at once. Prefer the look of real jumpers? Choose <b>File → New wires → Curved</b>: new wires are drawn as smooth curves, and you bend one by dragging it anywhere (each bend adds a joint the curve passes through). Right-click any wire to <b>Make curved</b> or <b>Make straight</b>.
           Modulino modules have a <b>Connect to board</b> button that wires them to the Qwiic connector for you.</li>
         <li><b>Configure parts.</b> Double-click a part to change its settings (resistance, LED color, sensor values…).</li>
-        <li><b>Write the sketch.</b> Type Arduino code in the <b>Sketch</b> panel. Errors are checked as you type — a red badge shows the problem and the line turns red. Press <b>✓ Verify</b> to check explicitly.</li>
-        <li><b>Simulate.</b> Press <b>▶ Start simulation</b> (${k('Ctrl+Enter')}). While it runs, press buttons, flip switches and drag knobs or sensors on the canvas; output appears in the <b>Serial Monitor</b>. Hover any pin to read its voltage. The circuit is locked while simulating — stop it to edit.</li>
+        <li><b>Write the sketch.</b> Type Arduino code in the <b>Sketch</b> panel. Errors are checked as you type — a red badge shows the problem and the line turns red. Press <b>✓ Verify</b> (${k('Ctrl+R')}) to check it, and <b>→ Upload</b> (${k('Ctrl+U')}) to put it on the board and run it — as in the Arduino IDE.</li>
+        <li><b>Simulate.</b> Press <b>▶ Start simulation</b> (${k('Ctrl+Enter')}). While it runs, press buttons, flip switches and drag knobs or sensors on the canvas; output appears in the <b>Serial Monitor</b>. Hover any pin to read its voltage. The circuit is locked while simulating — stop it to edit. You can change the sketch while it runs, but the board keeps running the old code (the <b>Upload</b> button turns orange) until you press <b>→ Upload</b>, which restarts the board with the new code.</li>
       </ol>
       <h3>Electronics without a microcontroller</h3>
       <p>You don't need a board: build a circuit from the <b>Instruments</b> and <b>Passive</b> parts and press <b>▶ Start simulation</b>. Try the examples under <b>DC circuits</b>, <b>Transients</b> and <b>AC circuits &amp; filters</b> in the Examples menu (RC filter, rectifier, capacitor charging).</p>
@@ -181,6 +181,8 @@
         ]],
         ['Sketch & simulation', [
           ['Ctrl+Enter', 'Start / stop simulation'],
+          ['Ctrl+R', 'Verify the sketch'],
+          ['Ctrl+U', 'Upload the sketch (restarts the board with the new code)'],
           ['Ctrl+B', 'Show / hide the code panel (the circuit is refitted to the new space)'],
           ['Ctrl+Shift+B', 'Show / hide the parts panel (◧ Parts: the parts list and the inspector on the left)'],
           ['Drag a category heading', 'Reorder the parts list (right-click a heading: move up / down / to top, or reset the order)'],

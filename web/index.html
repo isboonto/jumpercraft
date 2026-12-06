@@ -199,8 +199,12 @@
         <button class="sec-toggle" data-sec="sketch" title="Hide / show the sketch editor">▾</button><span>Sketch</span><span id="board-label" class="chip"></span>
         <span id="code-status"></span>
         <span class="grow"></span>
-        <button data-cmd="verify" title="Check the sketch for errors">✓ Verify</button>
         <button data-cmd="togglePanel" class="panel-hide" title="Hide the code panel (Ctrl+B)">»</button>
+      </div>
+      <div id="sketch-bar">
+        <button id="btn-verify" data-cmd="verify" title="Verify: check the sketch for errors (Ctrl+R)"><b class="sb-ico">✓</b>Verify</button>
+        <button id="btn-upload" data-cmd="upload" title="Upload: put the sketch on the board and run it. While the simulation runs, the board restarts with your new code (Ctrl+U)"><b class="sb-ico">→</b>Upload</button>
+        <span id="code-pending" hidden>✎ Code changed — the board still runs the old code. Press <b>Upload</b> to use it.</span>
       </div>
       <div id="editor">
         <div id="gutter"></div>
