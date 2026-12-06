@@ -1,5 +1,6 @@
-# Publishes the web version of JumperCraft (the web/ folder) on GitHub Pages
-# at https://<your-username>.github.io/<repository>/
+# Publishes the JumperCraft website on GitHub Pages at https://<your-username>.github.io/<repository>/ :
+# the landing page (the site/ folder) at the top, and the web version of the app (the web/ folder) under app/.
+# Preview the same layout locally with: node serve.js --site
 #
 # One-time setup on github.com: Settings → Pages → Build and deployment → Source: "GitHub Actions".
 # After that every push to main updates the site (or run it by hand: Actions → Deploy web version → Run workflow).
@@ -10,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'site/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -32,10 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      # web/ is already a complete static site, including the WebAssembly solver (web/wasm)
+      # site/ is the landing page; web/ is already a complete static app, including the
+      # WebAssembly solver (web/wasm), and goes under app/
+      - name: Put the landing page and the app together
+        run: |
+          mkdir -p _site
+          cp -r site/. _site/
+          mkdir -p _site/app
+          cp -r web/. _site/app/
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: web
+          path: _site
   deploy:
     needs: build
     runs-on: ubuntu-latest
