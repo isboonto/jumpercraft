@@ -116,6 +116,15 @@
     coincell: () => SYMBOLS.battery(),
     psu: () => vertical('+', '-', sourceCircle(DC)),
     fgen: () => vertical('+', 'COM', sourceCircle(SINE)),
+    // hex display (2.x): its breadboard pins are only 10 px apart, too close for the wire grid;
+    // on the sheet the 4 inputs (weights 1, 2, 4, 8) sit down the left side, 20 px apart
+    hexdisplay: () => ({
+      w: 70, h: 100, text: 'above',
+      body: `<rect x="0" y="0" width="70" height="100" ${STROKE} fill="#fff"/><rect x="30" y="16" width="32" height="68" rx="3" fill="#222"/>`
+        + T(46, 69, '8', { fs: 44, anchor: 'middle', bold: true, fill: '#e33' })
+        + ['1', '2', '4', '8'].map((n, i) => T(5, 23.5 + i * 20, n, { fs: 9 })).join(''),
+      pins: ['1', '2', '4', '8'].map((id, i) => ({ id, x: 0, y: 20 + i * 20, dir: 'l' })),
+    }),
     psu2: () => ({
       w: 90, h: 50, text: 'right',
       body: `<g transform="translate(5,0)">${sourceCircle(DC)}<g transform="translate(50,0)">${sourceCircle(DC)}</g>${T(15, 62, 'CH1', { fs: 7, anchor: 'middle' })}${T(65, 62, 'CH2', { fs: 7, anchor: 'middle' })}</g>`,
@@ -372,9 +381,11 @@
     const STUBL = sym.nostub ? 0 : STUB;
     let s = sym.body, x0 = sym.x0 || 0, y0 = sym.y0 || 0, x1 = (sym.x0 || 0) + sym.w, y1 = (sym.y0 || 0) + sym.h;
     const grow = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    const keepOut = [[0, 0, sym.w, sym.h]], terms = [], gnd = [];
+    const SX = sym.x0 || 0, SY = sym.y0 || 0; // logic symbols (2.x) are not drawn from 0,0
+    const keepOut = [[SX, SY, SX + sym.w, SY + sym.h]], terms = [], gnd = [];
     // body extras (e.g. LED arrows) reach a little outside
     if (sym.ext) { grow(sym.ext[0], sym.ext[1]); grow(sym.ext[2], sym.ext[3]); }
+    else if (sym.nostub) { grow(SX - 2, SY - 2); grow(SX + sym.w + 2, SY + sym.h + 2); }
     else { grow(-2, -12); grow(sym.w + 2, sym.h + 2); }
     for (const pin of sym.pins) {
       const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUBL, ey = pin.y + dy * STUBL;
@@ -420,10 +431,11 @@
       keepOut.push([tx - 2, ty - 14, tx + tW, ty + 14]);
       grow(tx + tW, ty + 14);
     } else {
-      const ty = Math.min(-12, ...sym.pins.filter((q) => q.dir === 'u').map((q) => q.y - STUB - 4)) - 4;
-      s += T(sym.w / 2, ty - 12, ref, { anchor: 'middle', bold: true }) + T(sym.w / 2, ty, valShort, { fs: 9, anchor: 'middle' });
-      keepOut.push([sym.w / 2 - tW / 2, ty - 24, sym.w / 2 + tW / 2, ty + 3]);
-      grow(sym.w / 2 - tW / 2, ty - 24); grow(sym.w / 2 + tW / 2, ty);
+      const cx = SX + sym.w / 2;
+      const ty = Math.min(SY - (sym.nostub ? 14 : 12), ...sym.pins.filter((q) => q.dir === 'u').map((q) => q.y - STUBL - 4)) - 4;
+      s += T(cx, ty - 12, ref, { anchor: 'middle', bold: true }) + T(cx, ty, valShort, { fs: 9, anchor: 'middle' });
+      keepOut.push([cx - tW / 2, ty - 24, cx + tW / 2, ty + 3]);
+      grow(cx - tW / 2, ty - 24); grow(cx + tW / 2, ty);
     }
     return { svg: s, x0, y0, x1, y1, terms, keepOut, gnd, rot: rot || 0 };
   }
