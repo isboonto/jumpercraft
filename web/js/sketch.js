@@ -736,7 +736,9 @@
       } else {
         const i = lines.findIndex((l) => new RegExp('\\b' + name + '\\s*\\(').test(l));
         if (i >= 0) { line = i + 1; hint = `${name}() is used but not defined. Write it as  void ${name}() { … }  with its curly braces.`; }
-        else hint = `Every Arduino sketch needs both  void setup() { … }  (runs once at the start) and  void loop() { … }  (runs over and over).`;
+        else hint = name === 'setup'
+          ? 'Every Arduino sketch needs  void setup() { … }  — it runs once at the start.'
+          : 'Every Arduino sketch needs  void loop() { … }  — it runs over and over after setup().';
       }
       errs.push(new CompileError(line, `undefined reference to \`${name}'`, hint));
     }
@@ -762,7 +764,17 @@
       return { error: all[0], errors: all };
     };
     const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
-    if (early.length) return fail(early);
+    // a missing setup() / loop() is reported along with them (found from the function headers;
+    // the full translation that collects user functions only runs on code without these errors)
+    const hasCode = /\S/.test(code); // comments are already removed here
+    const needMain = (board) => board || hasCode;
+    if (early.length) {
+      const fns = new Set();
+      const hdr = /\b[A-Za-z_]\w*[\s*&]+([A-Za-z_]\w*)\s*\([^()]*\)\s*\{/g;
+      let mm;
+      while ((mm = hdr.exec(code))) if (!KEYWORDS.has(mm[1])) fns.add(mm[1]);
+      return fail(early.concat((needMain(opts.board) && checkSetupLoop(src, fns)) || []));
+    }
     const safeErr = checkSafety(code);
     if (safeErr) return fail([safeErr]);
 
@@ -858,8 +870,9 @@
     const idErrs = checkIdentifiers(code, known, libs.map((l) => l.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]))) || [];
 
     // Every sketch needs setup() and loop(), as on the real board (there it is a link error).
-    // Not checked for a circuit without a board: it has no sketch to run.
-    const mainErrs = (opts.board ? checkSetupLoop(src, userFns) : null) || [];
+    // Skipped only when there is no board and no code at all (a circuit-only project whose
+    // sketch is empty or just comments); any real code must have both, board or not.
+    const mainErrs = (needMain(opts.board) ? checkSetupLoop(src, userFns) : null) || [];
     if (idErrs.length || mainErrs.length) return fail(idErrs.concat(mainErrs));
 
     code = code.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
