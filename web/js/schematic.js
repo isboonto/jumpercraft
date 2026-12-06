@@ -321,6 +321,29 @@
   };
   const DIRV = { l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1] };
 
+  // Two-pin symbols (resistors, capacitors, diodes, LEDs, …) are drawn horizontally; the placer
+  // may also stand them upright (90 / 270) or turn them round (180). Texts inside the body stay
+  // upright, and the reference + value go to the right of an upright symbol.
+  const canTurn = (sym) => sym.pins.length === 2 && sym.text === 'above' && sym.pins[0].dir === 'l' && sym.pins[1].dir === 'r';
+  const TURN_DIR = { 90: { l: 'u', r: 'd', u: 'r', d: 'l' }, 180: { l: 'r', r: 'l', u: 'd', d: 'u' }, 270: { l: 'd', r: 'u', u: 'l', d: 'r' } };
+  function turnSym(sym, rot) {
+    if (!rot) return sym;
+    const w = sym.w, h = sym.h;
+    const xy = rot === 90 ? (x, y) => [h - y, x] : rot === 180 ? (x, y) => [w - x, h - y] : (x, y) => [y, w - x];
+    const tf = rot === 90 ? `translate(${h},0) rotate(90)` : rot === 180 ? `translate(${w},${h}) rotate(180)` : `translate(0,${w}) rotate(-90)`;
+    const body = sym.body.replace(/<text x="(-?[\d.]+)" y="(-?[\d.]+)"/g, (m, x, y) => `<text transform="rotate(${-rot} ${x} ${y})" x="${x}" y="${y}"`);
+    // the symbol's extras (LED arrows, '+') reach up to 12 px above the body: turn that box too
+    const a = xy(-2, -12), b = xy(w + 2, h + 2);
+    return Object.assign({}, sym, {
+      w: rot === 180 ? w : h, h: rot === 180 ? h : w,
+      body: `<g transform="${tf}">${body}</g>`,
+      pins: sym.pins.map((q) => { const [x, y] = xy(q.x, q.y); return Object.assign({}, q, { x, y, dir: TURN_DIR[rot][q.dir] }); }),
+      text: rot === 180 ? 'above' : 'right',
+      ext: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])],
+      rot,
+    });
+  }
+
   // Draw one part. In label mode every connected pin gets its net label; in wire mode only
   // ground gets a symbol and the other pins are returned as terminals for the router.
   // Returns { svg, x0, y0, x1, y1 (bounding box), terms, keepOut (rectangles wires must avoid) }.
@@ -337,19 +360,22 @@
     if (def.board) return boardSymbol(p, def);
     return boxSymbol(p, def, used || new Set(def.pins(p.props || {}).map((q) => q.id)));
   }
-  function drawPart(p, def, A, wires) {
+  function drawPart(p, def, A, wires, rot) {
     const used = new Set();
     for (const q of def.pins(p.props || {})) {
       const idx = A.topo.nodeOf.get(p.id + ':' + q.id);
       if (idx !== undefined && (idx === 0 || A.names.has(idx))) used.add(q.id);
     }
-    const sym = symFor(p, def, used);
+    let sym = symFor(p, def, used);
+    // logic gates keep their own orientation (their pins are not at a 0,0-based symbol)
+    if (rot) { if (!canTurn(sym) || sym.nostub) return null; sym = turnSym(sym, rot); }
     const STUBL = sym.nostub ? 0 : STUB;
     let s = sym.body, x0 = sym.x0 || 0, y0 = sym.y0 || 0, x1 = (sym.x0 || 0) + sym.w, y1 = (sym.y0 || 0) + sym.h;
     const grow = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    const keepOut = [[0, 0, sym.w, sym.h]], terms = [];
+    const keepOut = [[0, 0, sym.w, sym.h]], terms = [], gnd = [];
     // body extras (e.g. LED arrows) reach a little outside
-    grow(-2, -12); grow(sym.w + 2, sym.h + 2);
+    if (sym.ext) { grow(sym.ext[0], sym.ext[1]); grow(sym.ext[2], sym.ext[3]); }
+    else { grow(-2, -12); grow(sym.w + 2, sym.h + 2); }
     for (const pin of sym.pins) {
       const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUBL, ey = pin.y + dy * STUBL;
       if (STUBL) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
@@ -359,6 +385,7 @@
       const idx = A.topo.nodeOf.get(p.id + ':' + pin.id);
       if (idx === 0) {
         keepOut.push([ex, ey, ex, ey]); // no other wire may pass or turn on a grounded pin's end
+        gnd.push(pin.dir);
         // ground always points down: side pins get a short drop first; pins pointing up keep it upside down
         if (pin.dir === 'l' || pin.dir === 'r') { s += groundSmall(ex, ey); grow(ex - 8, ey + 13); grow(ex + 8, ey + 13); keepOut.push([ex - 7, ey + 3, ex + 7, ey + 12]); } // just the symbol, not the pin above it
         else { s += groundSym(ex, ey, pin.dir); grow(ex - 10, ey + dy * 16); grow(ex + 10, ey + dy * 16); keepOut.push([ex - 10, Math.min(ey, ey + dy * 16), ex + 10, Math.max(ey, ey + dy * 16)]); }
@@ -387,7 +414,7 @@
       grow(sym.w / 2 - tw(ref) / 2, -20); grow(sym.w / 2 + tw(valShort, 9) / 2, sym.h + 18); grow(sym.w / 2 - tw(valShort, 9) / 2, sym.h + 18);
     } else if (sym.text === 'right') {
       // to the right of the body, clear of pins that leave sideways
-      const right = Math.max(sym.w, ...sym.pins.filter((q) => q.dir === 'r').map(() => sym.w + STUB + 4));
+      const right = Math.max(sym.w, sym.ext ? sym.ext[2] : 0, ...sym.pins.filter((q) => q.dir === 'r').map(() => sym.w + STUB + 4));
       const tx = right + 6, ty = sym.h / 2;
       s += T(tx, ty - 2, ref, { bold: true }) + T(tx, ty + 11, valShort, { fs: 9 });
       keepOut.push([tx - 2, ty - 14, tx + tW, ty + 14]);
@@ -398,7 +425,7 @@
       keepOut.push([sym.w / 2 - tW / 2, ty - 24, sym.w / 2 + tW / 2, ty + 3]);
       grow(sym.w / 2 - tW / 2, ty - 24); grow(sym.w / 2 + tW / 2, ty);
     }
-    return { svg: s, x0, y0, x1, y1, terms, keepOut };
+    return { svg: s, x0, y0, x1, y1, terms, keepOut, gnd, rot: rot || 0 };
   }
 
   // Order of the parts list and of the label-mode rows: boards, chips, transistors, sources, the rest.
@@ -424,63 +451,92 @@
     if (vx * -dx + vy * -dy < 0) c += 80;               // their pin points away from us
     return c;
   }
+  // The drawing area on the sheet is about 1.27 : 1 (A4 landscape minus the parts list). A layout
+  // that grows into a long strip or a tall column gets shrunk to fit, so every placement also pays
+  // for how much it stretches the drawing beyond that shape.
+  const SHEET_ASPECT = 805 / 636;
+  const extent = (b) => Math.max(b[2] - b[0], (b[3] - b[1]) * SHEET_ASPECT);
+  const union = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  const TURN_COST = { 90: 8, 270: 8, 180: 14 }; // a turned symbol must save some wire to be worth it
+  const GND_COST = { d: -60, l: 30, r: 30, u: 90 }; // ground hangs below a part: not off its side, never above it
   function placeParts(drawn, MARGIN) {
+    const GROW = 2; // tuned on the examples: larger drawings on the sheet, no unrouted nets
     const netsOf = (it) => new Set(it.d.terms.map((t) => t.net));
     const placed = [];
+    let bb = null; // bounding box of everything placed
     const placedTerms = new Map(); // net -> [{x, y}]
-    const boxOf = (it, ox, oy) => [ox + it.d.x0, oy + it.d.y0, ox + it.d.x1, oy + it.d.y1];
+    const boxOf = (it, ox, oy, d) => { d = d || it.d; return [ox + d.x0, oy + d.y0, ox + d.x1, oy + d.y1]; };
     const free = (b) => placed.every((q) => b[2] + MARGIN <= q.box[0] || q.box[2] + MARGIN <= b[0] || b[3] + MARGIN <= q.box[1] || q.box[3] + MARGIN <= b[1]);
     const put = (it, ox, oy) => {
       it.ox = ox; it.oy = oy; it.box = boxOf(it, ox, oy);
+      bb = bb ? union(bb, it.box) : it.box.slice();
       placed.push(it);
       for (const t of it.d.terms) { if (!placedTerms.has(t.net)) placedTerms.set(t.net, []); placedTerms.get(t.net).push({ x: ox + t.x, y: oy + t.y, dir: t.dir }); }
     };
     const rest = drawn.slice();
-    rest.sort((a, b) => netsOf(b).size - netsOf(a).size || ((RANK[PARTS[a.p.type].category] ?? 9) - (RANK[PARTS[b.p.type].category] ?? 9)));
+    const isBoard = (it) => !!PARTS[it.p.type].board;
+    rest.sort((a, b) => isBoard(b) - isBoard(a) || netsOf(b).size - netsOf(a).size || ((RANK[PARTS[a.p.type].category] ?? 9) - (RANK[PARTS[b.p.type].category] ?? 9)));
     if (!rest.length) return placed;
     put(rest.shift(), 0, 0);
     while (rest.length) {
       // the unplaced part with most nets already on the sheet
       let bi = 0, bs = -1;
-      rest.forEach((it, i) => { let n = 0; for (const net of netsOf(it)) if (placedTerms.has(net)) n++; if (n > bs) { bs = n; bi = i; } });
+      // instruments (scopes, meters, plotters) only measure the circuit: they come after its parts
+      rest.forEach((it, i) => {
+        let n = 0; for (const net of netsOf(it)) if (placedTerms.has(net)) n++;
+        const score = !n ? 0 : PARTS[it.p.type].category === 'Instruments' ? n : 100 + n;
+        if (score > bs) { bs = score; bi = i; }
+      });
       const it = rest.splice(bi, 1)[0];
-      const shared = it.d.terms.filter((t) => placedTerms.has(t.net));
-      const cost = (ox, oy) => {
-        let c = 0;
-        for (const t of shared) {
-          const x = ox + t.x, y = oy + t.y;
-          c += Math.min(...placedTerms.get(t.net).map((q) => linkCost(t.dir, x, y, q)));
-        }
-        return c + 0.05 * (Math.abs(ox) + Math.abs(oy));
-      };
       let best = null;
-      if (shared.length) {
+      // every orientation the part can take (two-pin parts: horizontal, upright, either way round)
+      for (const d of it.alts || [it.d]) {
+        const shared = d.terms.filter((t) => placedTerms.has(t.net));
+        if (!shared.length) continue;
+        const cost = (ox, oy) => {
+          let c = TURN_COST[d.rot] || 0;
+          for (const g of d.gnd) c += GND_COST[g];
+          for (const t of shared) {
+            const x = ox + t.x, y = oy + t.y;
+            c += Math.min(...placedTerms.get(t.net).map((q) => linkCost(t.dir, x, y, q)));
+          }
+          const grow = extent(union(bb, boxOf(it, ox, oy, d))) - extent(bb);
+          return c + GROW * grow + 0.05 * (Math.abs(ox) + Math.abs(oy));
+        };
         // try positions around each placed pin this part connects to
         const seeds = [];
         for (const t of shared) for (const q of placedTerms.get(t.net)) {
           const [dx, dy] = DIRV[t.dir];
           seeds.push([q.x - t.x - dx * 40, q.y - t.y - dy * 40]); // our pin facing theirs
         }
+        let bestD = null;
         for (const [sx, sy] of seeds.slice(0, 12)) {
           for (let r = 0; r <= 420; r += 20) {
             for (let k = -r; k <= r; k += 20) {
               for (const [ox, oy] of [[sx + k, sy - r], [sx + k, sy + r], [sx - r, sy + k], [sx + r, sy + k]]) {
                 const X = snap(ox), Y = snap(oy);
-                if (!free(boxOf(it, X, Y))) continue;
+                if (!free(boxOf(it, X, Y, d))) continue;
                 const c = cost(X, Y);
-                if (!best || c < best.c) best = { X, Y, c };
+                if (!bestD || c < bestD.c) bestD = { X, Y, c, d };
               }
             }
-            if (best && r > 80 && best.c < r) break; // nothing closer can turn up further out
+            if (bestD && r > 80 && bestD.c < r) break; // nothing closer can turn up further out
           }
         }
+        if (bestD && (!best || bestD.c < best.c)) best = bestD;
       }
+      if (best) it.d = best.d;
       if (!best) {
-        // not connected to anything placed yet: next to the right edge, top-aligned
-        const right = Math.max(...placed.map((q) => q.box[2])), top = Math.min(...placed.map((q) => q.box[1]));
-        let X = snap(right + MARGIN + 20 - it.d.x0), Y = snap(top - it.d.y0);
+        // not connected to anything placed yet: to the right (top-aligned) or below (left-aligned),
+        // whichever keeps the drawing closer to the sheet's shape
+        const opts = [];
+        let X = snap(bb[2] + MARGIN + 20 - it.d.x0), Y = snap(bb[1] - it.d.y0);
         while (!free(boxOf(it, X, Y))) Y += 20;
-        best = { X, Y };
+        opts.push({ X, Y });
+        X = snap(bb[0] - it.d.x0); Y = snap(bb[3] + MARGIN + 20 - it.d.y0);
+        while (!free(boxOf(it, X, Y))) X += 20;
+        opts.push({ X, Y });
+        best = opts.reduce((a, b) => (extent(union(bb, boxOf(it, b.X, b.Y))) < extent(union(bb, boxOf(it, a.X, a.Y))) ? b : a));
       }
       put(it, best.X, best.Y);
     }
@@ -639,6 +695,10 @@
     const parts = app.project.parts.filter((p) => PARTS[p.type] && !PARTS[p.type].holes && !PARTS[p.type].annotation && PARTS[p.type].pins(p.props || {}).length);
     parts.sort((a, b) => ((RANK[PARTS[a.type].category] ?? 9) - (RANK[PARTS[b.type].category] ?? 9)) || natural(a.name, b.name));
     const drawn = parts.map((p) => ({ p, d: drawPart(p, PARTS[p.type], A, mode === 'wires') }));
+    if (mode === 'wires') for (const it of drawn) {
+      const turned = [90, 270, 180].map((r) => drawPart(it.p, PARTS[it.p.type], A, true, r)).filter(Boolean);
+      if (turned.length) it.alts = [it.d].concat(turned);
+    }
     const LIST_W = 250, M = 24;
     let content = '', cw = 1, ch = 1, failed = 0, check = null;
 
@@ -646,7 +706,7 @@
       // try a tight layout first; if some nets can't be wired, spread the parts out further
       let placed, R;
       for (const margin of [40, 60, 80]) {
-        const pl = placeParts(drawn.map((it) => ({ p: it.p, d: it.d })), margin);
+        const pl = placeParts(drawn.map((it) => ({ p: it.p, d: it.d, alts: it.alts })), margin);
         const r = routeAll(pl, A);
         if (!R || r.failed.size < R.failed.size) { placed = pl; R = r; }
         if (!R.failed.size) break;
@@ -681,7 +741,9 @@
         while (stack.length) for (const n of adj.get(stack.pop()) || []) if (!seen.has(n)) { seen.add(n); stack.push(n); }
         if (!cells.every((c) => seen.has(c))) disconnected++;
       }
-      check = { disconnected, shared };
+      let wireLen = 0;
+      for (const edges of R.wires.values()) wireLen += edges.length * 10;
+      check = { disconnected, shared, wireLen };
       const x0 = Math.min(...placed.map((q) => q.box[0])) - 30, y0 = Math.min(...placed.map((q) => q.box[1])) - 30;
       const x1 = Math.max(...placed.map((q) => q.box[2])) + 30, y1 = Math.max(...placed.map((q) => q.box[3])) + 30;
       // wires may run around the outside of the parts
@@ -719,7 +781,9 @@
 
     let s = `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>
       <rect x="${M - 10}" y="${M - 10}" width="${W - 2 * M + 20}" height="${H - 2 * M + 20}" fill="none" stroke="#000" stroke-width="1.4"/>`;
-    s += `<g transform="translate(${M + 6},${M + 30}) scale(${scale.toFixed(4)})" font-family="Arial, Helvetica, sans-serif">${content}</g>`;
+    // centred in the drawing area (left of the parts list, above the title block)
+    const offX = Math.max(0, ((W - 2 * M - LIST_W - 20) - cw * scale) / 2), offY = Math.max(0, ((H - 2 * M - 110) - ch * scale) / 2);
+    s += `<g transform="translate(${(M + 6 + offX).toFixed(1)},${(M + 30 + offY).toFixed(1)}) scale(${scale.toFixed(4)})" font-family="Arial, Helvetica, sans-serif">${content}</g>`;
     const legend = mode === 'wires'
       ? `Dots mark joined wires; crossing wires without a dot are not connected · ⏚ = ground · × = not connected${failed ? ` · ${failed} net${failed > 1 ? 's' : ''} shown with labels where a wire did not fit` : ''}`
       : 'Pins with the same label are connected · ⏚ = ground · × = not connected';
@@ -752,7 +816,7 @@
       <text x="${tb.x + 210}" y="${tb.y + 40}" font-size="10">Date: ${date}</text>
       <text x="${tb.x + 210}" y="${tb.y + 56}" font-size="10">Sheet 1 / 1 · ${W > 1200 ? 'A3' : 'A4'}</text></g>`;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${s}</svg>`;
-    return { svg, width: W, height: H, parts: parts.length, nets: A.names.size, scale, mode, failedNets: failed, check };
+    return { svg, width: W, height: H, parts: parts.length, nets: A.names.size, scale, mode, failedNets: failed, check, drawing: { w: Math.round(cw), h: Math.round(ch) } };
   }
 
   // The symbol of one part on its own (for the inspector): body, pin stubs and pin numbers, no
