@@ -80,7 +80,7 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 
 The function generator's COM and the scope's GND are earthed like real bench instruments, so they are always connected together (and to the board's GND).
 
-**Parts** (about 70, grouped in collapsible categories):
+**Parts** (about 90, grouped in collapsible categories):
 - *Output:* LED (6 colors), RGB LED, piezo buzzer (with sound), micro servo, DC motor, hobby gearmotor, vibration motor, light bulb, 5 V relay (SPDT).
 - *Displays:* 7-segment display (common cathode/anode), 10-LED bar graph, LCD 16×2 (parallel or I2C backpack), Nextion 7" touch display (screen layout + real Nextion serial instructions and touch events), NeoPixel strip / ring (12, 16, 24) / jewel / single.
 - *Input:* pushbutton, slide switch, potentiometer, slide potentiometer, 4×4 keypad, DIP switch (4/6/8), IR remote.
