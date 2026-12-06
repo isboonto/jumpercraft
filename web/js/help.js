@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.1.3';
+  WB.VERSION = '1.1.4';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -304,6 +304,7 @@
       </ul>
       <h3>What's new in 1.1</h3>
       <ul>
+        <li>1.1.4: the sketch is checked only when you press <b>Verify</b>, <b>Upload</b> or <b>Run</b> (not while you type), as in the Arduino IDE; with a board in the circuit, <b>Run</b> compiles and uploads the sketch first and does not start when there are errors; a missing <code>setup()</code> or <code>loop()</code> is also caught before a board is added, and is listed together with other errors; new projects start with the Arduino IDE's empty <code>setup()</code> / <code>loop()</code> sketch.</li>
         <li>1.1.3: big <b>✓ Verify</b> (Ctrl+R) and <b>→ Upload</b> (Ctrl+U) buttons above the sketch, as in the Arduino IDE — Upload restarts the board with your new code, and the button turns orange when the running code is out of date; a sketch without <code>setup()</code> or <code>loop()</code> is an error (with a hint for <code>Loop()</code> and other misspellings); and the compiler lists <b>every error at once</b>, marks every error line, and jumps to a line when you click its error.</li>
         <li>1.1.2: the 4-channel oscilloscope is drawn a quarter bigger, and the three-phase star-load example explains how to see the floating star point when the neutral is open.</li>
         <li>1.1.1: the three-phase source, three-phase load and motor, the three-phase power analyzer and the phasor diagram are drawn <b>twice as big</b> (easier to read next to the oscilloscope), the current probe a third bigger; the phasor diagram's readout stays inside its screen, and a neutral current of zero reads 0 A.</li>
