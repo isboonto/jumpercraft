@@ -237,8 +237,7 @@
         this.project.code = this.code.value;
         this.saveLocalSoon();
         this.updateModified();
-        const st = $('#code-status'); st.className = 'busy'; st.textContent = 'Checking…';
-        this.scheduleLiveCheck();
+        this.clearCodeStatus(); // the last result no longer matches the code
         this.syncCodePending();
       });
       this.hiddenCats = new Set();
@@ -369,7 +368,7 @@
         this.project.wires = this.project.wires.filter((w) => !((w.a.part === b.id && !ok.has(w.a.pin)) || (w.b.part === b.id && !ok.has(w.b.pin))));
       });
       if (this.sim) this.stopSim();
-      this.scheduleLiveCheck(); // libraries may not suit the new board
+      this.clearCodeStatus();
     }
     deleteSelection() {
       if (!this.selection.size) return;
@@ -1215,7 +1214,7 @@
       this.syncSimTimeUI();
       WB.Plotter.newProject(this);
       this.clearConsole();
-      this.scheduleLiveCheck();
+      this.clearCodeStatus();
       this.changed();
       if (!quiet) this.toast('Project loaded');
     }
@@ -2228,33 +2227,18 @@
       const spec = b ? PARTS[b.type].board : WB.BOARDS['board-uno-q'];
       return Object.keys(new WB.Runtime(this, b || { type: 'board-uno-q', x: 0, y: 0, rot: 0, props: {} }, spec).makeApi());
     }
-    // Check the sketch a moment after typing stops, and mark the first error.
-    scheduleLiveCheck() {
-      clearTimeout(this._liveT);
-      this._liveT = setTimeout(() => this.liveCheck(), 900);
-    }
     // "✗ Line 5: message (+2 more)" for the badge above the code
     errorBadge(err) {
       const all = err.all || [err];
       const msg = WB.Sketch.friendlyMessage(err.message);
       return `✗ ${err.line ? 'Line ' + err.line + ': ' : ''}${msg}${all.length > 1 ? ` (+${all.length - 1} more)` : ''}`;
     }
-    async liveCheck() {
-      const src = this.code.value;
-      const status = $('#code-status');
-      try {
-        await this.compile(this.apiNamesFor());
-        if (this.code.value !== src) return;
-        status.className = 'ok'; status.textContent = '✓ No errors';
-        this.code.clearError();
-      } catch (err) {
-        if (this.code.value !== src) return;
-        const all = err.all || [err];
-        status.className = 'err';
-        status.textContent = this.errorBadge(err);
-        status.title = all.map((e) => `${e.line ? 'Line ' + e.line + ': ' : ''}${WB.Sketch.friendlyMessage(e.message)}`).join('\n');
-        this.code.showError(all.map((e) => e.line), true);
-      }
+    // The sketch is checked only when the student asks (Verify, Upload, Run), not while typing, so
+    // beginners learn to read the compiler's messages instead of relying on a live checker.
+    clearCodeStatus() {
+      const st = $('#code-status');
+      st.className = ''; st.textContent = ''; st.title = '';
+      this.code.clearError();
     }
     async verify() {
       this.clearConsole();
@@ -2289,7 +2273,8 @@
       if (all.length > 1) this.log(`✗ ${all.length} compilation errors:`, 'error');
       for (const e of all) {
         const msg = WB.Sketch.friendlyMessage(e.message);
-        const d = this.log(`✗ ${all.length > 1 ? '' : 'Compilation error '}${e.line ? (all.length > 1 ? 'Line ' : 'on line ') + e.line + ': ' : ''}${msg}`, 'error');
+        const where = all.length > 1 ? (e.line ? `Line ${e.line}: ` : '') : `Compilation error${e.line ? ' on line ' + e.line : ''}: `;
+        const d = this.log(`✗ ${where}${msg}`, 'error');
         if (e.line && d) { d.classList.add('goto'); d.title = 'Go to line ' + e.line; d.addEventListener('click', () => this.code.goToLine(e.line)); }
         if (e.hint) this.log('   ' + e.hint, 'info');
       }
@@ -2326,6 +2311,8 @@
       catch (err) { this.reportCompileError(err); this.stopSim(); return; }
       if (!this.sim || this.runtime !== rt) return;
       this.sketchUrl = compiled.url;
+      this.log(`✓ Sketch compiled and uploaded to the ${spec.label} — no errors.`, 'ok');
+      { const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors'; st.title = ''; }
       this.log(`▶ Running on ${spec.label} (${spec.vcc} V logic) · circuit solver: ${WB.Native.kind}.`, 'ok');
       let prog;
       try { prog = await compiled.factory(api); }
@@ -2366,15 +2353,15 @@
     }
   }
 
+  // the new-sketch template of the Arduino IDE
   WB.DEFAULT_CODE = `void setup() {
-  pinMode(LED_BUILTIN, OUTPUT);
+  // put your setup code here, to run once:
+
 }
 
 void loop() {
-  digitalWrite(LED_BUILTIN, HIGH);
-  delay(500);
-  digitalWrite(LED_BUILTIN, LOW);
-  delay(500);
+  // put your main code here, to run repeatedly:
+
 }
 `;
 
