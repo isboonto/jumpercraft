@@ -137,6 +137,7 @@
   // uploaded anywhere. Opening such a link loads the project like opening a file (same checks).
   const SHARE_SITE = 'https://isboonto.github.io/jumpercraft/app/'; // where links from the desktop app point
   const SHARE_MAX = 4 * 1024 * 1024; // a link never unpacks to more than this
+  const BOM_METERS = new Set(['iprobe', 'wattmeter', 'pa3', 'phasor']); // AC-power meters: instruments, not parts to buy
   async function packShare(text) {
     const z = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
     const buf = new Uint8Array(await new Response(z).arrayBuffer());
@@ -1631,8 +1632,8 @@
       const groups = new Map();
       for (const p of this.project.parts) {
         const def = PARTS[p.type];
-        if (!def || def.annotation || def.category === 'Instruments' || def.category === 'Controlled sources') continue;
-        const value = def.summary ? String(def.summary(p)) : '';
+        if (!def || def.annotation || def.category === 'Instruments' || def.category === 'Controlled sources' || BOM_METERS.has(p.type)) continue;
+        const value = def.summary ? String(def.summary(p)).split(/\.\s/)[0] : ''; // the first sentence (no usage notes)
         const key = def.label + '\u0000' + value;
         if (!groups.has(key)) groups.set(key, { part: def.label, value, category: def.category || '', refs: [] });
         groups.get(key).refs.push(p.name || '');
@@ -1658,6 +1659,8 @@
     // File → Share as a link
     async shareLink() {
       const text = JSON.stringify(JSON.parse(this.projectFileText())); // without the file's line breaks
+      const size = new Blob([text]).size;
+      if (size > SHARE_MAX) throw new Error(`the project is too big for a link (${(size / 1048576).toFixed(1)} MB; a link holds up to 4 MB — usually a very long sketch is the reason). Share the .wbproj file instead (File → Save).`);
       const base = WB.isDesktop ? SHARE_SITE : location.href.split('#')[0];
       return base + '#p=' + (await packShare(text));
     }
@@ -1681,13 +1684,19 @@
       inp.focus();
     }
     async openSharedLink() {
-      const m = /^#p=([\w-]+)$/.exec(location.hash);
+      // (anything after the code, such as a full stop pasted with the link, is ignored)
+      const m = /^#p=([\w-]+)/.exec(location.hash);
       if (!m) return;
-      history.replaceState(null, '', location.pathname + location.search); // a reload must not open it again
+      const forget = () => history.replaceState(null, '', location.pathname + location.search); // a reload must not open it again
       let text;
       try { text = await unpackShare(m[1]); }
-      catch (e) { alert('This shared link is damaged or incomplete — it may have been cut short when it was copied. Ask for the link again, or for the .wbproj file.'); return; }
-      if (!(await this.askSaveChanges('opening the shared project'))) return;
+      catch (e) {
+        forget();
+        alert(e && e.message === 'too large' ? 'This shared project is larger than 4 MB, which is too big to open from a link. Ask for the .wbproj file instead.' : 'This shared link is damaged or incomplete — it may have been cut short when it was copied. Ask for the link again, or for the .wbproj file.');
+        return;
+      }
+      if (!(await this.askSaveChanges('opening the shared project'))) return; // the link stays in the address bar: reload to open it after all
+      forget();
       let title = 'Shared project';
       try { const o = JSON.parse(text); if (o && typeof o.title === 'string' && o.title.trim()) title = o.title; } catch (e) { /* openProjectText reports it */ }
       if (this.openProjectText(text, title)) this.toast('Opened the shared project "' + this.docName + '" — File → Save keeps a copy');
@@ -2400,6 +2409,7 @@
     }
     // Every error on its own line below the code (click one to go to its line), all lines marked.
     reportCompileError(err) {
+      if (!err || typeof err !== 'object' || (!err.all && !err.message)) err = { message: String((err && err.message) || err || 'The compiler failed.') };
       const all = err.all || [err];
       if (all.length > 1) this.log(`✗ ${all.length} compilation errors:`, 'error');
       for (const e of all) {
@@ -2473,7 +2483,12 @@
           try {
             if (f.size > 2e6) throw new Error('The file is too big for a .hex file.');
             const hex = await f.text();
-            WB.Avr.parseHex(hex, 256 * 1024);
+            const vec = WB.Avr.vectorCount(WB.Avr.parseHex(hex, 256 * 1024).prog);
+            const b = this.boardPart(), spec = b && PARTS[b.type].board;
+            if (spec && spec.avr) {
+              const mega = spec.layout === 'mega';
+              if ((mega && vec >= 26 && vec < 57) || (!mega && vec >= 57)) throw new Error(`this firmware was built for ${mega ? 'an ATmega328P (Arduino UNO R3 or Nano)' : 'an ATmega2560 (Arduino Mega 2560)'}, not for the ${spec.label}. Choose the right board in the Arduino IDE (Tools → Board) and export the .hex again.`);
+            }
             this.firmware = { name: f.name, hex };
             this.syncEngineUI();
             this.toast('Loaded ' + f.name);
@@ -2486,35 +2501,66 @@
     // gcc's messages → the errors reportCompileError lists (line numbers of the sketch)
     gccErrors(log) {
       const all = [];
-      for (const line of String(log).split(/\r?\n/)) {
-        const m = /sketch\.ino:(\d+):(?:\d+:)?\s*(?:fatal )?error:\s*(.*)/.exec(line);
-        if (m && !all.some((e) => e.line === +m[1] && e.message === m[2])) all.push({ line: +m[1], message: m[2] });
+      const add = (line, message) => { if (!all.some((e) => e.line === line && e.message === message)) all.push({ line, message }); };
+      for (const raw of String(log).split(/\r?\n/)) {
+        let m = /sketch\.ino:(\d+):(?:\d+:)?\s*(?:fatal )?error:\s*(.*)/.exec(raw);
+        if (m) { add(+m[1], m[2]); continue; }
+        // the linker: a missing setup() / loop(), or a function declared but never written
+        m = /undefined reference to `(setup|loop)'/.exec(raw);
+        if (m) { add(0, `the sketch has no ${m[1]}() function. Every Arduino sketch needs both setup() and loop() — check the spelling (lower case) and the brackets.`); continue; }
+        m = /sketch\.ino:(\d+):.*undefined reference to `([^'(]+)(\()?/.exec(raw) || /()undefined reference to `([^'(]+)(\()?/.exec(raw);
+        if (m) { add(m[1] ? +m[1] : 0, `${m[2]}${m[3] ? '()' : ''} is declared but never defined (there is no code for it)`); continue; }
+        m = /sketch\.ino:(\d+):.*multiple definition of `([^'(]+)/.exec(raw) || /()multiple definition of `([^'(]+)/.exec(raw);
+        if (m) add(m[1] ? +m[1] : 0, `${m[2]} is defined twice`);
       }
       if (!all.length) {
-        const lines = String(log).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(Used|Using|Multiple|Not used|Sketch uses|Global variables)/.test(l));
+        const noise = /^(Used|Using|Multiple|Not used|Sketch uses|Global variables|Error during build|exit status|collect2(\.exe)?:)/;
+        const lines = String(log).split(/\r?\n/).map((l) => l.trim().replace(/(?:[A-Za-z]:)?[\\/](?:[^\s:\\/]+[\\/])+/g, '')).filter((l) => l && !noise.test(l));
         all.push({ line: 0, message: lines.slice(-3).join(' ') || 'The compiler failed.' });
       }
       return Object.assign({}, all[0], { all });
     }
+    // the size report and the compiler's warnings, shown after every build (also a reused one)
+    logAvrBuild(b) {
+      if (b.usage) this.log(b.usage, 'info');
+      for (const w of b.warnings) {
+        const d = this.log(`⚠ ${w.line ? 'Line ' + w.line + ': ' : ''}${w.message}`, 'warn');
+        if (w.line && d) { d.classList.add('goto'); d.title = 'Go to line ' + w.line; d.addEventListener('click', () => this.code.goToLine(w.line)); }
+      }
+    }
     // Compile the sketch with arduino-cli (desktop); installs the compiler on first use
     async buildAvr(spec) {
       const fqbn = this.avrFqbn(spec), code = this.code.value;
-      if (this.avrBuild && this.avrBuild.code === code && this.avrBuild.fqbn === fqbn) return this.avrBuild;
+      if (this.avrBuild && this.avrBuild.code === code && this.avrBuild.fqbn === fqbn) { this.logAvrBuild(this.avrBuild); return this.avrBuild; }
+      // Verify and then Run on the same code: wait for the build already running
+      if (this.avrPending && this.avrPending.code === code && this.avrPending.fqbn === fqbn) return this.avrPending.promise;
+      const promise = this.compileAvr(spec, code, fqbn);
+      this.avrPending = { code, fqbn, promise };
+      try { return await promise; } finally { if (this.avrPending && this.avrPending.promise === promise) this.avrPending = null; }
+    }
+    async compileAvr(spec, code, fqbn) {
       if (!WB.isDesktop) throw { message: 'Compiling needs the JumperCraft desktop app. On the web, use "Real ATmega · .hex file".' };
-      if (!(await this.ensureAvrTool())) throw { cancelled: true };
+      const call = (cmd, args) => WB.invoke(cmd, args).catch((e) => { throw { message: String((e && e.message) || e) }; });
+      if (!(await this.ensureAvrTool(call))) throw { cancelled: true };
       this.log(`Compiling for ${spec.label} with arduino-cli…`, 'info');
       const t0 = performance.now();
-      const r = await WB.invoke('avr_compile', { code, fqbn });
+      const r = await call('avr_compile', { code, fqbn });
       if (!r.ok) throw this.gccErrors(r.log);
       const use = /Sketch uses (\d+) bytes \((\d+)%\)/.exec(r.log), ram = /Global variables use (\d+) bytes \((\d+)%\)/.exec(r.log);
-      if (use) this.log(`   ${(+use[1]).toLocaleString('en-US')} bytes of flash (${use[2]} %)${ram ? `, ${(+ram[1]).toLocaleString('en-US')} bytes of RAM (${ram[2]} %)` : ''} · ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'info');
-      for (const line of r.log.split(/\r?\n/)) if (/sketch\.ino:\d+:(\d+:)?\s*warning:/.test(line)) this.log('⚠ ' + line.replace(/^.*sketch\.ino:/, 'Line ').replace(/:(\d+:)?\s*warning:/, ': '), 'warn');
-      this.avrBuild = { code, fqbn, hex: r.hex };
-      return this.avrBuild;
+      const warnings = [];
+      for (const line of r.log.split(/\r?\n/)) {
+        const m = /sketch\.ino:(\d+):(?:\d+:)?\s*warning:\s*(.*)/.exec(line);
+        if (m && !warnings.some((w) => w.line === +m[1] && w.message === m[2])) warnings.push({ line: +m[1], message: m[2] });
+      }
+      const usage = use ? `   ${(+use[1]).toLocaleString('en-US')} bytes of flash (${use[2]} %)${ram ? `, ${(+ram[1]).toLocaleString('en-US')} bytes of RAM (${ram[2]} %)` : ''} · compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s` : '';
+      const build = { code, fqbn, hex: r.hex, usage, warnings };
+      this.avrBuild = build;
+      this.logAvrBuild(build);
+      return build;
     }
     // First use: ask, then download arduino-cli and the AVR boards with a progress window
-    async ensureAvrTool() {
-      const st = await WB.invoke('avr_tool_status');
+    async ensureAvrTool(call) {
+      const st = await call('avr_tool_status');
       if (st.installed) return true;
       const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
       const body = $('#modal-body'), dlg = $('#modal');
@@ -2566,8 +2612,8 @@
       let hex, source;
       try {
         if (this.engine === 'hex') {
-          if (!this.firmware) { this.toast('Choose the .hex file to run'); await this.chooseHex(); }
-          if (!this.firmware) { this.log('No .hex file chosen — the simulation stopped. (Arduino IDE: Sketch → Export Compiled Binary makes one.)', 'warn'); if (this.sim === sim) this.stopSim(); return; }
+          if (!this.firmware && (!navigator.userActivation || navigator.userActivation.isActive)) { this.toast('Choose the .hex file to run'); await this.chooseHex(); }
+          if (!this.firmware) { this.log('No .hex file chosen — the simulation stopped. Choose one with the .hex… button above the sketch (Arduino IDE: Sketch → Export Compiled Binary makes one).', 'warn'); if (this.sim === sim) this.stopSim(); return; }
           hex = this.firmware.hex; source = this.firmware.name;
           this.runCode = undefined;
         } else {
