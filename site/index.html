@@ -38,6 +38,7 @@
 
 <section class="hero">
   <div class="wrap">
+    <a class="news" href="#new"><b>New in 1.2</b> Real ATmega emulation, share links, ESP32 and Pico →</a>
     <p class="eyebrow">Free · open source · works offline</p>
     <h1>Build circuits. Run Arduino code.<br><span class="hl">Measure everything.</span></h1>
     <p class="lead">JumperCraft is a breadboard designer and electronics simulator made for teaching. Wire up an Arduino on a virtual breadboard, upload a real sketch, and watch it on a multimeter and an oscilloscope — no hardware, no account, nothing to install.</p>
@@ -68,6 +69,18 @@
   </div>
 </section>
 
+<section id="new" class="cards new">
+  <div class="wrap">
+    <h2 class="center">New in JumperCraft 1.2</h2>
+    <div class="grid grid4">
+      <div class="card"><h3>Real ATmega mode</h3><p>Your sketch runs as real firmware on an emulated UNO R3, Nano or Mega. The Windows app compiles it with the official Arduino compiler; in the browser, open a <code>.hex</code> file.</p></div>
+      <div class="card"><h3>Share as a link</h3><p>The whole project packed into one link. Paste it into a chat, an LMS page or a worksheet, and every student who opens it gets their own copy. Nothing is uploaded.</p></div>
+      <div class="card"><h3>ESP32 DevKit &amp; Pico</h3><p>Two new boards, the ESP32 DevKit V1 and the Raspberry Pi Pico, each with a ready-made example.</p></div>
+      <div class="card"><h3>Upload like a real board</h3><p>A progress bar while the sketch uploads, then the board starts. Plus a bill of materials (CSV) for every circuit.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="features" class="features">
   <div class="wrap">
 
@@ -79,6 +92,7 @@
         <ul>
           <li>Write your sketch, then <b>Verify</b> and <b>Upload</b> — just like the Arduino IDE.</li>
           <li>Clear compiler errors for beginners, with every error line marked.</li>
+          <li><b>Real ATmega mode</b>: run the firmware the Arduino compiler makes on an emulated UNO R3, Nano or Mega.</li>
           <li><code>Serial</code> monitor, <code>analogWrite</code>, interrupts, <code>millis()</code>, popular libraries.</li>
         </ul>
       </div>
@@ -121,7 +135,7 @@
         <ul>
           <li>Export the schematic (SVG, PNG), the breadboard, and the sketch.</li>
           <li>Print or save as PDF: breadboard, schematic, instrument screens, code.</li>
-          <li>Export a SPICE netlist for LTspice.</li>
+          <li>Export a SPICE netlist for LTspice and a bill of materials (CSV).</li>
         </ul>
       </div>
       <figure class="shot shot-paper"><img src="img/schematic.webp" width="1414" height="1000" loading="lazy" alt="An A4 schematic sheet: an Arduino UNO Q, an RC filter, a multimeter and an oscilloscope, with a parts list and title block"></figure>
@@ -151,7 +165,7 @@
       <div class="card"><h3>No accounts, no cloud</h3><p>Nothing to sign up for. Work is saved on the student's own computer, and autosaved as they go.</p></div>
       <div class="card"><h3>Good habits</h3><p>Code is checked when students press Verify or Upload, as with real boards — not nagged while they type.</p></div>
       <div class="card"><h3>Honest physics</h3><p>A real circuit solver (written in Rust) — LEDs light at the right current, floating pins are reported, capacitors charge over time.</p></div>
-      <div class="card"><h3>Easy to share</h3><p>Projects are small, readable files. Hand out a circuit, collect the students' work, keep it in Git.</p></div>
+      <div class="card"><h3>Easy to share</h3><p>Hand out a circuit as a link, or as a small, readable project file. Collect the students' work, keep it in Git.</p></div>
       <div class="card"><h3>Built-in help</h3><p>Getting started guide, shortcuts, every part and board, the supported Arduino functions and troubleshooting — press F1.</p></div>
       <div class="card"><h3>Light, dark or default</h3><p>Three themes, and a canvas that is easy to read on a projector.</p></div>
     </div>
@@ -181,8 +195,8 @@
       <div class="get-card">
         <h3>Windows app</h3>
         <p>Works fully offline, opens <code>.wbproj</code> files with a double-click, and updates itself.</p>
-        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download the latest release</a>
-        <p class="fine">Take <code>JumperCraft_…_x64-setup.exe</code>. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
+        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download JumperCraft 1.2.0</a>
+        <p class="fine">Take <code>JumperCraft_1.2.0_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
       </div>
     </div>
   </div>
