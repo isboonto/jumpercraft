@@ -2462,7 +2462,8 @@
           this.toast(`Simulation stopped at ${WB.fmtSimTime(lim)} (simulation time). Press ↻ or Run to run again.`);
           return;
         }
-        $('#sim-time').textContent = 'Running ' + Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') + (an && an.speed < 0.95 ? ` · analog slow-motion ${Math.max(1, Math.round(an.speed * 100))}%` : '');
+        if (this.sim.uploading) $('#sim-time').textContent = 'Uploading…';
+        else $('#sim-time').textContent = 'Running ' + Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0') + (an && an.speed < 0.95 ? ` · analog slow-motion ${Math.max(1, Math.round(an.speed * 100))}%` : '');
         if (this.results) {
           // tones: buzzers, and speakers driven straight by tone() / PWM. A speaker in a circuit
           // simulated through time plays its simulated waveform instead (captureAnalog).
@@ -2525,9 +2526,7 @@
       if (engine === 'hex') { if (await this.chooseHex()) this.rerun(); return; }
       try { if (engine === 'cli') { this.clearConsole(); await this.buildAvr(PARTS[this.boardPart().type].board); } else await this.compile(this.apiNamesFor()); }
       catch (err) { if (!err.cancelled) this.reportCompileError(err); return; }
-      const wasRunning = !!this.sim;
-      this.rerun();
-      this.toast(wasRunning ? '→ Uploaded — the board restarted with the new code' : '→ Uploaded — the board is running');
+      this.rerun(); // compiles again, shows the upload progress, then the board restarts with the new code
     }
     // "Code changed" notice: the simulation keeps running the sketch it started with
     syncCodePending() {
@@ -2585,13 +2584,57 @@
       catch (err) { this.reportCompileError(err); this.stopSim(); return; }
       if (!this.sim || this.runtime !== rt) return;
       this.sketchUrl = compiled.url;
-      this.log(`✓ Sketch compiled and uploaded to the ${spec.label} — no errors.`, 'ok');
+      this.log(`✓ Sketch compiled for the ${spec.label} — no errors.`, 'ok');
       { const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors'; st.title = ''; }
+      if (!(await this.uploadProgress(spec, this.sketchBytes(this.code.value))) || this.runtime !== rt) return;
       this.log(`▶ Running on ${spec.label} (${spec.vcc} V logic) · circuit solver: ${WB.Native.kind}.`, 'ok');
       let prog;
       try { prog = await compiled.factory(api); }
       catch (e) { this.onRuntimeError(e); return; }
       rt.run(prog);
+    }
+    // ---------------- upload, as on a real board
+    // A rough program size for the quick simulation (only used for how long the upload takes)
+    sketchBytes(code) {
+      const src = String(code).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\s+/g, ' ');
+      return 700 + src.length * 4 + (/\bSerial\d?\./.test(src) ? 1500 : 0) + (src.match(/#include/g) || []).length * 1500;
+    }
+    // "Uploading… ▓▓▓░░ 60 %" in the sketch bar before the board starts, like an upload from the
+    // Arduino IDE (about 1–3 s, longer for a bigger program). Click the bar to skip it. Resolves to
+    // false if the simulation was stopped meanwhile.
+    uploadProgress(spec, bytes) {
+      const sim = this.sim;
+      if (!sim) return Promise.resolve(false);
+      const box = $('#upload-progress'), bar = box.querySelector('.upl-bar > div'), pct = box.querySelector('.upl-pct');
+      const ms = Math.round(1000 * WB.clamp(0.9 + bytes / 10000, 1.2, 3.5));
+      sim.uploading = true;
+      box.hidden = false; $('#code-pending').hidden = true; $('#btn-upload').disabled = true; $('#sketch-bar').classList.add('uploading');
+      bar.style.width = '0%'; pct.textContent = '0%';
+      this.log(`→ Uploading to the ${spec.label}…`, 'info');
+      let skip = false;
+      const onSkip = () => { skip = true; };
+      box.addEventListener('click', onSkip);
+      const t0 = performance.now();
+      return new Promise((resolve) => {
+        const tick = () => {
+          const live = this.sim === sim;
+          const f = skip ? 1 : Math.min(1, (performance.now() - t0) / ms);
+          // a real upload writes the flash page by page: the bar moves in small steps
+          const shown = Math.floor(f * 50) / 50;
+          bar.style.width = (shown * 100).toFixed(0) + '%'; pct.textContent = Math.round(shown * 100) + '%';
+          if (f < 1 && live) { setTimeout(tick, 40); return; }
+          box.removeEventListener('click', onSkip);
+          box.hidden = true; $('#btn-upload').disabled = false; $('#sketch-bar').classList.remove('uploading');
+          sim.uploading = false;
+          if (live) {
+            sim.t0 = performance.now(); // the run time counts from when the board starts
+            this.log(`✓ Done uploading (${((performance.now() - t0) / 1000).toFixed(1)} s).`, 'ok');
+          }
+          this.syncCodePending();
+          resolve(live);
+        };
+        tick();
+      });
     }
     // ---------------- Real ATmega mode (web/js/avr.js on avr8js; the compiler: src-tauri/src/avr.rs)
     engineFor(spec) { return spec && spec.avr && WB.Avr ? this.engine : 'quick'; }
@@ -2751,11 +2794,13 @@
         } else {
           this.runCode = this.code.value;
           hex = (await this.buildAvr(spec)).hex; source = 'sketch';
-          this.log(`✓ Sketch compiled and uploaded to the ${spec.label} — no errors.`, 'ok');
+          this.log(`✓ Sketch compiled for the ${spec.label} — no errors.`, 'ok');
           const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors'; st.title = '';
         }
         if (this.sim !== sim || this.runtime !== wait) return;
-        const rt = (this.runtime = new WB.Avr.AvrRunner(this, b, spec, hex, source));
+        const rt = new WB.Avr.AvrRunner(this, b, spec, hex, source);
+        if (!(await this.uploadProgress(spec, WB.Avr.parseHex(hex, rt.chip.flash).used)) || this.runtime !== wait) return;
+        this.runtime = rt;
         this.log(`▶ Running ${source === 'sketch' ? 'the compiled sketch' : source} on an emulated ${rt.chip.name} (${spec.label}, 16 MHz) · circuit solver: ${WB.Native.kind}.`, 'ok');
         rt.start();
       } catch (err) {

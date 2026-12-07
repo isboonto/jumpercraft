@@ -374,6 +374,13 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
 #btn-upload.pending { background: #d98a00; border-color: #f0a520; animation: upload-pulse 1.4s ease-in-out infinite; }
 @keyframes upload-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(240,165,32,.7); } 50% { box-shadow: 0 0 0 5px rgba(240,165,32,0); } }
 @media (prefers-reduced-motion: reduce) { #btn-upload.pending { animation: none; } }
+#upload-progress { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; max-width: 260px; font-size: 12px; color: var(--text); cursor: pointer; }
+#upload-progress[hidden] { display: none; }
+#sketch-bar.uploading #engine-box { display: none; } /* room for the bar; the engine can't change mid-upload */
+#upload-progress .upl-label { flex-shrink: 0; }
+#upload-progress .upl-bar { flex: 1; min-width: 40px; height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; border: 1px solid var(--border); }
+#upload-progress .upl-bar > div { height: 100%; width: 0; background: var(--run, #2ea44f); }
+#upload-progress .upl-pct { flex-shrink: 0; min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 #engine-box { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 1; min-width: 0; }
 #engine-box[hidden] { display: none; }
 #engine { font-size: 12px; padding: 3px 4px; max-width: 168px; min-width: 60px; flex-shrink: 1; }
