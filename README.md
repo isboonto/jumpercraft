@@ -47,7 +47,8 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 - Hover any pin to highlight everything on the same net. While simulating, hovering also shows the voltage, like a multimeter probe.
 - Rotate (**R**), delete (**Del**), duplicate (**Ctrl+D**), undo/redo (**Ctrl+Z/Y**), and box-select (**Shift+drag**).
 - Double-click a wire to add a bend. Drag the handles to move bends or re-attach wire ends. Choose **File → New wires → Curved** for smooth, Fritzing-style curved wires that you bend by dragging them (straight, auto-routed wires are the default).
-- Export the breadboard as PNG or SVG, the sketch as `.ino`, a **schematic diagram** (A4/A3 sheet with standard symbols and routed wires — or net labels — plus parts list and title block, as SVG or PNG), a **SPICE netlist for LTspice** (`.cir`, same component models as the simulator plus BJT / MOSFET / op-amp models), or a **netlist and parts list**.
+- Export the breadboard as PNG or SVG, the sketch as `.ino`, a **schematic diagram** (A4/A3 sheet with standard symbols and routed wires — or net labels — plus parts list and title block, as SVG or PNG), a **SPICE netlist for LTspice** (`.cir`, same component models as the simulator plus BJT / MOSFET / op-amp models), a **netlist and parts list**, or a **bill of materials** (`.csv`, quantities per part and value, for a spreadsheet or an order).
+- **Share as a link** (File menu): the whole project is packed into the link itself (compressed, nothing is uploaded). Whoever opens it gets their own copy in the web version.
 - **Print** (File → Print…, Ctrl+P) the breadboard view, schematic, instrument screens, sketch and parts list — or save them as a PDF for a lab report.
 - Three themes from **File → Theme**: Default (slate panels, light canvas), Light and Dark.
 - Hide the code panel with the **&lt;/&gt; Code** button (**Ctrl+B**) and the parts panel with **◧ Parts** (**Ctrl+Shift+B**), or collapse single sections (Parts, Inspector, Sketch, Serial Monitor) with the ▾ in their headers. Click a category name in the parts list (e.g. Passive) to hide or show its parts; ⇕ collapses or expands them all.
@@ -64,6 +65,8 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 | Arduino Mega 2560 | 5 V | 54 digital pins (D0–D53, 15 PWM), A0–A15 (= pins 54–69), `Serial1`–`Serial3`, interrupts 0–5 on pins 2, 3, 21, 20, 19, 18 |
 | CYD — ESP32 Cheap Yellow Display (ESP32-2432S028R) | 3.3 V | 320×240 touch screen (TFT_eSPI, XPT2046_Touchscreen), RGB LED, light sensor, BOOT button, speaker, ESP32 `ledc` PWM and 12-bit ADC |
 | CYD 7" — ESP32-S3 (ESP32-8048S070C) | 3.3 V | 800×480 capacitive touch screen (Arduino_GFX, TAMC_GT911), backlight on GPIO2, BOOT button |
+| ESP32 DevKit V1 (30 pins) | 3.3 V | blue LED on GPIO2, BOOT button, input-only GPIO34–39, `ledc` PWM, 12-bit ADC; too wide for one breadboard, like the real one |
+| Raspberry Pi Pico (RP2040) | 3.3 V | Arduino-Pico core: GP0–GP28, ADC on GP26–28 (A0–A2), LED on GP25, `Serial1` on GP0/GP1, `Wire` on GP4/GP5; plugs across the breadboard gap |
 
 **Instruments**
 - **Multimeter:** click a mode on the dial to select it; DC and AC (rms) voltage and current, and resistance.
@@ -109,13 +112,20 @@ The function generator's COM and the scope's GND are earthed like real bench ins
 
 ## How it works (and its limits)
 
-Your sketch is **translated from Arduino C++ into JavaScript** and runs in the browser against a virtual board. It is not compiled by the real Arduino toolchain, which has these consequences:
+Your sketch is **translated from Arduino C++ into JavaScript** and runs in the browser against a virtual board (the *Quick simulation*, the default). It is not compiled by the real Arduino toolchain, which has these consequences:
 
 - Only the common Arduino subset is supported. User-defined `class`/`struct`, pointers, templates and libraries not listed above won't work, and you get a clear error when you use one.
 - Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and integer variables truncate when assigned, but integer overflow and unsigned wrap-around are not emulated.
 - Timing runs in real time with millisecond accuracy, not cycle accuracy.
 - On the UNO Q only the microcontroller (STM32) side runs. The Linux/Python side of App Lab isn't simulated, so `Bridge` calls are logged instead.
 - The editor is a breadboard view; the schematic is generated from it as an export (File → Export → Schematic diagram), not edited directly. No PCB view.
+
+**Real ATmega mode** (UNO R3, Nano, Mega 2560 — the menu above the sketch) runs the real compiled firmware instead, on an emulated ATmega328P or ATmega2560 ([avr8js](https://github.com/wokwi/avr8js) by Wokwi, MIT License), so any sketch and library that compiles for the board runs, with C integer behaviour and cycle-accurate timing inside the chip.
+
+- **Desktop app:** *Real ATmega · compile* builds the sketch with the official [arduino-cli](https://github.com/arduino/arduino-cli). On first use JumperCraft downloads arduino-cli (SHA-256 checked), the `arduino:avr` core and the Servo library into `%LOCALAPPDATA%\JumperCraft\arduino-cli` (about 90 MB to download, about 370 MB on disk), with its own configuration, so an Arduino IDE installation is not touched. Compiler errors are listed under the code and point to their lines.
+- **Web and desktop:** *Real ATmega · .hex file* runs a `.hex` file made by the Arduino IDE (*Sketch → Export Compiled Binary*); the code in the editor is not used.
+- Connected to the circuit: digital pins (OUTPUT, INPUT, INPUT_PULLUP), PWM from `analogWrite` and `tone()` (measured as duty cycle and frequency), `analogRead` (the ADC reads the solved voltages), external interrupts on pins 2 and 3, and `Serial` (USART0) to the Serial Monitor. I2C, SPI, the other USARTs and timers 3–5 run inside the chip but are not connected to parts, so displays, NeoPixels and I2C modules need the quick simulation.
+- A slow computer runs the chip in slow motion (with a notice); the timing inside the chip stays correct.
 
 Always check a real circuit before powering it. The simulator is a learning and prototyping aid.
 
@@ -124,7 +134,7 @@ Always check a real circuit before powering it. The simulator is a learning and 
 ```
 build.ps1             builds the WebAssembly solver + desktop app
 crates/wb-core/       Rust circuit solver (+ tests, C ABI for WebAssembly)
-src-tauri/            Rust desktop app (Tauri): window, file dialogs, icons
+src-tauri/            Rust desktop app (Tauri): window, file dialogs, icons; avr.rs installs and runs arduino-cli
 tools/make-icons.js   generates the app icons
 serve.js              optional local web server for the browser version
 web/index.html        app shell
@@ -136,10 +146,13 @@ web/js/parts-more.js  motors, displays, keypad, IR, transistors, regulators, chi
 web/js/nextion.js     Nextion touch display (screen layout, instruction set, touch events)
 web/js/boards.js      microcontroller boards
 web/js/cyd.js         CYD boards (2.8" and 7"): screens, touch, TFT_eSPI / Arduino_GFX / XPT2046 / GT911 / ESP32 functions
+web/js/boards-more.js ESP32 DevKit V1 and Raspberry Pi Pico
 web/js/circuit.js     netlist builder + JavaScript fallback solver
 web/js/native.js      loads the Rust solver; desktop bridge
 web/js/sketch.js      Arduino C++ → JavaScript translator
 web/js/runtime.js     Arduino API (pins, Serial, Servo, LED matrix, …)
+web/js/avr.js         Real ATmega mode: Intel HEX loader, ATmega328P / 2560 set-up, firmware ↔ circuit pins
+web/js/vendor/        avr8js (MIT, Wokwi), bundled unchanged into one script
 web/js/editor.js      canvas editor (drag, wire, zoom, select)
 web/js/schematic.js   schematic sheet for Export → Schematic diagram (symbols, placement, wire routing)
 web/js/spice.js       SPICE netlist for LTspice (Export → SPICE netlist)
@@ -167,5 +180,7 @@ Sudchai Boonto
 ## License
 
 JumperCraft is released under the [MIT License](LICENSE). Copyright (c) 2026 Sudchai Boonto.
+
+Real ATmega mode uses [avr8js](https://github.com/wokwi/avr8js), Copyright (c) 2019–2025 Uri Shaked, MIT License (its licence text is at the top of `web/js/vendor/avr8js.js`). arduino-cli is not bundled: the desktop app downloads it from Arduino's GitHub releases when you first use the compiler (GPL-3.0, run as a separate program).
 
 Arduino, UNO and Modulino are trademarks of Arduino S.r.l.; JumperCraft is an independent project and is not affiliated with Arduino.

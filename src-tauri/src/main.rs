@@ -3,6 +3,8 @@
 // WebAssembly, and the desktop shell also links it natively (see `self_test`).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod avr;
+
 use base64::Engine;
 use serde::Serialize;
 
@@ -325,7 +327,7 @@ start \"\" \"{}\"
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test, update_releases, update_download, update_install])
+        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test, update_releases, update_download, update_install, avr::avr_tool_status, avr::avr_tool_install, avr::avr_compile])
         .run(tauri::generate_context!())
         .expect("error while running JumperCraft");
 }
