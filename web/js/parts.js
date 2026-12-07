@@ -4,7 +4,7 @@
   // 'General' is not a real category: it shows the parts used most often (WB.GENERAL), which also
   // stay in their own categories.
   WB.GENERAL = ['board-uno-r3', 'breadboard-half', 'resistor', 'led', 'rgbled', 'button', 'switch', 'pot', 'ldr', 'buzzer', 'servo', 'capacitor', 'ecap', 'diode', 'npn', 'battery', 'multimeter'];
-  const CATEGORIES = (WB.CATEGORIES = ['General', 'Boards', 'Breadboards', 'Instruments', 'Modulino', 'Output', 'Displays', 'Input', 'Sensors', 'Passive', 'Semiconductors', 'ICs', 'Controlled sources', 'Power', 'AC power', 'Notes']);
+  const CATEGORIES = (WB.CATEGORIES = ['General', 'Boards', 'Breadboards', 'Instruments', 'Modulino', 'Output', 'Displays', 'Input', 'Sensors', 'Passive', 'Semiconductors', 'ICs', 'Logic', 'Controlled sources', 'Power', 'AC power', 'Notes']);
 
   WB.defPart = function (type, d) {
     d.type = type;
@@ -87,6 +87,14 @@
     white: { on: '#ffffff', off: '#9a9aa6', vf: 3.0 },
   };
   WB.LEDC = LEDC;
+  // An LED as an exponential (Shockley) diode. vf is the voltage where the old "knee" model
+  // started to conduct; vf + 0.2 V is its forward voltage at 20 mA (red 2.0 V, blue 3.2 V),
+  // including the drop on the series resistance rs. Emission coefficient 2 for red … green
+  // (AlGaInP / GaP), 3 for blue, white and true green (InGaN).
+  WB.ledEl = (a, b, vf, rs, extra) => {
+    const n = vf >= 2.6 ? 3 : 2, vj = vf + 0.2 - 0.02 * rs;
+    return Object.assign({ t: 'D', a, b, vf, rs, is: 0.02 / Math.expm1(vj / (n * 0.025852)), n }, extra || {});
+  };
   const ledBrightness = (i) => WB.clamp(Math.sqrt(Math.max(0, i) / 0.01), 0, 1);
 
   WB.defPart('led', {
@@ -99,7 +107,7 @@
     elements(c) {
       if (c.state.burnt) return [];
       const col = LEDC[c.props.color] || LEDC.red;
-      return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: col.vf, rs: 15 }];
+      return [WB.ledEl(c.n('A'), c.n('K'), col.vf, 15)];
     },
     visualize(c) {
       if (c.state.burnt) return { burnt: true };
@@ -153,7 +161,7 @@
       if (c.state.burnt) return [];
       const an = c.props.common === 'anode';
       const ch = [['R', 1.9], ['G', 2.9], ['B', 2.9]];
-      return ch.map(([id, vf]) => ({ t: 'D', a: an ? c.n('COM') : c.n(id), b: an ? c.n(id) : c.n('COM'), vf, rs: 20, tag: id }));
+      return ch.map(([id, vf]) => WB.ledEl(an ? c.n('COM') : c.n(id), an ? c.n(id) : c.n('COM'), vf, 20, { tag: id }));
     },
     visualize(c) {
       if (c.state.burnt) return { burnt: true };
@@ -398,30 +406,45 @@
     },
   });
 
+  // ---------------------------------------------------------------- Sound parts (2.x)
+  // What drives a sound part from the board: the tone() or PWM frequency of a pin wired
+  // straight to one of its legs (else of any pin playing tone()), or 0.
+  // PWM: ~490 Hz (980 Hz on pins 5/6 of AVR boards), as in boards.js.
+  WB.soundDrive = (c, legs) => {
+    let freq = 0, any = 0;
+    const nodes = legs.map((l) => c.n(l));
+    for (const name in c.sim.pins) {
+      const st = c.sim.pins[name];
+      const f = st.tone || (st.duty != null && st.duty > 0 && st.duty < 1 ? (name === 'D5' || name === 'D6' ? 980 : 490) : 0);
+      if (!f) continue;
+      if (nodes.includes(c.boardNode(name))) { freq = f; break; }
+      if (st.tone && !any) any = st.tone;
+    }
+    return freq || any;
+  };
+  const SOUND_OPT = { key: 'sound', label: 'Sound', type: 'select', options: [['on', 'On'], ['off', 'Muted (this part only)']] };
+
   // ---------------------------------------------------------------- Piezo buzzer
+  // passive: sounds at the tone() / PWM frequency driving it, silent on steady DC;
+  // active: its own ~2.3 kHz beep whenever it gets about 1.5 V or more.
+  // The loudness follows the drive voltage (5 V = full).
   WB.defPart('buzzer', {
     label: 'Piezo buzzer', category: 'Output', prefix: 'BZ', dynamic: true,
-    defaults: { kind: 'passive' },
+    defaults: { kind: 'passive', sound: 'on' },
     pins: () => [{ id: '+', label: '+', x: 0, y: 0 }, { id: '-', label: '−', x: 20, y: 0 }],
     bbox: () => [-8, -42, 36, 45],
-    summary: (p) => p.props.kind,
-    inspector: [{ key: 'kind', label: 'Type', type: 'select', options: [['passive', 'Passive (needs tone())'], ['active', 'Active (beeps on DC)']] }],
+    summary: (p) => p.props.kind + (p.props.sound === 'off' ? ', muted' : ''),
+    inspector: [{ key: 'kind', label: 'Type', type: 'select', options: [['passive', 'Passive (needs tone() or PWM)'], ['active', 'Active (beeps on DC)']] }, SOUND_OPT],
     elements: (c) => [{ t: 'R', a: c.n('+'), b: c.n('-'), r: 1000 }],
     visualize(c) {
       const e = c.els[0];
-      const on = e && Math.abs(e.i) > 0.0008;
-      let freq = 0;
-      if (on) {
-        for (const name in c.sim.pins) {
-          const st = c.sim.pins[name];
-          if (!st.tone) continue;
-          const bn = c.boardNode(name);
-          if (bn === c.n('+') || bn === c.n('-')) { freq = st.tone; break; }
-          if (!freq) freq = st.tone;
-        }
-        if (!freq && c.props.kind === 'active') freq = 2300;
-      }
-      return { on: !!(on && freq), freq };
+      if (!e) return {};
+      const vAvg = Math.abs(e.i) * e.r, vPk = Math.abs(e.ipk || e.i) * e.r;
+      let freq = 0, vol = 0;
+      if (c.props.kind === 'active') { if (vAvg >= 1.5) { freq = 2300; vol = Math.min(1, vAvg / 5); } }
+      else if (vPk > 0.3) { freq = WB.soundDrive(c, ['+', '-']); vol = Math.min(1, vPk / 5); }
+      const on = !!(freq && vol);
+      return { on, freq, sound: on && c.props.sound !== 'off' ? { freq, vol, wave: 'square' } : null };
     },
     render(p, v) {
       const on = v && v.on;
@@ -430,7 +453,42 @@
         <circle cx="10" cy="-22" r="11" fill="none" stroke="#333"/>
         <circle cx="10" cy="-22" r="2.6" fill="#000"/>
         <text x="-1" y="-30" font-size="7" fill="#bbb" font-family="sans-serif">+</text>
-        ${on ? `<path d="M30,-30 q5,8 0,16 M34,-34 q8,12 0,24" stroke="#ffd166" stroke-width="1.5" fill="none" stroke-linecap="round"/>` : ''}`;
+        ${on ? `<path d="M30,-30 q5,8 0,16 M34,-34 q8,12 0,24" stroke="#ffd166" stroke-width="1.5" fill="none" stroke-linecap="round"/>` : ''}
+        ${p.props.sound === 'off' ? `<text x="10" y="-44" font-size="7" text-anchor="middle" fill="#888" font-family="sans-serif">muted</text>` : ''}`;
+    },
+  });
+
+  // ---------------------------------------------------------------- Speaker (8 Ω)
+  // In a circuit simulated through time (capacitors, coils, a function generator) the speaker
+  // plays the simulated voltage across it, so you hear filters, oscillators and amplifiers as
+  // they are; driven straight by tone() / PWM it plays that square wave.
+  WB.defPart('speaker', {
+    label: 'Speaker (8 Ω)', category: 'Output', prefix: 'LS', dynamic: true,
+    defaults: { ohms: 8, sound: 'on' },
+    pins: () => [{ id: '+', label: '+', x: 0, y: 0 }, { id: '-', label: '−', x: 30, y: 0 }],
+    bbox: () => [-10, -62, 50, 65],
+    summary: (p) => `${p.props.ohms || 8} Ω` + (p.props.sound === 'off' ? ', muted' : ''),
+    inspector: [{ key: 'ohms', label: 'Impedance', type: 'select', options: [[4, '4 Ω'], [8, '8 Ω'], [16, '16 Ω'], [32, '32 Ω (headphone)']] }, SOUND_OPT],
+    elements: (c) => [{ t: 'R', a: c.n('+'), b: c.n('-'), r: +c.props.ohms || 8 }],
+    visualize(c) {
+      const e = c.els[0];
+      if (!e) return {};
+      const vPk = Math.abs(e.ipk || e.i) * e.r, pw = Math.abs(e.i2 || e.i * e.i) * e.r;
+      if (pw > 3) c.warn(`${c.name}: ${pw.toFixed(1)} W is more than this small speaker takes (about 0.5–1 W).`);
+      const freq = vPk > 0.02 ? WB.soundDrive(c, ['+', '-']) : 0;
+      const on = !!freq;
+      return { on, freq, stream: c.props.sound !== 'off', sound: on && c.props.sound !== 'off' ? { freq, vol: Math.min(1, vPk / 5), wave: 'square' } : null };
+    },
+    render(p, v) {
+      const on = v && (v.on || v.playing);
+      return `<path d="M0,0 V-10" ${LEG}/><path d="M30,0 V-10" ${LEG}/>
+        <circle cx="15" cy="-34" r="25" fill="#2a2d33" stroke="#111" stroke-width="1.2"/>
+        <circle cx="15" cy="-34" r="19" fill="#17191d" stroke="#3a3e45"/>
+        <circle cx="15" cy="-34" r="7" fill="#33363c" stroke="#555"/>
+        ${[0, 60, 120, 180, 240, 300].map((a) => `<circle cx="${(15 + 22 * Math.cos((a * Math.PI) / 180)).toFixed(1)}" cy="${(-34 + 22 * Math.sin((a * Math.PI) / 180)).toFixed(1)}" r="1.2" fill="#666"/>`).join('')}
+        <text x="15" y="-6" font-size="6" text-anchor="middle" fill="#aaa" font-family="sans-serif">${p.props.ohms || 8}Ω</text>
+        ${on ? `<path d="M44,-44 q6,10 0,20 M49,-49 q10,15 0,30" stroke="#ffd166" stroke-width="1.6" fill="none" stroke-linecap="round"/>` : ''}
+        ${p.props.sound === 'off' ? `<text x="15" y="-64" font-size="7" text-anchor="middle" fill="#888" font-family="sans-serif">muted</text>` : ''}`;
     },
   });
 
@@ -581,7 +639,9 @@
   });
 
   // ---------------------------------------------------------------- Diode
-  const DIODES = { '1N4148': { vf: 0.65, rs: 2, label: '1N4148 (small signal)' }, '1N4001': { vf: 0.75, rs: 0.3, label: '1N4001 (rectifier)' }, schottky: { vf: 0.3, rs: 0.5, label: '1N5817 (Schottky)' } };
+  // is / n / rs: the SPICE models commonly published for these parts (Shockley equation);
+  // vf is only the knee voltage of the old straight-line model.
+  const DIODES = { '1N4148': { vf: 0.65, rs: 0.568, is: 2.52e-9, n: 1.752, label: '1N4148 (small signal)' }, '1N4001': { vf: 0.75, rs: 0.0339, is: 14.11e-9, n: 1.984, label: '1N4001 (rectifier)' }, schottky: { vf: 0.3, rs: 0.051, is: 31.7e-6, n: 1.373, label: '1N5817 (Schottky)' } };
   WB.defPart('diode', {
     label: 'Diode', category: 'Passive', prefix: 'D',
     defaults: { model: '1N4148' },
@@ -589,7 +649,7 @@
     bbox: () => [-4, -7, 48, 14],
     summary: (p) => (DIODES[p.props.model] || DIODES['1N4148']).label,
     inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(DIODES).map((k) => [k, DIODES[k].label]) }],
-    elements(c) { const d = DIODES[c.props.model] || DIODES['1N4148']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: d.vf, rs: d.rs }]; },
+    elements(c) { const d = DIODES[c.props.model] || DIODES['1N4148']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: d.vf, rs: d.rs, is: d.is, n: d.n }]; },
     render(p) {
       const big = p.props.model === '1N4001';
       return `<line x1="0" y1="0" x2="40" y2="0" ${LEG}/>
@@ -613,7 +673,7 @@
     bbox: () => [-4, -7, 48, 14],
     summary: (p) => 'Zener ' + (ZENERS[p.props.model] || ZENERS['5V1']).label,
     inspector: [{ key: 'model', label: 'Zener voltage', type: 'select', options: Object.keys(ZENERS).map((k) => [k, ZENERS[k].label]) }],
-    elements(c) { const z = ZENERS[c.props.model] || ZENERS['5V1']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: 0.7, rs: 5, vz: z.vz }]; },
+    elements(c) { const z = ZENERS[c.props.model] || ZENERS['5V1']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: 0.7, rs: 2, vz: z.vz, is: 2e-12, n: 1.2 }]; },
     visualize(c) {
       const e = c.els[0], z = ZENERS[c.props.model] || ZENERS['5V1'];
       if (!e) return {};

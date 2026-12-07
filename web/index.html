@@ -7,35 +7,43 @@
        no inline scripts or event handlers, no eval. Keep in step with "csp" in src-tauri/tauri.conf.json. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-src 'none'">
   <title>JumperCraft — breadboard designer &amp; Arduino simulator</title>
-  <link rel="stylesheet" href="css/app.css?v=1.2.0-89e08610">
+  <link rel="stylesheet" href="css/app.css?v=1.1.6-dbcb6696">
   <!-- Preload every script and the solver: with the CSP <meta> above, Chrome/Edge don't look ahead
        for the <script> tags at the end of <body>, so without these they download one at a time
        (8 s on GitHub Pages instead of 2). Keep the list in step with the <script> tags — build.ps1 checks. -->
-  <link rel="preload" href="js/util.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/icons.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/parts.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/parts-more.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/acpower.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/nextion.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/boards.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/cyd.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/boards-more.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/circuit.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/native.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/sketch.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/runtime.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/vendor/avr8js.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/avr.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/editor.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/router.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/schematic.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/spice.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/examples.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/help.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/plotter.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/update.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="js/app.js?v=1.2.0-89e08610" as="script">
-  <link rel="preload" href="wasm/wb_core.wasm?v=1.2.0-89e08610" as="fetch" type="application/wasm" crossorigin>
+  <link rel="preload" href="js/util.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/icons.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/parts.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/parts-more.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/acpower.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/logic.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/nextion.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/boards.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/cyd.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/boards-more.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/circuit.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/native.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/sketch.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/runtime.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/vendor/avr8js.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/avr.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/editor.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/router.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/schematic.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/schview.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/pcb.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/pcbview.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/spice.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/examples.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/help.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/python.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/plotter.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/logger.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/flow.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/sound.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/update.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/app.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="wasm/wb_core.wasm?v=1.1.6-dbcb6696" as="fetch" type="application/wasm" crossorigin>
 </head>
 <body>
   <header id="toolbar">
@@ -59,6 +67,8 @@
           <button data-cmd="bom"><i data-ico="list"></i><span>Bill of materials (.csv)</span></button>
           <button data-cmd="plotPng"><i data-ico="image"></i><span>Data plotter graph (.png)</span></button>
           <button data-cmd="plotCsv"><i data-ico="list"></i><span>Data plotter data (.csv)</span></button>
+          <button data-cmd="logCsv"><i data-ico="list"></i><span>Data logger table (.csv)</span></button>
+          <button data-cmd="truthTable"><i data-ico="list"></i><span>Truth table &amp; Boolean expressions…</span></button>
           <hr><div class="menu-head">New wires</div>
           <div id="wires-menu">
             <button data-cmd="wires:straight"><i data-ico="route"></i><span>Straight</span><kbd>auto-routed, right angles</kbd></button>
@@ -112,7 +122,10 @@
     <div class="tb-spacer"></div>
     <button data-cmd="toggleLeft" id="btn-left" class="toggle active" title="Parts panel: show / hide the parts list and the inspector on the left (Ctrl+Shift+B)">◧<span class="lbl"> Parts</span></button>
     <button data-cmd="togglePanel" id="btn-panel" class="toggle" title="Code panel: show / hide the sketch, console and serial monitor on the right (Ctrl+B)">&lt;/&gt;<span class="lbl"> Code</span></button>
+    <div class="tb-group" id="view-switch" title="Breadboard or schematic view of the same circuit"><button data-cmd="view:bb" class="on">Breadboard</button><button data-cmd="view:sch">Schematic</button><button data-cmd="view:pcb">PCB</button></div>
+    <button data-cmd="flow" id="btn-flow" class="toggle" title="Current flow: moving dots show the current in the wires while the simulation runs (from + to −; faster = more current)">⇢<span class="lbl"> Flow</span></button>
     <button data-cmd="mute" id="btn-mute" title="Sound on/off">🔊</button>
+    <button data-cmd="recAudio" id="btn-rec" title="Record the sound the circuit plays and save it as a WAV file">⏺</button>
     <div id="simtime-box" title="Simulation time: the simulation stops by itself after this time (leave empty to run until you press Stop). The Data plotter records the whole run.">
       <i data-ico="timer"></i><span class="st-lbl">Run for</span><input id="simtime" type="number" min="0" step="any" placeholder="∞" aria-label="Simulation time (empty = no limit)"><select id="simtime-unit" aria-label="Simulation time unit"><option value="ms">ms</option><option value="s" selected>s</option></select>
     </div>
@@ -152,6 +165,8 @@
         <g id="viewport">
           <g id="layer-parts"></g>
           <g id="layer-wires"></g>
+          <g id="layer-rats"></g>
+          <g id="layer-flow"></g>
           <g id="layer-over"></g>
         </g>
       </svg>
@@ -233,6 +248,7 @@
       <div class="panel-head">
         <button class="sec-toggle" data-sec="serial" title="Hide / show the Serial Monitor">▾</button><span>Serial Monitor</span><span class="grow"></span>
         <label class="small"><input type="checkbox" id="autoscroll" checked> autoscroll</label>
+        <button data-cmd="showLogger" title="Record the numbers the sketch prints as a table, and save them as CSV">📋 Data logger</button>
         <button data-cmd="clearSerial">Clear</button>
       </div>
       <pre id="serial-out"></pre>
@@ -264,32 +280,52 @@
     <canvas id="plot" aria-label="Data plotter graph"></canvas>
     <div id="plot-info" hidden></div>
   </div>
+  <div id="log-wrap" class="float-win" hidden role="dialog" aria-label="Data logger" tabindex="-1">
+    <div class="fw-head" title="Drag to move">
+      <span class="fw-title">📋 Data logger</span><span class="grow"></span>
+      <button data-cmd="rerun" title="Run the simulation again from the beginning">↻ Run again</button>
+      <button data-log="pause">❚❚ Pause</button>
+      <button data-cmd="logCsv" title="Save every row as a CSV file (for MATLAB, Julia, Python, Excel …)">CSV</button>
+      <button data-log="clear" title="Clear the log">Clear</button>
+      <button class="fw-close" data-log="close" title="Close (Esc)" aria-label="Close">✕</button>
+    </div>
+    <div class="log-info"></div>
+    <div class="log-body"></div>
+  </div>
   <dialog id="modal"><button type="button" class="modal-x" title="Close (Esc)" aria-label="Close">✕</button><div id="modal-body"></div><form method="dialog"><button>Close</button></form></dialog>
   <input type="file" id="file-input" accept=".wbproj,.json,application/json" hidden>
 
-  <script src="js/util.js?v=1.2.0-89e08610"></script>
-  <script src="js/icons.js?v=1.2.0-89e08610"></script>
-  <script src="js/parts.js?v=1.2.0-89e08610"></script>
-  <script src="js/parts-more.js?v=1.2.0-89e08610"></script>
-  <script src="js/acpower.js?v=1.2.0-89e08610"></script>
-  <script src="js/nextion.js?v=1.2.0-89e08610"></script>
-  <script src="js/boards.js?v=1.2.0-89e08610"></script>
-  <script src="js/cyd.js?v=1.2.0-89e08610"></script>
-  <script src="js/boards-more.js?v=1.2.0-89e08610"></script>
-  <script src="js/circuit.js?v=1.2.0-89e08610"></script>
-  <script src="js/native.js?v=1.2.0-89e08610"></script>
-  <script src="js/sketch.js?v=1.2.0-89e08610"></script>
-  <script src="js/runtime.js?v=1.2.0-89e08610"></script>
-  <script src="js/vendor/avr8js.js?v=1.2.0-89e08610"></script>
-  <script src="js/avr.js?v=1.2.0-89e08610"></script>
-  <script src="js/editor.js?v=1.2.0-89e08610"></script>
-  <script src="js/router.js?v=1.2.0-89e08610"></script>
-  <script src="js/schematic.js?v=1.2.0-89e08610"></script>
-  <script src="js/spice.js?v=1.2.0-89e08610"></script>
-  <script src="js/examples.js?v=1.2.0-89e08610"></script>
-  <script src="js/help.js?v=1.2.0-89e08610"></script>
-  <script src="js/plotter.js?v=1.2.0-89e08610"></script>
-  <script src="js/update.js?v=1.2.0-89e08610"></script>
-  <script src="js/app.js?v=1.2.0-89e08610"></script>
+  <script src="js/util.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/icons.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/parts.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/parts-more.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/acpower.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/logic.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/nextion.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/boards.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/cyd.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/boards-more.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/circuit.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/native.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/sketch.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/runtime.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/vendor/avr8js.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/avr.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/editor.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/router.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/schematic.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/schview.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/pcb.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/pcbview.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/spice.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/examples.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/help.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/python.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/plotter.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/logger.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/flow.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/sound.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/update.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/app.js?v=1.1.6-dbcb6696"></script>
 </body>
 </html>

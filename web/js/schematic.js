@@ -116,6 +116,15 @@
     coincell: () => SYMBOLS.battery(),
     psu: () => vertical('+', '-', sourceCircle(DC)),
     fgen: () => vertical('+', 'COM', sourceCircle(SINE)),
+    // hex display (2.x): its breadboard pins are only 10 px apart, too close for the wire grid;
+    // on the sheet the 4 inputs (weights 1, 2, 4, 8) sit down the left side, 20 px apart
+    hexdisplay: () => ({
+      w: 70, h: 100, text: 'above',
+      body: `<rect x="0" y="0" width="70" height="100" ${STROKE} fill="#fff"/><rect x="30" y="16" width="32" height="68" rx="3" fill="#222"/>`
+        + T(46, 69, '8', { fs: 44, anchor: 'middle', bold: true, fill: '#e33' })
+        + ['1', '2', '4', '8'].map((n, i) => T(5, 23.5 + i * 20, n, { fs: 9 })).join(''),
+      pins: ['1', '2', '4', '8'].map((id, i) => ({ id, x: 0, y: 20 + i * 20, dir: 'l' })),
+    }),
     psu2: () => ({
       w: 90, h: 50, text: 'right',
       body: `<g transform="translate(5,0)">${sourceCircle(DC)}<g transform="translate(50,0)">${sourceCircle(DC)}</g>${T(15, 62, 'CH1', { fs: 7, anchor: 'middle' })}${T(65, 62, 'CH2', { fs: 7, anchor: 'middle' })}</g>`,
@@ -352,30 +361,48 @@
   // Draw one part. In label mode every connected pin gets its net label; in wire mode only
   // ground gets a symbol and the other pins are returned as terminals for the router.
   // Returns { svg, x0, y0, x1, y1 (bounding box), terms, keepOut (rectangles wires must avoid) }.
+  // Logic parts (2.x) are drawn as their own standard gate symbols; their pins are already the
+  // connection points (no extra stub).
+  function logicSym(p, def) {
+    const props = p.props || {}, [bx, by, bw, bh] = def.bbox(props);
+    const pins = def.pins(props).map((q) => ({ id: q.id, x: q.x, y: q.y, dir: q.x <= bx + 3 ? 'l' : q.x >= bx + bw - 3 ? 'r' : q.y >= by + bh / 2 ? 'd' : 'u' }));
+    return { w: bw, h: bh, x0: bx, y0: by, body: def.render(p, {}), pins, text: 'above', nostub: true };
+  }
+  function symFor(p, def, used) {
+    if (SYMBOLS[p.type]) return SYMBOLS[p.type](p, def);
+    if (def.category === 'Logic') return logicSym(p, def);
+    if (def.board) return boardSymbol(p, def);
+    return boxSymbol(p, def, used || new Set(def.pins(p.props || {}).map((q) => q.id)));
+  }
   function drawPart(p, def, A, wires, rot) {
     const used = new Set();
     for (const q of def.pins(p.props || {})) {
       const idx = A.topo.nodeOf.get(p.id + ':' + q.id);
       if (idx !== undefined && (idx === 0 || A.names.has(idx))) used.add(q.id);
     }
-    let sym = SYMBOLS[p.type] ? SYMBOLS[p.type](p, def) : def.board ? boardSymbol(p, def) : boxSymbol(p, def, used);
-    const turn = canTurn(sym);
+    let sym = symFor(p, def, used);
+    // logic gates keep their own orientation (their pins are not at a 0,0-based symbol)
+    const turn = canTurn(sym) && !sym.nostub;
     if (rot) { if (!turn) return null; sym = turnSym(sym, rot); }
-    let s = sym.body, x0 = 0, y0 = 0, x1 = sym.w, y1 = sym.h;
+    const STUBL = sym.nostub ? 0 : STUB;
+    let s = sym.body, x0 = sym.x0 || 0, y0 = sym.y0 || 0, x1 = (sym.x0 || 0) + sym.w, y1 = (sym.y0 || 0) + sym.h;
     const grow = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    const keepOut = [[0, 0, sym.w, sym.h]], terms = [], gnd = [], ends = [];
+    const SX = sym.x0 || 0, SY = sym.y0 || 0; // logic symbols (2.x) are not drawn from 0,0
+    const keepOut = [[SX, SY, SX + sym.w, SY + sym.h]], terms = [], gnd = [], ends = [];
     // body extras (e.g. LED arrows) reach a little outside
     if (sym.ext) { grow(sym.ext[0], sym.ext[1]); grow(sym.ext[2], sym.ext[3]); }
+    else if (sym.nostub) { grow(SX - 2, SY - 2); grow(SX + sym.w + 2, SY + sym.h + 2); }
     else { grow(-2, -12); grow(sym.w + 2, sym.h + 2); }
     for (const pin of sym.pins) {
-      const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUB, ey = pin.y + dy * STUB;
-      s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
+      const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUBL, ey = pin.y + dy * STUBL;
+      if (STUBL) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
       ends.push([ex, ey]);
       keepOut.push([Math.min(pin.x, ex - dx * 10), Math.min(pin.y, ey - dy * 10), Math.max(pin.x, ex - dx * 10), Math.max(pin.y, ey - dy * 10)]);
       if (pin.num != null) s += T(pin.x + dx * 9, pin.y - 3, pin.num, { fs: 7, anchor: 'middle', fill: '#444' });
       grow(ex, ey);
       const idx = A.topo.nodeOf.get(p.id + ':' + pin.id);
       if (idx === 0) {
+        keepOut.push([ex, ey, ex, ey]); // no other wire may pass or turn on a grounded pin's end
         gnd.push(pin.dir);
         // ground always points down: side pins get a short drop first; pins pointing up keep it upside down
         if (pin.dir === 'l' || pin.dir === 'r') { s += groundSmall(ex, ey); grow(ex - 8, ey + 13); grow(ex + 8, ey + 13); keepOut.push([ex - 7, ey + 3, ex + 7, ey + 12]); } // just the symbol, not the pin above it
@@ -411,10 +438,11 @@
       keepOut.push([tx - 2, ty - 14, tx + tW, ty + 14]);
       grow(tx + tW, ty + 14);
     } else {
-      const ty = Math.min(-12, ...sym.pins.filter((q) => q.dir === 'u').map((q) => q.y - STUB - 4)) - 4;
-      s += T(sym.w / 2, ty - 12, ref, { anchor: 'middle', bold: true }) + T(sym.w / 2, ty, valShort, { fs: 9, anchor: 'middle' });
-      keepOut.push([sym.w / 2 - tW / 2, ty - 24, sym.w / 2 + tW / 2, ty + 3]);
-      grow(sym.w / 2 - tW / 2, ty - 24); grow(sym.w / 2 + tW / 2, ty);
+      const cx = SX + sym.w / 2;
+      const ty = Math.min(SY - (sym.nostub ? 14 : 12), ...sym.pins.filter((q) => q.dir === 'u').map((q) => q.y - STUBL - 4)) - 4;
+      s += T(cx, ty - 12, ref, { anchor: 'middle', bold: true }) + T(cx, ty, valShort, { fs: 9, anchor: 'middle' });
+      keepOut.push([cx - tW / 2, ty - 24, cx + tW / 2, ty + 3]);
+      grow(cx - tW / 2, ty - 24); grow(cx + tW / 2, ty);
     }
     return { svg: s, x0, y0, x1, y1, terms, keepOut, gnd, rot: rot || 0, ids: sym.pins.map((q) => q.id), ends, turn };
   }
@@ -931,12 +959,13 @@
     const def = WB.PARTS[p.type];
     if (!def || def.board || def.holes || def.annotation) return null;
     const pins = def.pins(p.props || {});
-    const sym = SYMBOLS[p.type] ? SYMBOLS[p.type](p, def) : pins.length <= 24 ? boxSymbol(p, def, new Set(pins.map((q) => q.id))) : null;
+    const sym = SYMBOLS[p.type] || def.category === 'Logic' || pins.length <= 24 ? symFor(p, def) : null;
     if (!sym) return null;
-    let s = sym.body, x0 = -2, y0 = -12, x1 = sym.w + 2, y1 = sym.h + 2;
+    const L = sym.nostub ? 0 : STUB;
+    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - 12, x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
     for (const pin of sym.pins) {
-      const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUB, ey = pin.y + dy * STUB;
-      s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
+      const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * L, ey = pin.y + dy * L;
+      if (L) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
       if (pin.num != null) s += T(pin.x + dx * 9, pin.y - 3, pin.num, { fs: 7, anchor: 'middle', fill: '#444' });
       x0 = Math.min(x0, ex); y0 = Math.min(y0, ey); x1 = Math.max(x1, ex); y1 = Math.max(y1, ey);
     }
@@ -944,5 +973,93 @@
     return `<svg viewBox="${x0 - m} ${y0 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}" preserveAspectRatio="xMidYMid meet" font-family="Arial, Helvetica, sans-serif">${s}</svg>`;
   }
 
-  WB.Schematic = { build, SYMBOLS, analyse, preview };
+  // ------------------------------------------------------------------ schematic view (2.x)
+  // One part's symbol for the editable schematic view: body, pin stubs, reference and value.
+  // pins: the connection points (stub ends) in symbol coordinates, with the direction they
+  // leave in. box: [x0, y0, x1, y1]. null for breadboards and notes.
+  const symCache = new Map();
+  function symbol(p) {
+    const def = PARTS[p.type];
+    if (!def || def.holes || def.annotation || !def.pins(p.props || {}).length) return null;
+    const key = p.type + '|' + JSON.stringify(p.props || {}) + '|' + (p.name || '');
+    if (symCache.has(key)) return symCache.get(key);
+    const sym = symFor(p, def);
+    const L = sym.nostub ? 0 : STUB;
+    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - 2, x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
+    const pins = [];
+    for (const pin of sym.pins) {
+      const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * L, ey = pin.y + dy * L;
+      if (L) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
+      if (pin.num != null) s += T(pin.x + dx * 9, pin.y - 3, pin.num, { fs: 7, anchor: 'middle', fill: '#444' });
+      pins.push({ id: pin.id, x: ex, y: ey, dir: pin.dir });
+      x0 = Math.min(x0, ex); y0 = Math.min(y0, ey); x1 = Math.max(x1, ex); y1 = Math.max(y1, ey);
+    }
+    // reference and value
+    const ref = p.name || '', val = def.board ? def.label : def.summary ? def.summary(p) : def.label;
+    const v = String(val).length > 34 ? String(val).slice(0, 33) + '…' : String(val);
+    const cx = (sym.x0 || 0) + sym.w / 2;
+    if (sym.text === 'box') { s += T(cx, (sym.y0 || 0) - 8, ref, { anchor: 'middle', bold: true }) + T(cx, (sym.y0 || 0) + sym.h + 14, v, { fs: 9, anchor: 'middle' }); y0 = Math.min(y0, (sym.y0 || 0) - 20); y1 = Math.max(y1, (sym.y0 || 0) + sym.h + 18); }
+    else if (sym.text === 'right') { const tx = x1 + 6, ty = (sym.y0 || 0) + sym.h / 2; s += T(tx, ty - 2, ref, { bold: true }) + T(tx, ty + 11, v, { fs: 9 }); x1 = Math.max(x1, tx + Math.max(tw(ref), tw(v, 9))); }
+    else { const ty = Math.min(y0, (sym.y0 || 0) - 4) - 4; s += T(cx, ty - 12, ref, { anchor: 'middle', bold: true }) + T(cx, ty, v, { fs: 9, anchor: 'middle' }); y0 = ty - 24; }
+    const out = { svg: s, pins, box: [x0, y0, x1, y1] };
+    if (symCache.size > 400) symCache.clear();
+    symCache.set(key, out);
+    return out;
+  }
+  // A first layout for the schematic view: the sheet's placement and wiring, as part positions,
+  // wire runs (one straight polyline per run) and ground symbols at grounded pins.
+  function autoLayout(app) {
+    const A = analyse(app);
+    const parts = app.project.parts.filter((p) => symbol(p));
+    parts.sort((a, b) => ((RANK[PARTS[a.type].category] ?? 9) - (RANK[PARTS[b.type].category] ?? 9)) || natural(a.name, b.name));
+    const drawn = parts.map((p) => ({ p, d: drawPart(p, PARTS[p.type], A, true) }));
+    if (!drawn.length) return { pos: new Map(), wires: [], gnds: [] };
+    let placed, R;
+    for (const margin of [40, 60, 80]) {
+      const pl = placeParts(drawn.map((it) => ({ p: it.p, d: it.d })), margin);
+      const r = routeAll(pl, A);
+      if (!R || r.failed.size < R.failed.size) { placed = pl; R = r; }
+      if (!R.failed.size) break;
+    }
+    const pos = new Map(placed.map((it) => [it.p.id, { x: it.ox, y: it.oy, rot: 0 }]));
+    const xy = (c) => [R.ox + (c % R.W) * 10, R.oy + Math.floor(c / R.W) * 10];
+    // each net's grid edges merged into straight runs
+    const netRuns = [];
+    for (const [net, edges] of R.wires) {
+      const seen = new Set();
+      const uniq = edges.filter(([a, b]) => { const k = a < b ? a + ',' + b : b + ',' + a; if (seen.has(k)) return false; seen.add(k); return true; });
+      const runs = (list, step) => {
+        const set = new Set(list.map(([a, b]) => Math.min(a, b)));
+        const out = [];
+        for (const st of set) { if (set.has(st - step)) continue; let e = st; while (set.has(e)) e += step; out.push([st, e]); }
+        return out;
+      };
+      const horiz = uniq.filter(([a, b]) => Math.abs(a - b) === 1), vert = uniq.filter(([a, b]) => Math.abs(a - b) !== 1);
+      for (const [a, b] of runs(horiz, 1).concat(runs(vert, R.W))) netRuns.push({ net, a: xy(a), b: xy(b) });
+    }
+    // a pin must sit at a wire's end (in the schematic view a wire passing over a pin doesn't
+    // connect to it): split each run at its own net's pins and run ends that lie on it — never
+    // at another net's (a ground pin under a passing wire would otherwise join it to GND)
+    const stopsOf = new Map();
+    const stop = (net, q) => { if (!stopsOf.has(net)) stopsOf.set(net, []); stopsOf.get(net).push(q); };
+    for (const it of placed) for (const t of it.d.terms) stop(t.net, [it.ox + t.x, it.oy + t.y]);
+    for (const r of netRuns) { stop(r.net, r.a); stop(r.net, r.b); }
+    const split = [];
+    for (const { net, a, b } of netRuns) {
+      const inner = (stopsOf.get(net) || []).filter((q) => (a[0] === b[0] ? q[0] === a[0] && (q[1] - a[1]) * (q[1] - b[1]) < 0 : q[1] === a[1] && (q[0] - a[0]) * (q[0] - b[0]) < 0));
+      const key = a[0] === b[0] ? 1 : 0, dir = Math.sign(b[key] - a[key]);
+      const cuts = [...new Map(inner.map((q) => [q[0] + ',' + q[1], q])).values()].sort((p, q) => dir * (p[key] - q[key]));
+      let from = a;
+      for (const c of cuts.concat([b])) { split.push([from, c]); from = c; }
+    }
+    // grounded pins get a ground symbol (as on the sheet)
+    const gnds = [];
+    for (const it of placed) {
+      const sym = symbol(it.p);
+      for (const q of sym.pins) if (A.topo.nodeOf.get(it.p.id + ':' + q.id) === 0) gnds.push({ x: it.ox + q.x, y: it.oy + q.y, dir: q.dir });
+    }
+    return { pos, wires: split, gnds };
+  }
+
+  WB.Schematic = { build, SYMBOLS, analyse, preview, symbol, autoLayout };
 })(window.WB);

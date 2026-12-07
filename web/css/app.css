@@ -754,4 +754,81 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
 #update-card .up-heart { color: #e5354f; }
 .menu button.mi-update span { color: var(--accent); font-weight: 600; }
 body:not(.is-desktop) .desktop-only { display: none; }
+
+/* ---------------- Data logger window (web/js/logger.js) */
+#log-wrap { right: 40px; bottom: 72px; width: 560px; height: 380px; }
+#log-wrap .log-info { padding: 5px 10px; font-size: 12px; opacity: .8; border-bottom: 1px solid var(--border); }
+#log-wrap .log-body { flex: 1; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+#log-wrap table { border-collapse: collapse; width: 100%; }
+#log-wrap th { position: sticky; top: 0; background: var(--panel2, var(--panel)); text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--border); font-weight: 600; }
+#log-wrap td { text-align: right; padding: 2px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); font-variant-numeric: tabular-nums; }
+#log-wrap td:first-child, #log-wrap th:first-child { opacity: .55; }
+#log-wrap tr.log-more td { text-align: center; opacity: .6; font-style: italic; }
+#log-wrap .fw-head button.on { background: var(--accent); color: #fff; }
+
+/* ---------------- current flow dots on the wires (web/js/flow.js) */
+#layer-flow path { fill: none; stroke: #ffe14d; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 0.01 12; pointer-events: none;
+  filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, .9)); }
+
+/* ---------------- sound recording button (web/js/sound.js) */
+#btn-rec { color: #c0392b; }
+#btn-rec.rec-on { background: #c0392b; color: #fff; animation: recblink 1s steps(2) infinite; }
+@keyframes recblink { 50% { opacity: .55; } }
+
+/* ---------------- truth table window (web/js/logic.js) */
+#tt-wrap { right: 56px; bottom: 88px; width: 460px; height: 440px; }
+#tt-wrap .tt-body { flex: 1; overflow: auto; padding: 8px 12px; font-size: 13px; }
+#tt-wrap .tt-expr { font-family: ui-monospace, Consolas, monospace; font-size: 15px; line-height: 1.7; margin: 2px 0 4px; }
+#tt-wrap .tt-note, #tt-wrap .tt-msg { font-size: 12px; opacity: .75; margin: 4px 0 8px; }
+#tt-wrap .tt-msg { opacity: .9; }
+#tt-wrap table { border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; margin-top: 4px; }
+#tt-wrap th, #tt-wrap td { padding: 3px 12px; text-align: center; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+#tt-wrap th { position: sticky; top: -8px; background: var(--panel); font-weight: 700; }
+#tt-wrap .tt-sep { width: 6px; padding: 0; border-left: 2px solid var(--border); }
+#tt-wrap .tt-out { font-weight: 700; }
+#tt-wrap td.one { color: #16a34a; }
+
+/* ---------------- schematic view (web/js/schview.js) */
+#view-switch button { padding: 4px 10px; }
+#view-switch button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#sch-wrap { position: absolute; inset: 0; }
+#sch-wrap[hidden] { display: none; }
+#sch-svg { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; font-family: Arial, Helvetica, sans-serif; }
+#sch-svg .sch-part { cursor: move; }
+#sch-svg .sch-part.sel .sch-hit { fill: rgba(37, 99, 235, .08); stroke: #2563eb; stroke-width: 1; stroke-dasharray: 4 3; }
+#sch-svg .sch-wire, #sch-svg .sch-rat { cursor: pointer; }
+#sch-wrap .sch-tools { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
+#sch-wrap .sch-tools button { padding: 4px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #c9ced6; background: #fff; color: #1d2330; cursor: pointer; }
+#sch-wrap .sch-tools button:hover { background: #eef2f7; }
+#sch-wrap .sch-tip { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: #c2410c; background: rgba(255, 255, 255, .9); padding: 2px 6px; border-radius: 4px; }
+#sch-wrap .sch-tip:empty { display: none; }
+#layer-rats path { stroke: #e8590c; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; pointer-events: none; }
+
+/* ---------------- PCB view (web/js/pcbview.js) */
+#pcb-wrap { position: absolute; inset: 0; }
+#pcb-wrap[hidden] { display: none; }
+#pcb-svg { width: 100%; height: 100%; display: block; touch-action: none; }
+#pcb-svg .pcb-part, #pcb-svg .pcb-trace, #pcb-svg .pcb-via, #pcb-svg .pcb-rat { cursor: pointer; }
+#pcb-wrap .pcb-tools { position: absolute; left: 10px; right: 10px; top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#pcb-wrap .pcb-tools button, #pcb-wrap .pcb-tools select { padding: 4px 8px; font-size: 12px; border-radius: 6px; border: 1px solid #3a4250; background: #232a33; color: #e6e9ee; cursor: pointer; }
+#pcb-wrap .pcb-tools button:hover { background: #2e3743; }
+#pcb-wrap .pcb-seg { display: inline-flex; }
+#pcb-wrap .pcb-seg button { border-radius: 0; }
+#pcb-wrap .pcb-seg button:first-child { border-radius: 6px 0 0 6px; }
+#pcb-wrap .pcb-seg button:last-child { border-radius: 0 6px 6px 0; }
+#pcb-wrap [data-pcb="layerF"].on { background: #e5484d; color: #fff; }
+#pcb-wrap [data-pcb="layerB"].on { background: #3b82f6; color: #fff; }
+#pcb-wrap .pcb-size { color: #cfd5df; font-size: 12px; }
+#pcb-wrap .pcb-size input { width: 56px; padding: 3px 4px; background: #1a2027; color: #e6e9ee; border: 1px solid #3a4250; border-radius: 5px; }
+#pcb-wrap .pcb-tip { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: #ffd43b; background: rgba(20, 24, 29, .85); padding: 2px 6px; border-radius: 4px; }
+#pcb-wrap .pcb-drc { position: absolute; right: 10px; top: 48px; width: 320px; max-height: 60%; overflow: auto; background: #1b2128; color: #e6e9ee; border: 1px solid #3a4250; border-radius: 8px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+#pcb-wrap .pcb-drc[hidden] { display: none; }
+#pcb-wrap .pcb-drc-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid #3a4250; }
+#pcb-wrap .pcb-drc-head button { border: 0; background: none; color: inherit; cursor: pointer; }
+#pcb-wrap .pcb-drc-note { padding: 4px 8px; opacity: .7; }
+#pcb-wrap .pcb-drc-item { padding: 4px 8px; border-top: 1px solid #2a313a; cursor: pointer; }
+#pcb-wrap .pcb-drc-item:hover { background: #26303a; }
+#pcb-wrap .pcb-drc-item.k-short { color: #ff6b6b; }
+#pcb-wrap .pcb-drc-item.k-open { color: #ffd43b; }
+
 body.is-desktop .web-only { display: none; }

@@ -1,8 +1,12 @@
 //! JumperCraft circuit solver.
 //!
 //! Every element is reduced to conductances and current injections (voltage
-//! sources use their Norton equivalent). LEDs/diodes are piecewise-linear
-//! (off, or Vf in series with Rs) and solved iteratively. Sources with a PWM
+//! sources use their Norton equivalent). Diodes and LEDs with Shockley parameters
+//! (`is`, `n`) follow the exponential equation I = Is·(exp(Vj / (n·Vt)) − 1) with a series
+//! resistance (Vd = Vj + I·Rs), solved by Newton iteration with SPICE-style junction voltage
+//! limiting; zeners add an exponential breakdown knee. Diodes without them (transistor
+//! base–emitter junctions, MOSFET body diodes) stay piecewise-linear: off, or Vf in series
+//! with Rs, solved by iterating their on/off states. Sources with a PWM
 //! duty cycle are averaged over 16 phases. Node 0 is ground.
 //!
 //! `transient` steps the circuit through time for circuits with capacitors,
@@ -76,6 +80,49 @@ pub struct Element {
     /// Capacitor voltage / inductor current one step before `v` (BDF2 history);
     /// NaN = unknown, the next step falls back to backward Euler.
     pub v_prev: f64,
+    /// Shockley diode: saturation current (A) and emission coefficient; 0 = piecewise-linear.
+    pub is: f64,
+    pub n: f64,
+    /// Shockley diode: junction voltage of the current linearisation (Newton state).
+    pub vj: f64,
+}
+
+/// Thermal voltage kT/q at 27 °C.
+pub const VT: f64 = 0.025852;
+/// Zener breakdown (Shockley diodes): the rated voltage `x` is reached at IZT, and the knee is
+/// exponential with this emission coefficient (dynamic resistance n·Vt / I + Rs).
+pub const IZT: f64 = 5e-3;
+const NBV: f64 = 1.0;
+
+/// exp(x), continued as a straight line above x = 80 (no overflow; the derivative stays finite).
+fn explim(x: f64) -> (f64, f64) {
+    const XM: f64 = 80.0;
+    if x > XM {
+        let e = XM.exp();
+        (e * (1.0 + x - XM), e)
+    } else {
+        let e = x.exp();
+        (e, e)
+    }
+}
+
+/// SPICE's junction voltage limiting (pnjlim): keeps a Newton step on an exponential
+/// from overshooting.
+fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
+    if vnew > vcrit && (vnew - vold).abs() > 2.0 * nvt {
+        if vold > 0.0 {
+            let arg = 1.0 + (vnew - vold) / nvt;
+            if arg > 0.0 {
+                vold + nvt * arg.ln()
+            } else {
+                vcrit
+            }
+        } else {
+            nvt * (vnew / nvt).ln()
+        }
+    } else {
+        vnew
+    }
 }
 
 impl Element {
@@ -116,7 +163,86 @@ impl Element {
         e
     }
     fn new(kind: Kind, a: usize, b: usize, r: f64, v: f64) -> Self {
-        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN }
+        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN, is: 0.0, n: 0.0, vj: 0.0 }
+    }
+    /// Shockley diode: saturation current `is` (A), emission coefficient `n`, series resistance `rs`.
+    pub fn shockley(a: usize, b: usize, is: f64, n: f64, rs: f64) -> Self {
+        let mut e = Self::new(Kind::Diode, a, b, rs, 0.0);
+        e.is = is;
+        e.n = n;
+        e
+    }
+    /// Shockley zener: forward like `shockley`, in reverse it reaches `vz` at IZT (5 mA).
+    pub fn shockley_zener(a: usize, b: usize, is: f64, n: f64, rs: f64, vz: f64) -> Self {
+        let mut e = Self::shockley(a, b, is, n, rs);
+        e.x = vz;
+        e
+    }
+    fn is_exp(&self) -> bool {
+        self.kind == Kind::Diode && self.is > 0.0 && self.n > 0.0
+    }
+    /// Shockley diode: junction current (a -> b) and its derivative at junction voltage `vj`.
+    fn junction(&self, vj: f64) -> (f64, f64) {
+        let nvt = self.n * VT;
+        let (ef, df) = explim(vj / nvt);
+        let mut i = self.is * (ef - 1.0);
+        let mut g = self.is * df / nvt;
+        if self.x > 0.0 {
+            let (eb, db) = explim((-vj - self.vz_junction()) / (NBV * VT));
+            i -= IZT * eb;
+            g += IZT * db / (NBV * VT);
+        }
+        (i, g + 1e-12)
+    }
+    /// Junction voltage at which breakdown reaches IZT (the rated voltage minus the drop on Rs).
+    fn vz_junction(&self) -> f64 {
+        (self.x - IZT * self.r).max(0.1)
+    }
+    /// Junction voltage for a terminal voltage `vd` (exact: Vd = Vj + I(Vj)·Rs, solved by a
+    /// bracketed Newton iteration; the function is monotonic).
+    fn vj_of(&self, vd: f64) -> f64 {
+        if self.r <= 1e-9 {
+            return vd;
+        }
+        let (mut lo, mut hi) = if vd >= 0.0 { (0.0, vd) } else { (vd, 0.0) };
+        let mut x = self.vj.clamp(lo, hi);
+        for _ in 0..200 {
+            let (i, g) = self.junction(x);
+            let f = x + self.r * i - vd;
+            if f > 0.0 {
+                hi = x;
+            } else {
+                lo = x;
+            }
+            let mut nx = x - f / (1.0 + self.r * g);
+            if !(nx > lo && nx < hi) {
+                nx = 0.5 * (lo + hi);
+            }
+            let done = (nx - x).abs() < 1e-13 || hi - lo < 1e-13;
+            x = nx;
+            if done {
+                break;
+            }
+        }
+        x
+    }
+    /// Move a Shockley diode's linearisation towards terminal voltage `vd` (with junction
+    /// limiting). Returns true while it has not converged.
+    fn newton_step(&mut self, vd: f64) -> bool {
+        let target = self.vj_of(vd);
+        let old = self.vj;
+        let nvt = self.n * VT;
+        let vcrit = nvt * (nvt / (std::f64::consts::SQRT_2 * self.is)).ln();
+        let mut new = pnjlim(target, old, nvt, vcrit);
+        if self.x > 0.0 && new < 0.0 {
+            // the same limiting for the breakdown knee, in u = -vj - Vz
+            let vz = self.vz_junction();
+            let bvt = NBV * VT;
+            let vcb = bvt * (bvt / (std::f64::consts::SQRT_2 * IZT)).ln();
+            new = -pnjlim(-new - vz, -old - vz, bvt, vcb) - vz;
+        }
+        self.vj = new;
+        (new - old).abs() > 1e-9 + 1e-9 * new.abs() || (new - target).abs() > 1e-6
     }
     /// Source voltage in a DC solve (PWM phase 0..1; waveforms sit at their offset).
     fn src_v(&self, phase: f64) -> f64 {
@@ -329,6 +455,14 @@ fn assemble(n_nodes: usize, els: &[Element], mode: Mode) -> Vec<f64> {
                 g2(&mut a, e.a, e.b, g);
                 inj(&mut b, e.a, e.b, e.value(mode) * g);
             }
+            Kind::Diode if e.is_exp() => {
+                // linearised at the junction voltage vj: i ≈ i0 + g·(vd - v0)
+                let (i0, gj) = e.junction(e.vj);
+                let g = 1.0 / (e.r + 1.0 / gj);
+                let v0 = e.vj + e.r * i0;
+                g2(&mut a, e.a, e.b, g);
+                inj(&mut b, e.a, e.b, g * v0 - i0);
+            }
             Kind::Diode => {
                 if e.on {
                     let g = 1.0 / e.r;
@@ -392,6 +526,7 @@ fn current(e: &Element, v: &[f64], mode: Mode) -> f64 {
     match e.kind {
         Kind::Resistor => vd / e.r,
         Kind::Source => (e.value(mode) - vd) / e.r,
+        Kind::Diode if e.is_exp() => e.junction(e.vj_of(vd)).0,
         Kind::Diode => {
             if e.on {
                 (vd - e.v) / e.r
@@ -418,10 +553,20 @@ fn current(e: &Element, v: &[f64], mode: Mode) -> f64 {
     }
 }
 
-/// Update diode / conditional-element states from `v`; true if any changed.
-fn update_states(els: &mut [Element], v: &[f64]) -> bool {
+/// Update diode / conditional-element states from `v`; true if any changed. With `frozen`,
+/// only Shockley diodes move (switching decisions stay as they are).
+fn update_states(els: &mut [Element], v: &[f64], frozen: bool) -> bool {
     let mut changed = false;
     for e in els.iter_mut() {
+        if e.is_exp() {
+            if e.newton_step(v[e.a] - v[e.b]) {
+                changed = true;
+            }
+            continue;
+        }
+        if frozen {
+            continue;
+        }
         if e.kind == Kind::Diode {
             let vd = v[e.a] - v[e.b];
             let on = vd > e.v;
@@ -445,9 +590,14 @@ fn update_states(els: &mut [Element], v: &[f64]) -> bool {
 
 /// Solve one operating point, iterating diode states until they settle.
 fn solve_point(n_nodes: usize, els: &mut [Element], mode: Mode, max_iter: usize) -> Vec<f64> {
+    // With Shockley diodes: up to 150 Newton iterations; on/off decisions (piecewise-linear
+    // diodes, conditional elements) are frozen after 40 so they can't keep the Newton iteration
+    // from settling (same as circuit.js).
+    let exp = els.iter().any(|e| e.is_exp());
+    let max_iter = if exp { max_iter.max(150) } else { max_iter };
     let mut v = assemble(n_nodes, els, mode);
-    for _ in 0..max_iter {
-        if !update_states(els, &v) {
+    for it in 0..max_iter {
+        if !update_states(els, &v, exp && it >= 40) {
             break;
         }
         v = assemble(n_nodes, els, mode);
@@ -462,6 +612,7 @@ fn reachable(n_nodes: usize, els: &[Element]) -> Vec<bool> {
         let conductive = match e.kind {
             Kind::Resistor => e.r < 1e7,
             Kind::Source => e.active(),
+            Kind::Diode if e.is_exp() => e.junction(e.vj).0.abs() > 1e-6,
             Kind::Diode => e.on || e.rev,
             Kind::Capacitor | Kind::Inductor => true,
         };
@@ -584,7 +735,8 @@ pub fn transient(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: u
 //   [kind(0=R,1=V,2=D,3=C,4=L), a, b, r (C: farads, L: henries), v (C: its voltage, L: its current),
 //    duty(<0 = none), hasCond, c1, c2, condMin, wave(0 none,1 sine,2 square,3 triangle,4 saw), freq, amp,
 //    x (diode: zener voltage, 0 = none; L: winding resistance),
-//    vPrev (C/L: v one step earlier, NaN = unknown)]
+//    vPrev (C/L: v one step earlier, NaN = unknown),
+//    is, n (diode: Shockley saturation current and emission coefficient; 0 = piecewise-linear)]
 // wb_solve output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes] (1.0 / 0.0),
 //         K (number of PWM phases, 0 if none), then K × V[n_nodes] phase voltages
 // wb_transient output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes],
@@ -593,7 +745,7 @@ pub fn transient(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: u
 //         then S × [t, V(probe)...]. Probe nodes are written with wb_probes.
 // ---------------------------------------------------------------------------
 
-pub const STRIDE: usize = 15;
+pub const STRIDE: usize = 17;
 
 thread_local! {
     static INPUT: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
@@ -658,6 +810,10 @@ pub fn decode(buf: &[f64], n_els: usize, n_nodes: usize) -> Vec<Element> {
             e.amp = s[12];
             e.x = s[13].max(0.0);
             e.v_prev = s[14];
+            if kind == Kind::Diode && s[15] > 0.0 && s[16] > 0.0 {
+                e.is = s[15];
+                e.n = s[16];
+            }
             e
         })
         .collect()
@@ -717,7 +873,7 @@ pub extern "C" fn wb_output_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn wb_version() -> u32 {
-    5
+    6
 }
 
 #[cfg(test)]
@@ -808,9 +964,9 @@ mod tests {
     #[test]
     fn c_abi_roundtrip() {
         let data = [
-            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, //
-            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, //
-            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN,
+            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, //
+            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, //
+            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0,
         ];
         let p = wb_input(data.len());
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len()) };
@@ -890,6 +1046,82 @@ mod tests {
             assert!(close(tr.v[2], duty * 3.3, 0.004), "dt = {} average = {} want {}", dt, tr.v[2], duty * 3.3);
         }
     }
+    // V across a Shockley diode carrying I (the textbook equation)
+    fn shockley_v(is: f64, n: f64, rs: f64, i: f64) -> f64 {
+        n * VT * (i / is + 1.0).ln() + i * rs
+    }
+
+    #[test]
+    fn shockley_1n4148_matches_equation() {
+        // 5 V through 4.7 kΩ into a 1N4148 (SPICE model Is 2.52 nA, n 1.752, Rs 0.568 Ω)
+        let mut els = vec![Element::source(1, 0, 5.0, 1e-3), Element::resistor(1, 2, 4700.0), Element::shockley(2, 0, 2.52e-9, 1.752, 0.568)];
+        let s = solve(3, &mut els);
+        let i = els[2].i;
+        assert!(close(i, (5.0 - s.v[2]) / 4700.0, 1e-9), "KCL: i = {i}");
+        assert!(close(s.v[2], shockley_v(2.52e-9, 1.752, 0.568, i), 1e-6), "v = {} for i = {i}", s.v[2]);
+        assert!(s.v[2] > 0.5 && s.v[2] < 0.65, "1N4148 at ~1 mA: {}", s.v[2]);
+    }
+
+    #[test]
+    fn shockley_conducts_below_the_knee() {
+        // 0.3 V straight across (through 1 Ω): a few nA flow, unlike the knee model's zero
+        let mut els = vec![Element::source(1, 0, 0.3, 1.0), Element::shockley(1, 0, 2.52e-9, 1.752, 0.568)];
+        solve(2, &mut els);
+        let want = 2.52e-9 * ((0.3 / (1.752 * VT)).exp() - 1.0);
+        assert!(els[1].i > 0.0 && close(els[1].i / want, 1.0, 1e-3), "i = {} want {want}", els[1].i);
+    }
+
+    #[test]
+    fn shockley_reverse_leakage_and_high_current() {
+        // reverse: -Is; large forward current through a low resistance converges too
+        let mut els = vec![Element::source(1, 0, -10.0, 1.0), Element::shockley(1, 0, 14.11e-9, 1.984, 0.0339)];
+        solve(2, &mut els);
+        assert!(close(els[1].i, -14.11e-9, 1e-11), "reverse i = {}", els[1].i);
+        let mut els = vec![Element::source(1, 0, 12.0, 1e-3), Element::resistor(1, 2, 1.0), Element::shockley(2, 0, 14.11e-9, 1.984, 0.0339)];
+        let s = solve(3, &mut els);
+        let i = els[2].i;
+        assert!(i > 10.0 && close(s.v[2], shockley_v(14.11e-9, 1.984, 0.0339, i), 1e-6), "v = {} i = {i}", s.v[2]);
+    }
+
+    #[test]
+    fn shockley_series_led_and_diode() {
+        // 9 V, 330 Ω, a 1N4148 and a red LED in series: both carry the same current
+        let (is_l, n_l, rs_l) = (2.24e-18, 2.0, 10.0);
+        let mut els = vec![Element::source(1, 0, 9.0, 1e-3), Element::resistor(1, 2, 330.0), Element::shockley(2, 3, 2.52e-9, 1.752, 0.568), Element::shockley(3, 0, is_l, n_l, rs_l)];
+        let s = solve(4, &mut els);
+        let i = els[1].i;
+        // (the solver's 1 nS leakage to ground at every node makes a few nA difference)
+        assert!(close(els[2].i, i, 1e-8) && close(els[3].i, i, 1e-8));
+        assert!(close(s.v[2] - s.v[3], shockley_v(2.52e-9, 1.752, 0.568, i), 1e-6));
+        assert!(close(s.v[3], shockley_v(is_l, n_l, rs_l, i), 1e-6));
+    }
+
+    #[test]
+    fn shockley_zener_regulates() {
+        // 12 V through 470 Ω into a 5.1 V zener: about 14.7 mA flow, the output sits a little above 5.1 V
+        let mut els = vec![Element::source(1, 0, 12.0, 0.01), Element::resistor(1, 2, 470.0), Element::shockley_zener(0, 2, 2e-12, 1.2, 2.0, 5.1)];
+        let s = solve(3, &mut els);
+        assert!(s.v[2] > 5.1 && s.v[2] < 5.25, "v = {}", s.v[2]);
+        assert!(close(els[2].i, -(12.0 - s.v[2]) / 470.0, 1e-6), "i = {}", els[2].i);
+        // at the rated test current the voltage is the rated one
+        let mut els = vec![Element::source(1, 0, 0.0, 1e6), Element::shockley_zener(0, 1, 2e-12, 1.2, 2.0, 5.1)];
+        els[0].v = 1e6 * IZT; // a 5 mA current source (Norton): V/R = 5 mA
+        let s = solve(2, &mut els);
+        assert!(close(s.v[1], 5.1, 2e-3), "v at 5 mA = {}", s.v[1]);
+    }
+
+    #[test]
+    fn shockley_half_wave_rectifier() {
+        // 5 V peak 50 Hz sine, 1N4001, 1 kΩ: output peak ≈ 5 - V(4.3 mA) and never below ~0
+        let mut els = vec![Element::wave_source(1, 0, Wave::Sine, 50.0, 5.0, 0.0, 0.01), Element::shockley(1, 2, 14.11e-9, 1.984, 0.0339), Element::resistor(2, 0, 1000.0)];
+        let tr = transient(3, &mut els, 0.0, 1e-4, 400, &[2], 1);
+        let peak = tr.samples.chunks(2).map(|c| c[1]).fold(f64::MIN, f64::max);
+        let low = tr.samples.chunks(2).map(|c| c[1]).fold(f64::MAX, f64::min);
+        let want = 5.0 - shockley_v(14.11e-9, 1.984, 0.0339, peak / 1000.0);
+        assert!(close(peak, want, 2e-3), "peak {peak} want {want}");
+        assert!(low > -1e-4, "low {low}");
+    }
+
     #[test]
     fn zener_regulates() {
         // 12 V through 470 Ω into a 5.1 V zener (cathode to the output): output ≈ 5.1 V.

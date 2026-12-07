@@ -1870,13 +1870,12 @@ void loop() {
 //  - CH2 = voltage across the resistor = current × 100 Ω   -> Y axis
 //    CH2 is measured "backwards" across the resistor, so it is set to INV.
 // With the scope in X-Y mode the dot traces the curve: flat (no current) for
-// negative voltages, then a steep rise once the diode conducts at about 0.7 V.
+// negative voltages, then a smooth, steep rise from about 0.5 V.
 // 1 V on the Y axis = 10 mA.
-// About the model: JumperCraft draws a diode as a "knee + straight line" — no current
-// below about 0.7 V, then a resistance. A real diode bends smoothly (exponentially):
-// a 1N4148 already passes about 1 mA at 0.6 V, so a real curve has a rounded knee,
-// not the sharp corner you see here. Around 10–100 mA the two agree within a few
-// tens of mV, which is where diodes are normally used.
+// About the model: the diode follows the Shockley equation I = Is·(e^(V/(n·Vt)) − 1)
+// with a small series resistance, using the 1N4001's published SPICE values
+// (Is = 14.1 nA, n = 1.98, Rs = 0.034 Ω): 0.1 mA at 0.46 V, 1 mA at 0.57 V,
+// 10 mA at 0.69 V, 50 mA at 0.78 V — the knee is rounded, as on a real diode.
 // Try it: set CH1 to 0.5 V/div to zoom in on the knee, swap in a Schottky diode
 // (knee at about 0.3 V), an LED, or a 5.1 V zener — the zener also conducts
 // in reverse, below −5.1 V. Press X-Y again to see both signals against time.`) };
@@ -1905,13 +1904,12 @@ void loop() {
 //  - scope CH1 = voltage across the LED                     -> X axis
 //  - scope CH2 = voltage across the resistor = I × 100 Ω    -> Y axis (INV, as it is
 //    measured backwards across the resistor)
-// In X-Y mode the trace is the LED's I–V curve: nothing flows below about 1.8 V,
-// then the current rises steeply. 1 V on the Y axis = 10 mA.
-// About the model: the LED is a "knee + straight line" (no current below its knee,
-// then a 15 Ω resistance). A real LED bends smoothly: it glows faintly and passes
-// microamps below the knee, and above about 15 mA its voltage rises more slowly than
-// the straight line (a red LED is nearer 2.0 V than 2.1 V at 20 mA). Between about
-// 1 and 10 mA — the usual range with a series resistor — they agree within ~30 mV.
+// In X-Y mode the trace is the LED's I–V curve: almost nothing flows below about
+// 1.4 V, then the current rises smoothly and steeply. 1 V on the Y axis = 10 mA.
+// About the model: the LED follows the Shockley equation (n = 2) with a 15 Ω series
+// resistance, set so that a red LED drops 2.0 V at 20 mA: 0.1 mA at 1.43 V, 1 mA at
+// 1.56 V, 10 mA at 1.81 V. It already glows faintly at a fraction of a milliamp,
+// like a real LED.
 // Try it: change the LED's colour (blue and white start near 2.7 V), raise the sweep's
 // set voltage, or press X-Y on the scope to see the sweep against time.`) };
       add(p, 'ps', 'psu2', [120, 300], 0, { mode: 'indep', v1: 5, i1: 0.1, v2: 0, i2: 0.1, sw1: 'tri', lo1: 0, per1: 0.04, sw2: 'off', lo2: 0, per2: 1 }, 'PS1');
@@ -1925,6 +1923,195 @@ void loop() {
       rw(p, ['osc', 'GND'], ['led', 'K'], G);
       rw(p, ['osc', 'CH1'], ['led', 'A'], '#f2c200');
       rw(p, ['osc', 'CH2'], ['ps', '1-'], '#00b3b3');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO Q · Data logger: capacitor charging, saved as CSV', build: () => {
+      const p = P('board-uno-q', `// Data logger: record what the sketch measures and save it as a CSV file.
+// Pin 9 charges a 100 µF capacitor through 10 kΩ (time constant 1 s) for 4 s,
+// then lets it discharge for 4 s. Every 100 ms the sketch reads the capacitor
+// voltage on A0 and prints one line:  pin9:1,vcap:2.087
+// Open the Data logger (📋 above the Serial Monitor): each line becomes a row
+// with its time, in the columns "pin9" and "vcap". Press CSV to save the table
+// and plot it in MATLAB, Julia, Python or Excel — the curve is
+// 3.3 V × (1 − e^(−t / 1 s)) while charging.
+// Any numbers you print are logged: "label:value" pairs, a word before a number
+// ("Temperature = 23.5"), or plain values separated by commas, tabs or spaces.
+int level = HIGH;
+unsigned long switched = 0;
+
+void setup() {
+  pinMode(9, OUTPUT);
+  digitalWrite(9, level);
+  Serial.begin(115200);
+  Serial.println("Logging the capacitor voltage every 100 ms");
+}
+
+void loop() {
+  if (millis() - switched >= 4000) {
+    switched = millis();
+    level = !level;
+    digitalWrite(9, level);
+  }
+  float vcap = analogRead(A0) * (3.3 / 1023.0);
+  Serial.print("pin9:");
+  Serial.print(level);
+  Serial.print(",vcap:");
+  Serial.println(vcap, 3);
+  delay(100);
+}
+`);
+      breadboard(p);
+      boardGndToTopRail(p, 0);
+      signal(p, 'D9', 'a8', '#2f7de1', 10);
+      add(p, 'r1', 'resistor', hole('b8'), 0, { ohms: 10000 }, 'R1');
+      add(p, 'c1', 'ecap', hole('c12'), 0, { farads: 100e-6 }, 'C1');
+      wire(p, ['bb', 'a13'], ['bb', rail('TN', 14)], '#1f1f1f');
+      signal(p, 'A0', 'e12', '#22a34a', 18);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Electronics · Speaker: hear a function generator and an RC filter', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Listen to a circuit: the speaker plays the voltage across it, as simulated.
+// The function generator makes a 440 Hz square wave (the note A, 10 Vpp). It reaches
+// the 8 Ω speaker through a 22 Ω resistor; the 100 µF capacitor across the speaker is a
+// low-pass filter (corner ≈ 1 / (2π · 7.2 Ω · 100 µF) ≈ 220 Hz, with the generator's
+// 50 Ω output), so the sharp edges are rounded off and the buzz becomes a softer tone.
+//  - scope CH1 (yellow) = generator, CH2 (cyan) = voltage across the speaker
+// Try it while it runs: delete the capacitor (brighter, buzzier), set the generator to
+// sine (pure tone) or triangle, change the frequency, or press ⏺ in the toolbar to
+// record what you hear as a WAV file. Turn the sound on with 🔊 if it is muted.`) };
+      add(p, 'fg', 'fgen', [110, 260], 0, { shape: 'square', freq: 440, vpp: 10, offset: 0 }, 'FG1');
+      add(p, 'r', 'resistor', [360, 160], 0, { ohms: 22 }, 'R1');
+      add(p, 'c', 'ecap', [470, 250], 0, { farads: 100e-6 }, 'C1');
+      add(p, 'ls', 'speaker', [560, 300], 0, { ohms: 8 }, 'LS1');
+      add(p, 'osc', 'scope', [760, 600], 0, { tdiv: 1, vdiv: 1, vdiv2: 0.5, pos1: 0, pos2: 0 }, 'OSC1');
+      const G = '#1f1f1f';
+      rw(p, ['fg', '+'], ['r', '1'], '#d62828');
+      rw(p, ['r', '2'], ['ls', '+'], '#f08c00');
+      rw(p, ['ls', '-'], ['fg', 'COM'], G);
+      rw(p, ['c', '+'], ['ls', '+'], '#f08c00');
+      rw(p, ['c', '-'], ['ls', '-'], G);
+      rw(p, ['osc', 'CH1'], ['fg', '+'], '#f2c200');
+      rw(p, ['osc', 'CH2'], ['ls', '+'], '#00b3b3');
+      rw(p, ['osc', 'GND'], ['fg', 'COM'], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO R3 · Clap switch (sound sensor)', build: () => {
+      const p = P('board-uno-r3', `// Clap switch: click the sound sensor while the simulation runs to "clap".
+// The module's AO output sits at half the supply (2.5 V) and swings with the sound.
+// Every 30 ms the sketch measures how far it swings (peak to peak); a loud clap
+// switches the built-in LED (pin 13) on or off. The level is printed as
+// "level:123", so the Data logger (📋 above the Serial Monitor) can record it.
+// Try it: set the sensor's Sound to "Test tone" or "Computer's microphone"
+// (your browser asks for permission), or change the threshold below.
+const int threshold = 200;   // peak-to-peak in ADC steps (about 1 V)
+bool ledOn = false;
+unsigned long lastClap = 0;
+
+void setup() {
+  pinMode(LED_BUILTIN, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  int lo = 1023, hi = 0;
+  unsigned long start = millis();
+  while (millis() - start < 30) {
+    int v = analogRead(A0);
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  int level = hi - lo;
+  Serial.print("level:");
+  Serial.println(level);
+  if (level > threshold && millis() - lastClap > 300) {
+    lastClap = millis();
+    ledOn = !ledOn;
+    digitalWrite(LED_BUILTIN, ledOn);
+    Serial.println(ledOn ? "clap: LED on" : "clap: LED off");
+  }
+}
+`);
+      add(p, 'mic', 'soundsensor', [380, 140], 0, { src: 'clap', freq: 440, level: 1.5, thr: 0.5 }, 'MIC1');
+      rw(p, ['mic', 'AO'], ['board', 'A0'], '#22a34a');
+      rw(p, ['mic', 'GND'], ['board', 'GND'], '#1f1f1f');
+      rw(p, ['mic', 'VCC'], ['board', '5V'], '#d62828');
+      return p;
+    },
+  });
+
+  // ---------------------------------------------------------------- logic gates (2.x)
+  const LOGIC = (what) => `// Logic gates — no microcontroller: press Run, then click the input switches.\n${what}\n`;
+  EX.push({
+    name: 'Logic · Half adder: XOR and AND (truth table)', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// A half adder adds two bits A and B: the sum S = A XOR B, the carry C = A AND B.
+// Click the switches A and B while it runs: the lamps show S and C (1 + 1 = 10 in binary).
+// File → Export → Truth table & Boolean expressions (or double-click a lamp) shows the
+// whole truth table and the simplified expressions S = A̅·B + A·B̅ and C = A·B.`) };
+      add(p, 'a', 'logicin', [80, 100], 0, { label: 'A', on: false }, 'IN1');
+      add(p, 'b', 'logicin', [80, 220], 0, { label: 'B', on: false }, 'IN2');
+      add(p, 'x', 'gate', [260, 120], 0, { type: 'XOR', inputs: 2 }, 'G1');
+      add(p, 'n', 'gate', [260, 240], 0, { type: 'AND', inputs: 2 }, 'G2');
+      add(p, 's', 'logicout', [420, 120], 0, { label: 'S' }, 'OUT1');
+      add(p, 'c', 'logicout', [420, 240], 0, { label: 'C' }, 'OUT2');
+      rw(p, ['a', 'Y'], ['x', 'A'], '#2f7de1');
+      rw(p, ['a', 'Y'], ['n', 'A'], '#2f7de1');
+      rw(p, ['b', 'Y'], ['x', 'B'], '#f08c00');
+      rw(p, ['b', 'Y'], ['n', 'B'], '#f08c00');
+      rw(p, ['x', 'Y'], ['s', 'A'], '#16a34a');
+      rw(p, ['n', 'Y'], ['c', 'A'], '#9b59b6');
+      return p;
+    },
+  });
+  EX.push({
+    name: 'Logic · Majority vote: 3 inputs (Boolean expression)', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// The output Y is 1 when at least two of A, B, C are 1: Y = A·B + A·C + B·C.
+// Three AND gates find the pairs, a 3-input OR combines them.
+// Open the truth table (double-click the lamp): the simplified expression is worked out
+// from the table with the Quine–McCluskey method. Try changing a gate to see it change.`) };
+      add(p, 'a', 'logicin', [60, 80], 0, { label: 'A' }, 'IN1');
+      add(p, 'b', 'logicin', [60, 200], 0, { label: 'B' }, 'IN2');
+      add(p, 'c', 'logicin', [60, 320], 0, { label: 'C' }, 'IN3');
+      add(p, 'g1', 'gate', [240, 90], 0, { type: 'AND', inputs: 2 }, 'G1');
+      add(p, 'g2', 'gate', [240, 200], 0, { type: 'AND', inputs: 2 }, 'G2');
+      add(p, 'g3', 'gate', [240, 310], 0, { type: 'AND', inputs: 2 }, 'G3');
+      add(p, 'o', 'gate', [400, 200], 0, { type: 'OR', inputs: 3 }, 'G4');
+      add(p, 'y', 'logicout', [540, 200], 0, { label: 'Y' }, 'OUT1');
+      rw(p, ['a', 'Y'], ['g1', 'A'], '#2f7de1'); rw(p, ['b', 'Y'], ['g1', 'B'], '#f08c00');
+      rw(p, ['a', 'Y'], ['g2', 'A'], '#2f7de1'); rw(p, ['c', 'Y'], ['g2', 'B'], '#d62828');
+      rw(p, ['b', 'Y'], ['g3', 'A'], '#f08c00'); rw(p, ['c', 'Y'], ['g3', 'B'], '#d62828');
+      rw(p, ['g1', 'Y'], ['o', 'A'], '#16a34a'); rw(p, ['g2', 'Y'], ['o', 'B'], '#16a34a'); rw(p, ['g3', 'Y'], ['o', 'C'], '#16a34a');
+      rw(p, ['o', 'Y'], ['y', 'A'], '#9b59b6');
+      return p;
+    },
+  });
+  EX.push({
+    name: 'Logic · 4-bit counter: clock, hex display and timing diagram', build: () => {
+      const p = { parts: [], wires: [], code: LOGIC(`// A 2 Hz clock drives a 4-bit counter: it counts 0, 1, 2 … 15 and starts again,
+// one step on each rising edge of the clock. The hex display shows the count (0–F),
+// the lamps show the four bits Q0 (1) … Q3 (8).
+// The logic analyzer draws the timing diagram: CH1 = clock, CH2–CH5 = Q0–Q3 — each bit
+// runs at half the frequency of the one before. Switch CLR on to hold the counter at 0.`) };
+      add(p, 'clk', 'clock', [60, 160], 0, { hz: 2, label: 'CLK' }, 'CLK1');
+      add(p, 'clr', 'logicin', [60, 280], 0, { label: 'CLR' }, 'IN1');
+      add(p, 'cnt', 'counter4', [220, 210], 0, {}, 'U1');
+      add(p, 'hex', 'hexdisplay', [400, 120], 0, {}, 'HEX1');
+      ['Q0', 'Q1', 'Q2', 'Q3'].forEach((q, i) => add(p, 'l' + i, 'logicout', [400 + i * 60, 260], 0, { label: q }, 'OUT' + (i + 1)));
+      add(p, 'la', 'logicanalyzer', [180, 420], 0, { tdiv: 500, trig: 0 }, 'LA1');
+      rw(p, ['clk', 'Y'], ['cnt', 'CLK'], '#f2c200');
+      rw(p, ['clr', 'Y'], ['cnt', 'CLR'], '#d62828');
+      ['1', '2', '4', '8'].forEach((pin, i) => rw(p, ['cnt', 'Q' + i], ['hex', pin], '#2f7de1'));
+      [0, 1, 2, 3].forEach((i) => rw(p, ['cnt', 'Q' + i], ['l' + i, 'A'], '#16a34a'));
+      rw(p, ['la', 'CH1'], ['clk', 'Y'], '#f2c200');
+      [0, 1, 2, 3].forEach((i) => rw(p, ['la', 'CH' + (i + 2)], ['cnt', 'Q' + i], '#9b59b6'));
       return p;
     },
   });
@@ -2096,22 +2283,23 @@ void loop() {
   const CATS = [
     ['DC circuits', ['No code · Battery, switch and LED', 'Electronics · Zener voltage regulator']],
     ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing', 'Electronics · Data plotter: capacitor charging curve (save as CSV)']],
-    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
+    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Speaker: hear a function generator and an RC filter', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
     ['AC power & three-phase', ['AC power · Power factor and its correction (motor + capacitor)', 'AC power · Three-phase star (Y) load: balanced and unbalanced', 'AC power · Three-phase delta (Δ) motor: two-wattmeter method and phasors', 'AC power · Transformer 230 V → 12 V']],
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
+    ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
-    ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO R3 · Transistor motor driver (PWM speed)']],
+    ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
     ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
-    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
+    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Clap switch (sound sensor)', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
   ];
   const catOf = new Map();
   CATS.forEach(([cat, names]) => names.forEach((n) => catOf.set(n, cat)));
   for (const ex of EX) {
     ex.category = catOf.get(ex.name) || 'Other';
     // the heading already says what kind of circuit it is
-    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|AC power) · /, '');
+    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic|AC power) · /, '');
     if (ex.category === 'Other') console.warn('JumperCraft: example without a menu category:', ex.name);
   }
   WB.EXAMPLE_CATEGORIES = CATS.map(([c]) => c).concat(EX.some((e) => e.category === 'Other') ? ['Other'] : []);
