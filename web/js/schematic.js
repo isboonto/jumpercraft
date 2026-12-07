@@ -168,14 +168,19 @@
     const digital = (n) => ({ id: 'D' + n, name: (spec.pwm.includes(n) ? '~' : '') + 'D' + n, fn: fn['D' + n] });
     const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
     // sides; null = a small gap between pin groups
-    const top = ['VIN', '5V', '3V3', 'IOREF', 'AREF'].filter(has).map((id) => ({ id, name: id }));
-    const bottom = [{ id: 'GND', name: 'GND' }, { id: 'RESET', name: 'RESET' }].filter((q) => has(q.id));
+    const top = ['VBUS', 'VSYS', 'VIN', '5V', '3V3', 'IOREF', 'AREF', 'ADC_VREF', '3V3_EN'].filter(has).map((id) => ({ id, name: id }));
+    const bottom = [{ id: 'GND', name: 'GND' }, { id: 'RESET', name: 'RESET' }, { id: 'EN', name: 'EN' }, { id: 'RUN', name: 'RUN' }].filter((q) => has(q.id));
     const analog = range(0, spec.analogCount - 1).filter((i) => has('A' + i)).map((i) => ({ id: 'A' + i, name: 'A' + i, fn: fn['A' + i] }));
     const left = analog.slice();
     if (!i2cOnA && !mega && has('SDA')) left.push(null, { id: 'SDA', name: 'SDA' }, { id: 'SCL', name: 'SCL' });
     const right = [];
     const dTop = mega ? 21 : 13;
-    if (spec.esp32) { Object.assign(fn, spec.cyd7 ? { D43: 'TX', D44: 'RX', D19: 'SDA', D20: 'SCL' } : { D1: 'TX', D3: 'RX', D21: 'BL', D35: 'in' }); for (const n of range(0, 48)) if (has('D' + n)) right.push({ id: 'D' + n, name: 'IO' + n, fn: fn['D' + n] }); }
+    // GPIO-numbered boards (ESP32, Pico): every GPIO down the right, named IO12 / GP12
+    if (spec.esp32 || spec.gpioPrefix) {
+      Object.assign(fn, spec.schFn || (spec.cyd7 ? { D43: 'TX', D44: 'RX', D19: 'SDA', D20: 'SCL' } : { D1: 'TX', D3: 'RX', D21: 'BL', D35: 'in' }));
+      if (!(spec.schFn && spec.schFn.D13)) delete fn.D13;
+      for (const n of range(0, 48)) if (has('D' + n)) right.push({ id: 'D' + n, name: (spec.gpioPrefix || 'IO') + n, fn: fn['D' + n] });
+    }
     else for (const n of range(0, dTop)) { if (n === 8 || (mega && n === 14)) right.push(null); right.push(digital(n)); }
     if (mega) { bottom.push(null); for (const n of range(22, 53)) bottom.push(digital(n)); }
 

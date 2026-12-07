@@ -302,6 +302,13 @@
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
       </ul>
+      <h3>What's new in 1.2</h3>
+      <ul>
+        <li><b>Real ATmega mode</b> for the UNO R3, Nano and Mega 2560 (the menu above the sketch): the real compiled firmware runs on an emulated ATmega328P / ATmega2560, instruction by instruction (the open-source <b>avr8js</b> emulator). The desktop app compiles your sketch with the official Arduino compiler (arduino-cli, downloaded once on first use); on the web, run a <b>.hex file</b> from the Arduino IDE (Sketch → Export Compiled Binary). Pins, PWM, <code>tone()</code>, <code>analogRead</code>, interrupts on pins 2/3 and <code>Serial</code> are connected to the circuit. The quick simulation stays the default.</li>
+        <li><b>Share as a link</b> (File menu): the whole project is packed into a link — paste it into a chat, an LMS page or a worksheet, and whoever opens it gets their own copy in the web version. Nothing is uploaded.</li>
+        <li>Two new boards: <b>ESP32 DevKit V1</b> and <b>Raspberry Pi Pico</b>, each with an example.</li>
+        <li><b>Bill of materials</b> export (File → Export → Bill of materials, .csv): the parts list with quantities, ready for a spreadsheet or an order.</li>
+      </ul>
       <h3>What's new in 1.1</h3>
       <ul>
         <li>1.1.6: a tidier <b>schematic diagram</b> — resistors, capacitors, LEDs and diodes stand upright where that makes shorter, cleaner wires, a part going to ground has the ground symbol below it, the Arduino board is placed first with the other parts around it, and the drawing keeps the shape of the sheet (not a long strip or a tall column) and is centred, so it is printed bigger.</li>
@@ -424,7 +431,7 @@
         <li>Multimeter and 2-channel oscilloscope, wire auto-routing, Modulino modules, more sensors, live code checking with Arduino-style errors (including <code>#include</code>), copy/paste, touchpad zoom, and a Help menu.</li>
       </ul>
       <h3>How it works</h3>
-      <p>Circuits are solved with nodal analysis (the Rust <code>wb-core</code> crate), so voltages, currents and LED brightness are calculated, not faked. Circuits with capacitors or a function generator are stepped through time (BDF2 / Gear-2 integration, which keeps LC ringing accurate). Sketches are checked and translated from Arduino C++ and run against a virtual board in real time.</p>
+      <p>Circuits are solved with nodal analysis (the Rust <code>wb-core</code> crate), so voltages, currents and LED brightness are calculated, not faked. Circuits with capacitors or a function generator are stepped through time (BDF2 / Gear-2 integration, which keeps LC ringing accurate). Sketches are checked and translated from Arduino C++ and run against a virtual board in real time — or, in Real ATmega mode, compiled by the Arduino compiler and run on an emulated ATmega chip (avr8js by Wokwi, MIT License).</p>
       <h3>Good to know</h3>
       <p>This is a learning and prototyping aid, not the real Arduino compiler or hardware. Always double-check a real circuit before powering it.</p>
       <p class="muted small">Arduino, UNO and Modulino are trademarks of Arduino S.r.l.; JumperCraft is an independent project and is not affiliated with Arduino.</p>`,

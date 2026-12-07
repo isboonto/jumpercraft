@@ -618,6 +618,80 @@ void loop() {
   });
 
   EX.push({
+    name: 'Pico · potentiometer dims an LED (PWM)', build: () => {
+      const p = { parts: [], wires: [], code: `// Raspberry Pi Pico across the breadboard gap (Arduino-Pico core).
+// Turn the potentiometer: GP26 (A0) reads it, GP15 dims the red LED with PWM,
+// and the green on-board LED (GP25, LED_BUILTIN) blinks to show the loop is running.
+const int LED_PIN = 15;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(LED_BUILTIN, OUTPUT);
+}
+
+void loop() {
+  int raw = analogRead(A0);          // 0..1023 (10-bit, the core's default)
+  analogWrite(LED_PIN, raw / 4);     // 0..255
+  digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
+  Serial.print("A0 = ");
+  Serial.println(raw);
+  delay(200);
+}
+` };
+      breadboard(p);
+      // pins 1..20 in columns 1..20: the top row (VBUS … GP16) in row c, the bottom row (GP0 … GP15) in row h
+      add(p, 'board', 'board-pico', [BBX + 5, BBY + 50], 0, {}, 'U1');
+      wire(p, ['bb', 'a3'], ['bb', rail('TN', 3)], '#1f1f1f');        // GND → top − rail
+      wire(p, ['bb', 'a5'], ['bb', rail('TP', 5)], '#d62828');        // 3V3 → top + rail
+      ledUnit(p, 1, 22, 'red', 220);                                   // signal in at a22, cathode to the − rail
+      wire(p, ['bb', 'j20'], ['bb', 'a22'], '#f07a1a', [[hole('j20')[0], BBY + 165], [hole('a21')[0] + 5, BBY + 165], [hole('a21')[0] + 5, BBY + 30], [hole('a22')[0], BBY + 30]]); // GP15
+      add(p, 'pot', 'pot', hole('c28'), 0, { ohms: 10000, pos: 0.5 }, 'POT1');
+      wire(p, ['bb', 'a28'], ['bb', rail('TN', 28)], '#1f1f1f');
+      wire(p, ['bb', 'a30'], ['bb', rail('TP', 29)], '#d62828');
+      wire(p, ['bb', 'a29'], ['bb', 'a10'], '#f2c200', [[hole('a29')[0], BBY + 30], [hole('a10')[0], BBY + 30]]); // wiper → GP26 (A0)
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer', build: () => {
+      const p = { parts: [], wires: [], code: `// ESP32 DevKit V1: read a potentiometer with the 12-bit ADC and dim an LED with PWM.
+// GPIO34 is an input-only pin with an ADC: 0..4095 for 0..3.3 V.
+// The blue on-board LED (GPIO2, LED_BUILTIN) lights above half way.
+const int POT = 34;
+const int LED = 13;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED_BUILTIN, OUTPUT);
+}
+
+void loop() {
+  int raw = analogRead(POT);                     // 0..4095
+  analogWrite(LED, map(raw, 0, 4095, 0, 255));   // PWM on GPIO13
+  digitalWrite(LED_BUILTIN, raw > 2048);
+  Serial.printf("raw %4d = %.2f V\\n", raw, raw * 3.3 / 4095);
+  delay(200);
+}
+` };
+      breadboard(p);
+      // the DevKit is too wide for one breadboard (its rows are 1" apart): it sits beside it
+      add(p, 'board', 'board-esp32-devkit', [BX, BY + 40], 0, {}, 'U1');
+      ledUnit(p, 1, 5, 'blue', 220);
+      add(p, 'pot', 'pot', hole('f14'), 0, { ohms: 10000, pos: 0.5 }, 'POT1');
+      wire(p, ['bb', 'j14'], ['bb', rail('BN', 14)], '#1f1f1f');
+      wire(p, ['bb', 'j16'], ['bb', rail('BP', 16)], '#d62828');
+      wire(p, ['board', 'GND'], ['bb', rail('TN', 1)], '#1f1f1f');
+      wire(p, ['board', 'GND2'], ['bb', rail('BN', 1)], '#1f1f1f');
+      wire(p, ['board', '3V3'], ['bb', rail('BP', 2)], '#d62828');
+      wire(p, ['board', 'D13'], ['bb', 'a5'], '#2f7de1');             // PWM → LED
+      wire(p, ['bb', 'j15'], ['board', 'D34'], '#f2c200');             // wiper → GPIO34
+      return p;
+    },
+  });
+
+  EX.push({
     name: 'No code · Battery, switch and LED', build: () => {
       const p = { parts: [], wires: [], code: '// This circuit has no microcontroller.\n// Press "Start simulation" and click the slide switch.\n' };
       breadboard(p);
@@ -2214,7 +2288,7 @@ void loop() {
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
     ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
-    ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard']],
+    ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
     ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
