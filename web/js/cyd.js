@@ -433,15 +433,15 @@
     const chans = {};            // LEDC channel -> { res, pins:Set }
     const pinRes = {};           // pin -> PWM resolution (ledcAttach, core 3.x)
     const setDuty = (p, duty, res) => {
-      const n = rt.need(p), st = rt.pinState(n), max = Math.pow(2, res) - 1;
+      const n = rt.needOutput(p, 'ledcWrite'), st = rt.pinState(n), max = Math.pow(2, res) - 1;
       duty = WB.clamp(num(duty), 0, max);
       st.mode = 'OUTPUT'; st.tone = null;
       if (duty === 0) { st.duty = null; st.value = 0; } else if (duty >= max) { st.duty = null; st.value = 1; } else { st.duty = duty / max; st.value = 1; }
       rt.dirty();
     };
     api.ledcSetup = (ch, freq, res) => { chans[num(ch)] = { res: num(res) || 8, pins: new Set() }; return freq; };
-    api.ledcAttachPin = (p, ch) => { ch = num(ch); (chans[ch] = chans[ch] || { res: 8, pins: new Set() }).pins.add(num(p)); rt.need(p); };
-    api.ledcAttach = (p, freq, res) => { rt.need(p); pinRes[num(p)] = num(res) || 8; return true; };
+    api.ledcAttachPin = (p, ch) => { rt.needOutput(p, 'ledcAttachPin'); ch = num(ch); (chans[ch] = chans[ch] || { res: 8, pins: new Set() }).pins.add(num(p)); };
+    api.ledcAttach = (p, freq, res) => { rt.needOutput(p, 'ledcAttach'); pinRes[num(p)] = num(res) || 8; return true; };
     api.ledcAttachChannel = (p, freq, res, ch) => { api.ledcSetup(ch, freq, res); api.ledcAttachPin(p, ch); return true; };
     api.ledcDetach = (p) => { delete pinRes[num(p)]; return true; };
     api.ledcDetachPin = (p) => { for (const c of Object.values(chans)) c.pins.delete(num(p)); };

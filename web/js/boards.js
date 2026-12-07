@@ -472,7 +472,7 @@
           if (node < 0) continue;
           if (st.mode === 'OUTPUT') {
             // PWM frequency: tone() frequency, else ~490 Hz (980 Hz on pins 5/6 of AVR boards)
-            const freq = st.tone || (spec.avr && (name === 'D5' || name === 'D6') ? 980 : 490);
+            const freq = st.tone || st.pwmFreq || (spec.avr && (name === 'D5' || name === 'D6') ? 980 : 490);
             if (st.duty != null) els.push({ t: 'V', a: node, b: 0, v: spec.vcc, r: 25, duty: st.duty, freq, tag: 'pin:' + name });
             else els.push({ t: 'V', a: node, b: 0, v: st.value ? spec.vcc : 0, r: 25, tag: 'pin:' + name });
           } else if (st.mode === 'INPUT_PULLUP') els.push({ t: 'V', a: node, b: 0, v: spec.vcc, r: 35000, tag: 'pull:' + name });

@@ -146,6 +146,7 @@
     pwm: PICO_GP.slice(), gpioPrefix: 'GP',
     constants: { LED_BUILTIN: 25, PIN_LED: 25, SDA: 4, SCL: 5, A0: 26, A1: 27, A2: 28, A3: 29 },
     reserved: { 23: 'the power supply (SMPS mode)', 24: 'VBUS sensing', 29: 'measuring VSYS' },
+    vsysAdc: 29, // analogRead(A3) reads VSYS / 3
     serialPins: [null, null], serial1Pins: ['D1', 'D0'], i2c: { sda: 'D4', scl: 'D5' },
     schFn: { D0: 'TX', D1: 'RX', D4: 'SDA', D5: 'SCL', D26: 'A0', D27: 'A1', D28: 'A2' },
     pcb: '#1e7a3c', silk: '#f2f6f2',

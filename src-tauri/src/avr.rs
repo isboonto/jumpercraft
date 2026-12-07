@@ -18,6 +18,7 @@ const CLI_VERSION: &str = "1.6.0";
 const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COMPILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn tool_dir() -> Result<PathBuf, String> {
     let base = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
@@ -221,12 +222,14 @@ pub struct Compiled {
 pub async fn avr_compile(code: String, fqbn: String) -> Result<Compiled, String> {
     const BOARDS: [&str; 3] = ["arduino:avr:uno", "arduino:avr:nano:cpu=atmega328", "arduino:avr:mega:cpu=atmega2560"];
     if !BOARDS.contains(&fqbn.as_str()) {
-        return Err("unsupported board".into());
+        return Err("This board cannot be compiled for (only the UNO R3, Nano and Mega 2560).".into());
     }
     if code.len() > 1024 * 1024 {
-        return Err("The sketch is too long.".into());
+        return Err("The sketch is too long to compile (more than 1 MB of text).".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        // one build at a time: they share the build folder
+        let _one = COMPILE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tool_dir()?;
         if !installed(&dir) {
             return Err("arduino-cli is not installed yet.".into());

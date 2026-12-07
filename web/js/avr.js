@@ -45,6 +45,13 @@
     if (!seenEnd) throw new Error('The HEX file is incomplete (no end record).');
     return { prog: new Uint16Array(bytes.buffer), used };
   }
+  // Arduino builds start with the interrupt vector table, one 4-byte JMP per vector: 26 on the
+  // ATmega328P, 57 on the ATmega2560. Returns the count (0 if the file does not start that way).
+  function vectorCount(prog) {
+    let n = 0;
+    while (n < 60 && (prog[n * 2] & 0xfe0e) === 0x940c) n++;
+    return n;
+  }
 
   // ------------------------------------------------------------ chips
   // Arduino pin → [port letter, bit]
@@ -66,7 +73,7 @@
     const X = WB.AVR8;
     if (!mega) {
       return {
-        name: 'ATmega328P', flash: 32768, sram: 2048, pins: map328(),
+        name: 'ATmega328P', vectors: 26, flash: 32768, sram: 2048, pins: map328(),
         ports: { B: X.portBConfig, C: X.portCConfig, D: X.portDConfig },
         timers: [X.timer0Config, X.timer1Config, X.timer2Config],
         usart: X.usart0Config, adc: X.adcConfig,
@@ -83,8 +90,16 @@
     const INT = (index, iscOffset, interrupt) => ({ EICR: 0x6a, EIMSK: 0x3d, EIFR: 0x3c, index, iscOffset, interrupt });
     ports.E.externalInterrupts = [null, null, null, null, INT(4, 0, 0x0a), INT(5, 2, 0x0c)];
     const t0 = Object.assign({}, X.timer0Config, { compAInterrupt: 0x2a, compBInterrupt: 0x2c, ovfInterrupt: 0x2e, compPortA: P.B.PORT, compPinA: 7, compPortB: P.G.PORT, compPinB: 5, externalClockPort: P.D.PORT, externalClockPin: 7 });
-    const t1 = Object.assign({}, X.timer1Config, { captureInterrupt: 0x20, compAInterrupt: 0x22, compBInterrupt: 0x24, compCInterrupt: 0x26, ovfInterrupt: 0x28, OCRC: 0x8c, compPortA: P.B.PORT, compPinA: 5, compPortB: P.B.PORT, compPinB: 6, compPortC: P.B.PORT, compPinC: 7, externalClockPort: P.D.PORT, externalClockPin: 6 });
+    const C = { OCFC: 8, OCIEC: 8 }; // compare channel C (16-bit timers of the 2560)
+    const t1 = Object.assign({}, X.timer1Config, C, { captureInterrupt: 0x20, compAInterrupt: 0x22, compBInterrupt: 0x24, compCInterrupt: 0x26, ovfInterrupt: 0x28, OCRC: 0x8c, compPortA: P.B.PORT, compPinA: 5, compPortB: P.B.PORT, compPinB: 6, compPortC: P.B.PORT, compPinC: 7, externalClockPort: P.D.PORT, externalClockPin: 6 });
     const t2 = Object.assign({}, X.timer2Config, { compAInterrupt: 0x1a, compBInterrupt: 0x1c, ovfInterrupt: 0x1e, compPortA: P.B.PORT, compPinA: 4, compPortB: P.H.PORT, compPinB: 6 });
+    // timers 3, 4, 5: analogWrite on pins 5/2/3, 6/7/8 and 46/45/44; the Servo library uses timer 5
+    const t16 = (base, timsk, tifr, vec, port, clkPin) => Object.assign({}, X.timer1Config, C, {
+      captureInterrupt: vec, compAInterrupt: vec + 2, compBInterrupt: vec + 4, compCInterrupt: vec + 6, ovfInterrupt: vec + 8,
+      TIFR: tifr, TIMSK: timsk, TCCRA: base, TCCRB: base + 1, TCCRC: base + 2, TCNT: base + 4, ICR: base + 6, OCRA: base + 8, OCRB: base + 10, OCRC: base + 12,
+      compPortA: port.PORT, compPinA: 3, compPortB: port.PORT, compPinB: 4, compPortC: port.PORT, compPinC: 5, externalClockPort: port.PORT, externalClockPin: clkPin,
+    });
+    const t3 = t16(0x90, 0x71, 0x38, 0x3e, P.E, 6), t4 = t16(0xa0, 0x72, 0x39, 0x52, P.H, 7), t5 = t16(0x120, 0x73, 0x3a, 0x5c, P.L, 2);
     const SE = X.ADCMuxInputType.SingleEnded, R = X.ADCReference;
     const mux = { 0x1e: { type: X.ADCMuxInputType.Constant, voltage: 1.1 }, 0x1f: { type: X.ADCMuxInputType.Constant, voltage: 0 } };
     for (let i = 0; i < 8; i++) { mux[i] = { type: SE, channel: i }; mux[0x20 + i] = { type: SE, channel: 8 + i }; }
@@ -93,8 +108,8 @@
     for (let i = 0; i < 16; i++) adcPins['A' + i] = i;
     return {
       // avr8js puts SRAM after 0x100 bytes of registers; the 2560 has 0x200 (extended I/O), RAMEND 0x21FF
-      name: 'ATmega2560', flash: 262144, sram: 8192 + 0x100, pins: mapMega(), ports,
-      timers: [t0, t1, t2],
+      name: 'ATmega2560', vectors: 57, flash: 262144, sram: 8192 + 0x100, pins: mapMega(), ports,
+      timers: [t0, t1, t2, t3, t4, t5],
       usart: Object.assign({}, X.usart0Config, { rxCompleteInterrupt: 0x32, dataRegisterEmptyInterrupt: 0x34, txCompleteInterrupt: 0x36 }),
       adc, adcPins,
     };
@@ -108,6 +123,10 @@
       this.app = app; this.board = board; this.spec = spec; this.source = source || 'firmware';
       this.chip = chip(spec.layout === 'mega');
       const { prog } = parseHex(hexText, this.chip.flash);
+      const vec = vectorCount(prog), other = spec.layout === 'mega' ? 'an ATmega328P (Arduino UNO R3 or Nano)' : 'an ATmega2560 (Arduino Mega 2560)';
+      if ((this.chip.vectors === 57 && vec >= 26 && vec < 57) || (this.chip.vectors === 26 && vec >= 57)) {
+        throw new Error(`This firmware was built for ${other}, not for the ${spec.label} (${this.chip.name}). Choose the right board in the Arduino IDE (Tools → Board) and export the .hex again.`);
+      }
       const X = WB.AVR8;
       const cpu = (this.cpu = new X.CPU(prog, this.chip.sram));
       this.ports = {};
@@ -116,7 +135,7 @@
       this.usart = new X.AVRUSART(cpu, this.chip.usart, F);
       this.adc = new X.AVRADC(cpu, this.chip.adc);
       this.adc.avcc = this.adc.aref = spec.vcc || 5;
-      this.usart.onByteTransmit = (b) => app.serialOut(String.fromCharCode(b));
+      this.usart.onByteTransmit = (b) => { if (b !== 13) app.serialOut(String.fromCharCode(b)); }; // println ends lines with CR LF: the Serial Monitor takes LF
       this.rx = [];
       this.warned = new Set();
       this.running = true;
@@ -126,7 +145,7 @@
       this.pins = [];
       for (const [name, [port, bit]] of Object.entries(this.chip.pins)) {
         if (!this.ports[port] || !WB.worldPin(board, name)) continue;
-        this.pins.push({ name, port, bit, level: 0, last: 0, high: 0, toggles: 0, first: 0, edge: 0, prev: 0, fast: null });
+        this.pins.push({ name, port, bit, level: 0, last: 0, high: 0, toggles: 0, first: 0, edge: 0, prev: 0, fast: null, rise: 0, period: 0, servoUs: 0, servoAt: 0 });
       }
       const byPort = {};
       for (const p of this.pins) (byPort[p.port] = byPort[p.port] || []).push(p);
@@ -146,6 +165,12 @@
             if (p.level) p.high += now - p.last;
             if (!p.toggles) p.first = now;
             p.level = lv; p.last = now; p.prev = p.edge; p.edge = now; p.toggles++;
+            // servo signal: a 0.4–2.7 ms pulse every 10–40 ms (the Servo library: 544–2400 µs, 20 ms)
+            if (lv) { p.period = p.rise ? now - p.rise : 0; p.rise = now; }
+            else if (p.rise) {
+              const us = (now - p.rise) / 16;
+              if (us >= 400 && us <= 2700 && (!p.period || (p.period >= 160000 && p.period <= 640000))) { p.servoUs = us; p.servoAt = now; }
+            }
           }
           this.changed = true;
           if (input) { this.syncPins(); this.applyInputs(); }
@@ -154,6 +179,7 @@
         });
       }
       this.winStart = 0;
+      this.servos = {}; // pin name → {pin, angle}, shared with sim.servos (what the servo parts read)
       this.analogPins = Object.entries(this.chip.adcPins).filter(([n]) => WB.worldPin(board, n));
     }
     millis() { return (this.cpu.cycles / F) * 1000; }
@@ -234,6 +260,14 @@
         sim.pins[p.name] = { mode, value, duty, tone, explicit: true };
         dirty = true;
       }
+      // servos: the angle from the latest pulse (a servo keeps its position when the pulses stop)
+      for (const p of this.pins) {
+        if (!p.servoUs) continue;
+        const angle = Math.round(WB.clamp(((p.servoUs - 544) * 180) / (2400 - 544), 0, 180) * 10) / 10;
+        let s = this.servos[p.name];
+        if (!s) { s = this.servos[p.name] = { pin: p.name, angle }; sim.servos.push(s); dirty = true; }
+        else if (Math.abs(s.angle - angle) >= 0.5) { s.angle = angle; dirty = true; }
+      }
       if (dirty) this.app.markDirty();
     }
     // solved voltages → input pins and the ADC
@@ -255,5 +289,5 @@
     }
   }
 
-  WB.Avr = { parseHex, AvrRunner, supports: (spec) => !!(spec && spec.avr) };
+  WB.Avr = { parseHex, vectorCount, AvrRunner, supports: (spec) => !!(spec && spec.avr) };
 })(window.WB);
