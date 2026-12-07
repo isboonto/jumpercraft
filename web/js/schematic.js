@@ -354,16 +354,18 @@
       if (idx !== undefined && (idx === 0 || A.names.has(idx))) used.add(q.id);
     }
     let sym = SYMBOLS[p.type] ? SYMBOLS[p.type](p, def) : def.board ? boardSymbol(p, def) : boxSymbol(p, def, used);
-    if (rot) { if (!canTurn(sym)) return null; sym = turnSym(sym, rot); }
+    const turn = canTurn(sym);
+    if (rot) { if (!turn) return null; sym = turnSym(sym, rot); }
     let s = sym.body, x0 = 0, y0 = 0, x1 = sym.w, y1 = sym.h;
     const grow = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    const keepOut = [[0, 0, sym.w, sym.h]], terms = [], gnd = [];
+    const keepOut = [[0, 0, sym.w, sym.h]], terms = [], gnd = [], ends = [];
     // body extras (e.g. LED arrows) reach a little outside
     if (sym.ext) { grow(sym.ext[0], sym.ext[1]); grow(sym.ext[2], sym.ext[3]); }
     else { grow(-2, -12); grow(sym.w + 2, sym.h + 2); }
     for (const pin of sym.pins) {
       const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * STUB, ey = pin.y + dy * STUB;
       s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
+      ends.push([ex, ey]);
       keepOut.push([Math.min(pin.x, ex - dx * 10), Math.min(pin.y, ey - dy * 10), Math.max(pin.x, ex - dx * 10), Math.max(pin.y, ey - dy * 10)]);
       if (pin.num != null) s += T(pin.x + dx * 9, pin.y - 3, pin.num, { fs: 7, anchor: 'middle', fill: '#444' });
       grow(ex, ey);
@@ -409,7 +411,7 @@
       keepOut.push([sym.w / 2 - tW / 2, ty - 24, sym.w / 2 + tW / 2, ty + 3]);
       grow(sym.w / 2 - tW / 2, ty - 24); grow(sym.w / 2 + tW / 2, ty);
     }
-    return { svg: s, x0, y0, x1, y1, terms, keepOut, gnd, rot: rot || 0 };
+    return { svg: s, x0, y0, x1, y1, terms, keepOut, gnd, rot: rot || 0, ids: sym.pins.map((q) => q.id), ends, turn };
   }
 
   // Order of the parts list and of the label-mode rows: boards, chips, transistors, sources, the rest.
@@ -472,6 +474,7 @@
         if (score > bs) { bs = score; bi = i; }
       });
       const it = rest.splice(bi, 1)[0];
+      if (it.makeAlts) { it.alts = it.makeAlts(placedTerms); it.d = it.alts[0]; }
       let best = null;
       // every orientation the part can take (two-pin parts: horizontal, upright, either way round)
       for (const d of it.alts || [it.d]) {
@@ -527,6 +530,102 @@
     return placed;
   }
 
+  // ------------------------------------------------------------------ repeated chains
+  // A chain is two-pin parts in series (the nets between them join only those two pins), e.g. a
+  // board pin → resistor → LED → ground. Chains made of the same parts the same way round and
+  // ending on the same net (several LEDs with their resistors) are drawn as one block: side by
+  // side, every chain the same, so equal parts line up. The block is placed like one part; the
+  // order and direction of the chains are chosen when it is placed, from where their first nets
+  // already are on the sheet.
+  function chainBlocks(items, A) {
+    const two = new Map();
+    for (const it of items) if (it.d.turn) two.set(it.p.id, { it, nets: it.d.ids.map((id) => A.topo.nodeOf.get(it.p.id + ':' + id)) });
+    const pidOf = (k) => k.split(':')[0];
+    const linked = (net) => net !== undefined && (net === 0 || A.names.has(net));
+    const internal = (net) => {
+      if (!net || !A.names.has(net)) return false;
+      const m = A.members[net];
+      return m.length === 2 && pidOf(m[0]) !== pidOf(m[1]) && m.every((k) => two.has(pidOf(k)));
+    };
+    const done = new Set(), chains = [];
+    for (const [pid, t] of two) {
+      if (done.has(pid)) continue;
+      // the whole run this part belongs to
+      const run = [pid], seen = new Set(run);
+      for (let i = 0; i < run.length; i++) for (const net of two.get(run[i]).nets) if (internal(net)) for (const k of A.members[net]) if (!seen.has(pidOf(k))) { seen.add(pidOf(k)); run.push(pidOf(k)); }
+      run.forEach((q) => done.add(q));
+      if (run.length > 4) continue;
+      const startPid = run.find((q) => two.get(q).nets.filter(internal).length <= 1);
+      if (!startPid) continue; // a closed loop
+      const st = two.get(startPid);
+      let inIdx = internal(st.nets[0]) ? 1 : 0, cur = startPid;
+      const list = [];
+      for (;;) {
+        list.push({ pid: cur, it: two.get(cur).it, inIdx });
+        const out = two.get(cur).nets[1 - inIdx];
+        if (!internal(out)) break;
+        const nxt = A.members[out].map(pidOf).find((q) => q !== cur);
+        if (list.some((c) => c.pid === nxt)) break;
+        cur = nxt; inIdx = two.get(nxt).nets.indexOf(out);
+      }
+      if (list.length !== run.length) continue;
+      const head = two.get(list[0].pid).nets[list[0].inIdx], tail = two.get(cur).nets[1 - list[list.length - 1].inIdx];
+      if (!linked(head) || !linked(tail) || head === tail) continue;
+      chains.push({ list, head, tail });
+    }
+    // the chain ends at the net more chains share (ground first); the other end leads in
+    const ends = new Map();
+    for (const c of chains) for (const n of [c.head, c.tail]) ends.set(n, (ends.get(n) || 0) + 1);
+    const groups = new Map();
+    for (const c of chains) {
+      const flip = c.head === 0 || (c.tail !== 0 && (ends.get(c.head) > ends.get(c.tail) || (ends.get(c.head) === ends.get(c.tail) && c.head < c.tail)));
+      if (flip) { c.list.reverse(); c.list.forEach((x) => { x.inIdx = 1 - x.inIdx; }); [c.head, c.tail] = [c.tail, c.head]; }
+      const key = c.list.map((x) => x.it.p.type + ':' + x.it.d.ids[x.inIdx]).join('>') + '|' + c.tail;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+    }
+    return [...groups.values()].filter((g) => g.length >= 2);
+  }
+  // Draw a block of chains: 'u' = chains standing side by side, first part at the top; 'l' / 'r' =
+  // chains lying one above the other, first part on that side. `order` sorts the chains.
+  function drawBlock(group, A, dir, order) {
+    const ROT = { u: [90, 270], l: [0, 180], r: [180, 0] }[dir];
+    const step = { u: [0, 1], l: [1, 0], r: [-1, 0] }[dir];
+    const lay = order.map((c) => {
+      let cx = 0, cy = 0;
+      const mem = c.list.map((x) => {
+        const d = drawPart(x.it.p, PARTS[x.it.p.type], A, true, ROT[x.inIdx]);
+        const h = d.ends[x.inIdx], t = d.ends[1 - x.inIdx];
+        const m = { d, ox: cx - h[0], oy: cy - h[1] };
+        cx = m.ox + t[0] + 20 * step[0]; cy = m.oy + t[1] + 20 * step[1];
+        return m;
+      });
+      const b = mem.reduce((a, m) => union(a, [m.ox + m.d.x0, m.oy + m.d.y0, m.ox + m.d.x1, m.oy + m.d.y1]), [0, 0, 0, 0]);
+      return { mem, b };
+    });
+    // the same spacing between all chains
+    const across = dir === 'u' ? [0, 2] : [1, 3];
+    const lo = Math.max(...lay.map((l) => -l.b[across[0]])), hi = Math.max(...lay.map((l) => l.b[across[1]]));
+    const pitch = Math.ceil((lo + hi + 20) / 10) * 10;
+    const out = { svg: '', x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, terms: [], keepOut: [], gnd: [], rot: 0 };
+    lay.forEach((l, j) => {
+      const sx = dir === 'u' ? j * pitch : 0, sy = dir === 'u' ? 0 : j * pitch;
+      for (const m of l.mem) {
+        const ox = sx + m.ox, oy = sy + m.oy, d = m.d;
+        out.svg += `<g transform="translate(${ox},${oy})">${d.svg}</g>`;
+        out.x0 = Math.min(out.x0, ox + d.x0); out.y0 = Math.min(out.y0, oy + d.y0); out.x1 = Math.max(out.x1, ox + d.x1); out.y1 = Math.max(out.y1, oy + d.y1);
+        for (const t of d.terms) out.terms.push(Object.assign({}, t, { x: ox + t.x, y: oy + t.y, lead: m === l.mem[0] && t.net === order[j].head }));
+        for (const r of d.keepOut) out.keepOut.push([ox + r[0], oy + r[1], ox + r[2], oy + r[3]]);
+        out.gnd.push(...d.gnd);
+      }
+    });
+    // room on the leading side for the wires coming in: one grid row each, so they can step past
+    // one another instead of crossing (nothing else is placed there)
+    const pad = 10 * group.length;
+    if (dir === 'u') out.y0 -= pad; else if (dir === 'l') out.x0 -= pad; else out.x1 += pad;
+    return out;
+  }
+
   // ------------------------------------------------------------------ wire routing
   // A* on a 10 px grid over the placed sheet. Wires never enter a symbol, a pin stub, a text or
   // another net's pin; they never run along another net's wire and may cross it only straight
@@ -565,7 +664,7 @@
       const c = cell(it.ox + t.x, it.oy + t.y);
       blocked[c] = 0; term[c] = t.net; node[c] = t.net;
       if (!nets.has(t.net)) nets.set(t.net, []);
-      nets.get(t.net).push({ c, dir: DIRI[t.dir], x: it.ox + t.x, y: it.oy + t.y, d: t.dir });
+      nets.get(t.net).push({ c, dir: DIRI[t.dir], x: it.ox + t.x, y: it.oy + t.y, d: t.dir, lead: !!t.lead });
     }
     // route short nets first: they have the fewest good options
     const spread = (ts) => Math.max(...ts.map((t) => t.x)) - Math.min(...ts.map((t) => t.x)) + Math.max(...ts.map((t) => t.y)) - Math.min(...ts.map((t) => t.y));
@@ -622,7 +721,9 @@
             const nx = x + DIRS[nd][0], ny = y + DIRS[nd][1];
             if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
             const nc = ny * W + nx;
-            let cost = 1 + (nd !== d ? BEND : 0);
+            // wires into a block of chains bend as soon as they can, so side by side they nest
+            // like stairs instead of crossing (a tie-break only: never worth a longer wire)
+            let cost = 1 + (nd !== d ? BEND + (start.lead ? 1e-4 * f : 0) : 0);
             if (!inTree[nc]) {
               if (blocked[nc]) continue;
               if (term[nc] !== -1) continue;               // another pin (of any net) is not a pass-through
@@ -683,6 +784,22 @@
       const turned = [90, 270, 180].map((r) => drawPart(it.p, PARTS[it.p.type], A, true, r)).filter(Boolean);
       if (turned.length) it.alts = [it.d].concat(turned);
     }
+    let items = drawn;
+    if (mode === 'wires') {
+      const blocks = chainBlocks(drawn, A);
+      const inBlock = new Set();
+      for (const g of blocks) for (const c of g) for (const x of c.list) inBlock.add(x.pid);
+      items = drawn.filter((it) => !inBlock.has(it.p.id));
+      for (const g of blocks) {
+        const makeAlts = (placedTerms) => {
+          // chains in the order their first nets have on the sheet
+          const at = (c) => (placedTerms.get(c.head) || [])[0];
+          const by = (k) => g.slice().sort((a, b) => { const pa = at(a), pb = at(b); return (pa ? pa[k] : 1e9) - (pb ? pb[k] : 1e9) || natural(a.list[0].it.p.name, b.list[0].it.p.name); });
+          return [drawBlock(g, A, 'u', by('x')), drawBlock(g, A, 'l', by('y')), drawBlock(g, A, 'r', by('y'))];
+        };
+        items.push({ p: g[0].list[0].it.p, d: makeAlts(new Map())[0], makeAlts });
+      }
+    }
     const LIST_W = 250, M = 24;
     let content = '', cw = 1, ch = 1, failed = 0, check = null;
 
@@ -690,7 +807,7 @@
       // try a tight layout first; if some nets can't be wired, spread the parts out further
       let placed, R;
       for (const margin of [40, 60, 80]) {
-        const pl = placeParts(drawn.map((it) => ({ p: it.p, d: it.d, alts: it.alts })), margin);
+        const pl = placeParts(items.map((it) => ({ p: it.p, d: it.d, alts: it.alts, makeAlts: it.makeAlts })), margin);
         const r = routeAll(pl, A);
         if (!R || r.failed.size < R.failed.size) { placed = pl; R = r; }
         if (!R.failed.size) break;
