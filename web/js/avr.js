@@ -132,9 +132,15 @@
       for (const p of this.pins) (byPort[p.port] = byPort[p.port] || []).push(p);
       for (const k in byPort) {
         const list = byPort[k];
-        this.ports[k].addListener((value) => {
+        const port = this.ports[k], S = X.PinState;
+        port.addListener((value) => {
           const now = this.cpu.cycles;
+          let input = false;
           for (const p of list) {
+            // a pin the firmware just made an input (or gave a pull-up) reads the circuit at once
+            const ps = port.pinState(p.bit);
+            if ((ps === S.Input || ps === S.InputPullUp) && p.inState !== ps) input = true;
+            p.inState = ps === S.Input || ps === S.InputPullUp ? ps : null;
             const lv = (value >> p.bit) & 1;
             if (lv === p.level) continue;
             if (p.level) p.high += now - p.last;
@@ -142,6 +148,7 @@
             p.level = lv; p.last = now; p.prev = p.edge; p.edge = now; p.toggles++;
           }
           this.changed = true;
+          if (input) { this.syncPins(); this.applyInputs(); }
           // chips that react to clock edges (74HC595): every edge must reach the circuit
           if (this.app.clocked) { this.syncPins(); this.app.ensureSolved(); this.applyInputs(); }
         });
