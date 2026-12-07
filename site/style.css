@@ -40,6 +40,7 @@ h3 { font-size: 1.1rem; }
 .btn-ghost:hover { border-color: var(--accent); }
 .btn-big { font-size: 1.08rem; padding: .85em 1.6em; }
 .btn-small { padding: .45em 1em; font-size: .92rem; }
+.btn { white-space: nowrap; }
 
 /* GitHub Sponsors pink */
 .btn-sponsor { background: #2a1a24; border-color: #6e3a58; color: #f2a7cf; }
@@ -99,7 +100,7 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
 .grid4 { grid-template-columns: repeat(4, 1fr); }
 .card code { font-size: .9em; }
 .news { display: inline-flex; gap: 10px; align-items: center; margin: 0 0 22px; padding: 5px 14px 5px 5px; border-radius: 99px; border: 1px solid rgba(53, 185, 168, .35); background: rgba(53, 185, 168, .08); color: var(--text); font-size: .9rem; }
-.news b { background: var(--accent); color: #0b0e12; border-radius: 99px; padding: 2px 10px; font-size: .8rem; }
+.news b { white-space: nowrap; background: var(--accent); color: #0b0e12; border-radius: 99px; padding: 2px 10px; font-size: .8rem; }
 .news:hover { text-decoration: none; border-color: var(--accent); }
 
 /* boards */
@@ -147,4 +148,9 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
   .btn-big { width: 100%; justify-content: center; }
   .icon-btn span { display: none; }
   .nav-btns { gap: 8px; }
+  .nav-in { gap: 12px; }
+  .btn-small { padding: .45em .8em; }
+}
+@media (max-width: 420px) {
+  .brand span { display: none; }
 }
