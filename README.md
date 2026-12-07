@@ -1,4 +1,4 @@
-# JumperCraft 1.1
+# JumperCraft 1.2
 
 *Formerly called Wirebench (renamed in 1.0.0-beta.2, because that name was already in use).*
 
@@ -10,7 +10,7 @@ A free, offline breadboard designer and electronics simulator. Inspired by the b
 
 **In a browser, nothing to install:** open **https://isboonto.github.io/jumpercraft/app/** (the website, **https://isboonto.github.io/jumpercraft/**, has an *Open in your browser* button). The site is rebuilt by `.github/workflows/pages.yml` on every push to `main` that changes it: the landing page from the `site` folder, the app from the `web` folder. Run `node serve.js --site` to preview the same layout at http://localhost:8081.
 
-**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.1.6**. Take `JumperCraft_1.1.6_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
+**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.1.6**. Take `JumperCraft_1.1.6_x64-setup.exe` (or the `.msi`). **1.2.0 beta 1** (Real ATmega mode, share links, ESP32 DevKit and Raspberry Pi Pico, bill of materials) is there too, as a pre-release for testing. The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
 
 **Desktop app (Windows, native Rust):** run `target\release\jumpercraft.exe`. To build it yourself:
 
