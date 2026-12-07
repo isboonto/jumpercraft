@@ -209,6 +209,7 @@
       <div id="sketch-bar">
         <button id="btn-verify" data-cmd="verify" title="Verify: check the sketch for errors (Ctrl+R)"><b class="sb-ico">✓</b>Verify</button>
         <button id="btn-upload" data-cmd="upload" title="Upload: put the sketch on the board and run it. While the simulation runs, the board restarts with your new code (Ctrl+U)"><b class="sb-ico">→</b>Upload</button>
+        <div id="upload-progress" hidden title="Uploading the sketch to the board — click to skip"><span class="upl-label">Uploading…</span><div class="upl-bar"><div></div></div><span class="upl-pct">0%</span></div>
         <span id="code-pending" hidden>✎ Code changed — the board still runs the old code. Press <b>Upload</b> to use it.</span>
         <span id="engine-box" hidden>
           <select id="engine" title="How the board runs your sketch. Quick simulation: JumperCraft runs the sketch itself (fast, friendly errors). Real ATmega: the real compiled firmware runs on an emulated ATmega chip, instruction by instruction.">
