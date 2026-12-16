@@ -6,7 +6,7 @@
 (function (WB) {
   const G = 10;
   const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // E S W N
-  const COST = { step: 1, bend: 6, part: 14, overlap: 8, cross: 1.5 };
+  const COST = { step: 1, bend: 6, part: 14, overlap: 30, cross: 1.5 };
   const MARGIN = 160; // search area around the two pins (px)
 
   class Heap {
@@ -131,6 +131,19 @@
     return true;
   }
 
+  // Number of grid steps that a wire runs on top of the wires in occ.
+  function overlaps(ed, w, occ) {
+    const pts = ed.wirePoints(w) || [];
+    const on = (x, y, bit) => (occ.get(x + ',' + y) || 0) & bit;
+    let n = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i].map((v) => Math.round(v / G)), [x1, y1] = pts[i + 1].map((v) => Math.round(v / G));
+      if (y0 === y1) { for (let x = Math.min(x0, x1); x < Math.max(x0, x1); x++) if (on(x, y0, 1) && on(x + 1, y0, 1)) n++; }
+      else if (x0 === x1) for (let y = Math.min(y0, y1); y < Math.max(y0, y1); y++) if (on(x0, y, 2) && on(x0, y + 1, 2)) n++;
+    }
+    return n;
+  }
+
   // Route several wires one after another so each avoids the ones before it.
   function routeMany(app, wires) {
     const ed = app.editor;
@@ -153,6 +166,19 @@
           else if (x0 === x1) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) occ.set(x0 + ',' + y, (occ.get(x0 + ',' + y) || 0) | 2);
         }
       }
+    }
+    // A wire routed early can block the way out of a pin for a later one. Route those that still
+    // run on top of another wire again, now that all the others are in place.
+    for (let pass = 0; pass < 3; pass++) {
+      let better = false;
+      for (const w of order) {
+        const others = occupancy(app, ed, new Set([w.id])), was = overlaps(ed, w, others);
+        if (!was) continue;
+        const old = w.pts;
+        if (routeWire(app, w, { obs, occ: others }) && overlaps(ed, w, others) < was) better = true;
+        else w.pts = old;
+      }
+      if (!better) break;
     }
     return n;
   }
