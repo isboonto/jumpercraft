@@ -1079,22 +1079,26 @@ void loop() {
   delay(200);
 }
 `);
-      add(p, 'lcd', 'lcd', [420, 400], 0, { iface: 'parallel', color: 'green' }, 'LCD1');
-      add(p, 'rbl', 'resistor', [600, 470], 0, { ohms: 220 }, 'R1');
+      // The LCD stands above the board: D4–D7 are right over pins 5–2. Ground and 5 V run as two
+      // bars below the LCD's pins (ground at y = -70, 5 V at y = -50).
+      add(p, 'lcd', 'lcd', [130, -100], 0, { iface: 'parallel', color: 'green' }, 'LCD1');
+      add(p, 'rbl', 'resistor', [270, -30], 0, { ohms: 220 }, 'R1');
       const G = '#1f1f1f', R = '#d62828';
-      rw(p, ['lcd', 'VSS'], ['board', 'GND'], G);
-      rw(p, ['lcd', 'VDD'], ['board', '5V'], R);
-      rw(p, ['lcd', 'V0'], ['board', 'GND2'], G);
-      rw(p, ['lcd', 'RW'], ['lcd', 'VSS'], G);
-      rw(p, ['lcd', 'RS'], ['board', 'D12'], '#2f7de1');
-      rw(p, ['lcd', 'E'], ['board', 'D11'], '#f08c00');
-      rw(p, ['lcd', 'D4'], ['board', 'D5'], '#1f9e3a');
-      rw(p, ['lcd', 'D5'], ['board', 'D4'], '#1f9e3a');
-      rw(p, ['lcd', 'D6'], ['board', 'D3'], '#1f9e3a');
-      rw(p, ['lcd', 'D7'], ['board', 'D2'], '#1f9e3a');
-      rw(p, ['lcd', 'A'], ['rbl', '1'], R);
-      rw(p, ['rbl', '2'], ['lcd', 'VDD'], R);
-      rw(p, ['lcd', 'K'], ['lcd', 'VSS'], G);
+      // a wire along the given corners (moving a part later routes it again)
+      const pw = (a, b, color, pts) => { rw(p, a, b, color); const w = p.wires[p.wires.length - 1]; w.pts = pts || []; delete w.route; };
+      pw(['lcd', 'VSS'], ['board', 'GND3'], G);
+      pw(['lcd', 'VDD'], ['board', '5V'], R, [[140, -50], [0, -50], [0, 240], [150, 240]]);
+      pw(['lcd', 'V0'], ['lcd', 'VSS'], G, [[150, -70], [130, -70]]);
+      pw(['lcd', 'RW'], ['lcd', 'VSS'], G, [[170, -70], [130, -70]]);
+      pw(['lcd', 'RS'], ['board', 'D12'], '#2f7de1', [[160, -30], [150, -30]]);
+      pw(['lcd', 'E'], ['board', 'D11'], '#f08c00', [[180, -10], [160, -10]]);
+      pw(['lcd', 'D4'], ['board', 'D5'], '#1f9e3a');
+      pw(['lcd', 'D5'], ['board', 'D4'], '#1f9e3a');
+      pw(['lcd', 'D6'], ['board', 'D3'], '#1f9e3a');
+      pw(['lcd', 'D7'], ['board', 'D2'], '#1f9e3a');
+      pw(['lcd', 'A'], ['rbl', '1'], R);
+      pw(['rbl', '2'], ['lcd', 'VDD'], R, [[310, -50], [140, -50]]);
+      pw(['lcd', 'K'], ['lcd', 'VSS'], G, [[280, -70], [130, -70]]);
       return p;
     },
   });
