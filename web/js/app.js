@@ -172,28 +172,73 @@
       this.onChange = onChange;
       this.errLine = null; // the first error's line
       this.errLines = []; // every error line
-      this.ta.addEventListener('input', () => { this.clearError(); this.update(); this.onChange(); });
+      this.breakpoints = new Set(); // line numbers with a breakpoint (click a line number)
+      this.execLine = null;         // the line the debugger stopped at
+      this.ta.addEventListener('input', () => { this.moveBreakpoints(); this.clearError(); this.update(); this.onChange(); });
+      this.gutter.addEventListener('click', (e) => {
+        const d = e.target.closest('#gutter > div');
+        if (d) this.toggleBreakpoint([...this.gutter.children].indexOf(d) + 1);
+      });
       this.ta.addEventListener('scroll', () => this.sync());
       this.ta.addEventListener('keydown', (e) => this.key(e));
     }
     get value() { return this.ta.value; }
-    set value(v) { this.ta.value = v; this.clearError(); this.update(); this.ta.scrollTop = 0; }
+    set value(v) { if (v !== this.ta.value) { this.breakpoints.clear(); this.execLine = null; } this.ta.value = v; this.lastText = this.ta.value; this.clearError(); this.update(); this.ta.scrollTop = 0; }
     update() {
       this.hl.innerHTML = highlight(this.ta.value) + '\n';
       const n = this.ta.value.split('\n').length;
       let g = '';
       const bad = new Set(this.errLines);
-      for (let i = 1; i <= n; i++) g += `<div${bad.has(i) ? ' class="err"' : ''}>${i}</div>`;
+      for (let i = 1; i <= n; i++) {
+        const c = (bad.has(i) ? ' err' : '') + (this.breakpoints.has(i) ? ' bp' : '') + (this.execLine === i ? ' exec' : '');
+        g += `<div${c ? ` class="${c.trim()}"` : ''} title="${this.breakpoints.has(i) ? 'Remove the breakpoint' : 'Set a breakpoint: the sketch pauses before this line'}">${i}</div>`;
+      }
       this.gutter.innerHTML = g;
       this.sync();
     }
     sync() {
       this.hl.style.transform = `translate(${-this.ta.scrollLeft}px, ${-this.ta.scrollTop}px)`;
-      this.gutter.style.transform = `translateY(${-this.ta.scrollTop}px)`;
+      this.gutter.scrollTop = this.ta.scrollTop;
+      const ex = $('#exec-line');
+      ex.hidden = !this.execLine;
+      if (this.execLine) ex.style.top = 8 + (this.execLine - 1) * parseFloat(getComputedStyle(this.ta).lineHeight) - this.ta.scrollTop + 'px';
       if (this.errLines.length) {
         const lh = parseFloat(getComputedStyle(this.ta).lineHeight);
         [...this.errEl.children].forEach((d, k) => { d.style.top = 8 + (this.errLines[k] - 1) * lh - this.ta.scrollTop + 'px'; });
       }
+    }
+    toggleBreakpoint(line) {
+      if (this.breakpoints.has(line)) this.breakpoints.delete(line); else this.breakpoints.add(line);
+      this.lastText = this.ta.value;
+      this.update();
+      if (this.onBreakpoints) this.onBreakpoints(line);
+    }
+    get cursorLine() { return this.ta.value.slice(0, this.ta.selectionStart).split('\n').length; }
+    // After an edit: breakpoints below the changed lines move with their text
+    moveBreakpoints() {
+      const now = this.ta.value;
+      if (this.breakpoints.size || this.execLine) {
+        const a = (this.lastText || '').split('\n'), b = now.split('\n'), d = b.length - a.length;
+        if (d) {
+          let top = 0, end = 0;
+          const lim = Math.min(a.length, b.length);
+          while (top < lim && a[top] === b[top]) top++;
+          while (end < lim - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+          const move = (l) => (l <= top ? l : l > a.length - end ? l + d : l <= b.length - end ? l : 0); // 0: its line was deleted
+          this.breakpoints = new Set([...this.breakpoints].map(move).filter(Boolean));
+          if (this.execLine) this.execLine = move(this.execLine) || null;
+        }
+      }
+      this.lastText = now;
+    }
+    // The line the debugger stopped at (null: none); the view scrolls to it
+    showExec(line) {
+      this.execLine = line || null;
+      this.update();
+      if (!line) return;
+      const lh = parseFloat(getComputedStyle(this.ta).lineHeight), y = (line - 1) * lh;
+      if (y < this.ta.scrollTop || y > this.ta.scrollTop + this.ta.clientHeight - 2 * lh) this.ta.scrollTop = Math.max(0, y - this.ta.clientHeight / 3);
+      this.sync();
     }
     // Mark the error lines (a number or a list); the view scrolls to the first one.
     showError(lines, noScroll) {
@@ -290,6 +335,7 @@
         this.clearCodeStatus(); // the last result no longer matches the code
         this.syncCodePending();
       });
+      this.code.onBreakpoints = (line) => { this.syncBreakpoints(line); this.syncDebugUI(); };
       this.hiddenCats = new Set();
       try { this.hiddenCats = new Set(JSON.parse(localStorage.getItem('wirebench.hiddenCats') || '[]')); } catch (e) { /* storage unavailable */ }
       WB.applyIcons();
@@ -1114,6 +1160,10 @@
       // as in the Arduino IDE: Ctrl+R verify, Ctrl+U upload
       if (mod && !e.shiftKey && k === 'r') { e.preventDefault(); this.cmd('verify'); return; }
       if (mod && !e.shiftKey && k === 'u') { e.preventDefault(); this.cmd('upload'); return; }
+      // debugger: F8 pause / continue, F9 breakpoint, F10 step, F11 step into, Shift+F11 step out
+      if (e.key === 'F9' && el === this.code.ta && this.boardPart()) { e.preventDefault(); this.code.toggleBreakpoint(this.code.cursorLine); return; }
+      const dk = !mod && this.debugger && { F8: 'dbgPause', F10: 'dbgStep', F11: e.shiftKey ? 'dbgOut' : 'dbgInto' }[e.key];
+      if (dk) { e.preventDefault(); this.cmd(dk); return; }
       if (mod && e.key === 'Enter') { e.preventDefault(); this.cmd('run'); return; }
       if (mod && k === 'b') { e.preventDefault(); this.cmd(e.shiftKey ? 'toggleLeft' : 'togglePanel'); return; }
       // Undo / redo also from a settings box (number, slider, drop-down): the change is committed,
@@ -1264,6 +1314,10 @@
         case 'logCsv': this.saveLogCsv(); break;
         case 'verify': this.verify(); break;
         case 'upload': this.upload(); break;
+        case 'dbgPause': { const d = this.debugger; if (d) { if (d.paused) this.debugResume(); else { d.pause(); this.syncDebugUI(); } } break; }
+        case 'dbgStep': this.debugResume('over'); break;
+        case 'dbgInto': this.debugResume('into'); break;
+        case 'dbgOut': { const d = this.debugger; if (d && d.stack.length > 1) this.debugResume('out'); break; }
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
@@ -2139,7 +2193,7 @@
     // sample spacing the finest scope time base needs (500 points per screen).
     analogRequest() {
       const an = this.sim.analog;
-      const now = performance.now();
+      const now = this.sim.heldAt || performance.now(); // no time passes while the debugger holds the sketch
       an.elapsed = an.lastReal == null ? 0 : (now - an.lastReal) / 1000;
       an.lastReal = now;
       const topo = this.getTopo();
@@ -2337,7 +2391,7 @@
           else { lv.push(v > thr ? 1 : 0); pw.push(null); }
         }
         const buf = this.laBuffer(p, false);
-        const rt = this.runtime, base = rt ? rt.millis() : performance.now() - this.sim.t0;
+        const rt = this.runtime, base = rt ? rt.millis() : this.simNow();
         const prev = buf.ev.length ? buf.ev[buf.ev.length - 1].t : -Infinity;
         // no pause (delay / yield) since the last change: the sketch ran straight on, ~4 µs per call
         const burst = rt && buf.epoch === rt.lastYield && prev > -Infinity;
@@ -2351,7 +2405,7 @@
     captureScopes() {
       if (!this.results || this.results.analog) return;
       const topo = this.getTopo(), R = this.results;
-      const t = performance.now() - this.sim.t0;
+      const t = this.simNow();
       for (const p of this.project.parts) {
         const sdef = PARTS[p.type];
         if (!sdef || !sdef.scopeChannels) continue;
@@ -2379,7 +2433,7 @@
       if (!this.sim) return;
       const R = this.results, rt = this.runtime;
       if (rt && !rt.started) { this.sim.clock = 0; return; } // still compiling / loading the sketch
-      const t = (rt ? rt.millis() : performance.now() - this.sim.t0) / 1000;
+      const t = (rt ? rt.millis() : this.simNow()) / 1000;
       if (R && R.analog) { WB.Plotter.requestDraw(); return; }
       this.sim.clock = t;
       if (!R) return;
@@ -2445,16 +2499,23 @@
       }
       return { v: this.results.V[node], floating };
     }
+    // ms since the simulation started, without the time spent paused in the debugger
+    simNow() { return (this.sim.heldAt || performance.now()) - this.sim.t0; }
     frame() {
       requestAnimationFrame(this.frame);
-      if (this.sim) {
+      if (this.sim && this.sim.heldAt) {
+        // paused in the debugger: time stands still, but buttons and knobs still change the circuit
+        if (this.dirty) this.solveNow();
+        this.editor.applyVisuals();
+        this.renderWarnings();
+      } else if (this.sim) {
         // time-domain circuits (capacitors, function generators) advance every frame
         if (this.dirty || this.ticking || (this.results && this.results.analog)) this.solveNow();
         this.captureScopes();
         this.capturePlotters();
         this.editor.applyVisuals();
         this.renderWarnings(); // let held warnings expire even when nothing is being solved
-        const t = (performance.now() - this.sim.t0) / 1000;
+        const t = this.simNow() / 1000;
         const an = this.results && this.results.analog;
         // ⏱ simulation time reached: stop (the plot stays)
         const lim = this.project.simTime;
@@ -2481,11 +2542,13 @@
       }
       this.flushSerial();
     }
-    compile(apiNames) {
+    compile(apiNames, debug) {
       const b = this.boardPart();
-      const tr = WB.Sketch.transpile(this.code.value, apiNames, { board: b ? PARTS[b.type].board : null });
+      const tr = WB.Sketch.transpile(this.code.value, apiNames, { board: b ? PARTS[b.type].board : null, debug: !!debug });
       if (tr.error) return Promise.reject(tr.error);
-      return WB.Sketch.load(tr.js).then((r) => Object.assign(r, { tr }));
+      const load = (js, dbg) => WB.Sketch.load(js).then((r) => Object.assign(r, { tr, debug: dbg }));
+      // with the debugger's checks; if that version does not load, the plain one runs (and reports errors)
+      return debug && tr.debug ? load(tr.debug.js, tr.debug).catch(() => load(tr.js, null)) : load(tr.js, null);
     }
     // API names for the current board (used by Verify and the live checker)
     apiNamesFor() {
@@ -2581,7 +2644,7 @@
       this.runCode = this.code.value; // the sketch this run uses (for the "code changed" notice)
       const api = rt.makeApi();
       let compiled;
-      try { compiled = await this.compile(Object.keys(api)); }
+      try { compiled = await this.compile(Object.keys(api), true); }
       catch (err) { this.reportCompileError(err); this.stopSim(); return; }
       if (!this.sim || this.runtime !== rt) return;
       this.sketchUrl = compiled.url;
@@ -2589,10 +2652,94 @@
       { const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors'; st.title = ''; }
       if (!(await this.uploadProgress(spec, this.sketchBytes(this.code.value))) || this.runtime !== rt) return;
       this.log(`▶ Running on ${spec.label} (${spec.vcc} V logic) · circuit solver: ${WB.Native.kind}.`, 'ok');
+      if (compiled.debug) {
+        rt.dbg = new WB.Debug.Debugger(this, rt, compiled.debug, WB.STOP);
+        api.__dbg = rt.dbg.fn;
+      }
       let prog;
       try { prog = await compiled.factory(api); }
       catch (e) { this.onRuntimeError(e); return; }
+      if (rt.dbg) {
+        rt.dbg.globals = prog.globals;
+        this.debugger = rt.dbg;
+        this.syncBreakpoints();
+        this.syncDebugUI();
+      }
       rt.run(prog);
+    }
+    // ---------------- sketch debugger (web/js/debug.js; quick simulation only)
+    // Give the running sketch the breakpoints of the editor. One on a line without a statement
+    // (a comment, an empty line, a bracket) moves down to the next line that has one.
+    syncBreakpoints(clicked) {
+      const d = this.debugger;
+      if (!d || this.code.value !== this.runCode) return; // edited since the upload: the next upload takes them
+      const lines = new Set();
+      let gone = false;
+      for (const l of this.code.breakpoints) { const s = d.snap(l); if (s) lines.add(s); else gone = true; }
+      this.code.breakpoints = lines;
+      this.code.update();
+      d.setBreakpoints(lines);
+      if (gone && clicked) this.toast('There is no statement from this line on, so the sketch cannot pause here.');
+    }
+    onDebugPause(d) {
+      const now = performance.now();
+      this.ensureSolved(); // show the outputs as they are at this line
+      this.sim.heldAt = this.runtime.heldAt = now;
+      WB.Sound.stopAll();
+      document.body.classList.add('dbg-paused');
+      $('#sim-time').textContent = 'Paused';
+      this.showVariables(d);
+      this.syncDebugUI();
+      if (this.code.value === this.runCode) this.code.showExec(d.line); // last: the panels above change the editor's height
+    }
+    debugResume(mode) {
+      const d = this.debugger;
+      if (!d || !d.paused) return;
+      const rt = this.runtime, held = performance.now() - rt.heldAt;
+      rt.t0 += held; this.sim.t0 += held;
+      if (this.sim.ain) this.sim.ain.real += held;
+      if (this.sim.analog.lastReal != null) this.sim.analog.lastReal += held;
+      rt.heldAt = this.sim.heldAt = 0;
+      rt.lastYield = performance.now();
+      document.body.classList.remove('dbg-paused');
+      d.resume(mode);
+      // a step usually stops again at once: keep the old line and values until then (no flicker)
+      setTimeout(() => {
+        if (this.debugger !== d || d.paused) return;
+        this.code.showExec(null);
+        this.syncDebugUI();
+      }, mode ? 60 : 0);
+    }
+    syncDebugUI() {
+      const d = this.debugger, bar = $('#dbg-bar');
+      bar.hidden = !d;
+      $('#dbg-vars').hidden = !d || !d.paused;
+      if (!d) return;
+      const b = bar.querySelector('[data-cmd="dbgPause"]');
+      b.innerHTML = d.paused ? '▶ Continue' : '❚❚ Pause';
+      b.title = d.paused ? 'Let the sketch run on, to the next breakpoint (F8)' : 'Pause the sketch where it is now (F8)';
+      for (const c of ['dbgStep', 'dbgInto']) bar.querySelector(`[data-cmd="${c}"]`).disabled = !d.paused;
+      bar.querySelector('[data-cmd="dbgOut"]').disabled = !d.paused || d.stack.length < 2;
+      const at = d.stack.length ? ` in ${d.stack[d.stack.length - 1]}()` : '';
+      $('#dbg-state').textContent = d.paused ? `Paused ${d.inDelay ? 'during the delay on' : 'before'} line ${d.line}${at}${this.code.value !== this.runCode ? ' of the uploaded code' : ''}`
+        : d.want ? 'Pausing…' : d.mode ? 'Running this line…' : this.code.breakpoints.size ? 'Running to the next breakpoint' : 'Click a line number to set a breakpoint';
+    }
+    showVariables(d) {
+      const list = d.variables(), old = d.shown || new Map();
+      const row = (v) => `<tr class="${old.has(v.key) && old.get(v.key) !== v.text ? 'changed' : ''}"><td class="v-name">${WB.esc(v.name)}</td><td class="v-val">${WB.esc(v.text)}</td><td class="v-type">${WB.esc(v.type)}</td></tr>`;
+      const fn = d.stack[d.stack.length - 1] || '';
+      for (const v of list) v.key = (v.local ? fn + '.' : '') + v.name;
+      const part = (title, vars) => (vars.length ? `<tr class="v-head"><th colspan="3">${title}</th></tr>` + vars.map(row).join('') : '');
+      $('#dbg-vars').innerHTML = list.length
+        ? `<table>${part(`In ${WB.esc(fn)}()`, list.filter((v) => v.local))}${part('Global and static variables', list.filter((v) => !v.local))}</table>`
+        : '<p>This sketch has no variables to show here.</p>';
+      d.shown = new Map([...old, ...list.map((v) => [v.key, v.text])]);
+    }
+    closeDebugger() {
+      this.debugger = null;
+      document.body.classList.remove('dbg-paused');
+      if (this.code.execLine) this.code.showExec(null);
+      this.syncDebugUI();
     }
     // ---------------- upload, as on a real board
     // A rough program size for the quick simulation (only used for how long the upload takes)
@@ -2791,6 +2938,7 @@
     }
     async startAvr(b, spec) {
       const sim = this.sim;
+      if (this.code.breakpoints.size) this.log('Breakpoints and stepping work in the Quick simulation; Real ATmega mode runs without them.', 'info');
       // stands in for the runner while compiling (the app reads these)
       const wait = (this.runtime = { started: false, running: false, stop() {}, millis: () => 0, warnOnce() {}, onSolved() {}, serialInput() {} });
       let hex, source;
@@ -2822,6 +2970,7 @@
     stopSim() {
       WB.Flow.stop();
       if (this.runtime) this.runtime.stop();
+      this.closeDebugger();
       this.runtime = null;
       this.sim = null;
       this.results = null;
@@ -2841,6 +2990,7 @@
       this.log(`✗ Runtime error${line ? ' on line ' + line : ''}: ${msg}`, 'error');
       if (line) this.code.showError(line);
       if (this.runtime) this.runtime.running = false;
+      this.closeDebugger();
     }
     setRunUI(on) {
       const b = $('#btn-run');

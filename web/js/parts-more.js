@@ -168,7 +168,7 @@
     const s = spin.get(p.id) || { a: 0, t: now };
     const dt = Math.min(0.1, (now - s.t) / 1000);
     s.t = now;
-    const rps = vis ? vis.rps || 0 : 0;
+    const rps = vis && !(app.sim && app.sim.heldAt) ? vis.rps || 0 : 0;
     if (mode === 'shake') {
       const k = Math.min(1, Math.abs(rps));
       rot.setAttribute('transform', k > 0.02 ? `translate(${((Math.random() - 0.5) * 3 * k).toFixed(2)},${((Math.random() - 0.5) * 3 * k).toFixed(2)})` : '');

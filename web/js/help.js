@@ -90,6 +90,16 @@
         <li><b>Write the sketch.</b> Type Arduino code in the <b>Sketch</b> panel. The code is checked when you ask, as in the Arduino IDE (not while you type): every error is listed below the code with a hint, and its line turns red — click an error to go to its line. Press <b>✓ Verify</b> (${k('Ctrl+R')}) to check it, and <b>→ Upload</b> (${k('Ctrl+U')}) to put it on the board and run it — as in the Arduino IDE.</li>
         <li><b>Simulate.</b> Press <b>▶ Start simulation</b> (${k('Ctrl+Enter')}) — with a board in the circuit it first compiles and uploads the sketch (if there are errors, they are listed and the simulation does not start). While it runs, press buttons, flip switches and drag knobs or sensors on the canvas; output appears in the <b>Serial Monitor</b>. Hover any pin to read its voltage. The circuit is locked while simulating — stop it to edit. You can change the sketch while it runs, but the board keeps running the old code (the <b>Upload</b> button turns orange) until you press <b>→ Upload</b>, which restarts the board with the new code.</li>
       </ol>
+      <h3>Find mistakes with the debugger</h3>
+      <p>The debugger pauses your sketch, so you can watch it work line by line.</p>
+      <ul>
+        <li><b>Breakpoint:</b> click a <b>line number</b>. A red dot appears, and the sketch pauses <i>before</i> it runs that line. Click again to remove it. On a comment or an empty line, the dot moves to the next line with code.</li>
+        <li><b>Pause / Continue</b> (${k('F8')}) stops the sketch wherever it is, also during a <code>delay()</code>, and lets it run on.</li>
+        <li><b>Step</b> (${k('F10')}) runs one line. <b>Into</b> (${k('F11')}) also goes into your own functions, and <b>Out</b> (${k('Shift+F11')}) runs to the end of the function.</li>
+        <li><b>Variables:</b> while the sketch is paused, their values are listed below the code. Values that changed since the last stop are highlighted.</li>
+        <li>Time stands still while paused: <code>millis()</code> and the instruments wait too. You can still turn knobs and press buttons.</li>
+      </ul>
+      <p>The debugger works in the <b>Quick simulation</b>, not in Real ATmega mode.</p>
       <h3>Electronics without a microcontroller</h3>
       <p>You don't need a board: build a circuit from the <b>Instruments</b> and <b>Passive</b> parts and press <b>▶ Start simulation</b>. Try the examples under <b>DC circuits</b>, <b>Transients</b> and <b>AC circuits &amp; filters</b> in the Examples menu (RC filter, rectifier, capacitor charging).</p>
       <ul>
@@ -191,6 +201,10 @@
           ['Ctrl+Enter', 'Start / stop simulation'],
           ['Ctrl+R', 'Verify the sketch'],
           ['Ctrl+U', 'Upload the sketch (restarts the board with the new code)'],
+          ['F8', 'Debugger: pause / continue the sketch'],
+          ['F9', 'Debugger: set / remove a breakpoint on the line with the cursor (or click the line number)'],
+          ['F10', 'Debugger: run one line'],
+          ['F11 / Shift+F11', 'Debugger: step into a function / out of it'],
           ['Ctrl+B', 'Show / hide the code panel (the circuit is refitted to the new space)'],
           ['Ctrl+Shift+B', 'Show / hide the parts panel (◧ Parts: the parts list and the inspector on the left)'],
           ['Drag a category heading', 'Reorder the parts list (right-click a heading: move up / down / to top, or reset the order)'],
@@ -304,6 +318,7 @@
       </ul>
       <h3>What's new in 1.2</h3>
       <ul>
+        <li>Next version: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
         <li>1.2.2: <b>tidier wires</b> — auto-routed wires no longer run on top of each other, and the LCD 16×2 example has a shorter, clearer layout. New example: <i>I2C LCD 16×2: only 4 wires</i>, which also runs in Real ATmega mode.</li>
         <li>1.2.1: <b>I2C and SPI in Real ATmega mode</b> — the LCD 16×2 with the I2C backpack works with the real <code>LiquidCrystal_I2C</code> library (address 0x27), and a 74HC595 works with <code>SPI.transfer()</code>. A logic analyzer on SDA/SCL or MOSI/SCK shows the signals bit by bit. If nothing answers at an I2C address, a message tells you what to check.</li>
         <li><b>Real ATmega mode</b> for the UNO R3, Nano and Mega 2560 (the menu above the sketch): the real compiled firmware runs on an emulated ATmega328P / ATmega2560, instruction by instruction (the open-source <b>avr8js</b> emulator). The desktop app compiles your sketch with the official Arduino compiler (arduino-cli, downloaded once on first use); on the web, run a <b>.hex file</b> from the Arduino IDE (Sketch → Export Compiled Binary). Pins, PWM, <code>tone()</code>, servos, <code>analogRead</code>, interrupts on pins 2/3 and <code>Serial</code> are connected to the circuit. The quick simulation stays the default.</li>

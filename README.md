@@ -107,6 +107,7 @@ The function generator's COM and the scope's GND are earthed like real bench ins
 - Supported: `pinMode`, `digitalWrite/Read`, `analogRead/Write`, `analogReadResolution`, `delay`, `millis`, `micros`, `tone/noTone`, `map`, `constrain`, `random`, the bit helpers, `attachInterrupt`, `Serial` (print, println, printf, read, parseInt…), `String`, arrays, `#define`, `static` locals, `switch`, and range-for.
 - Libraries: `LiquidCrystal`, `LiquidCrystal_I2C`, `Adafruit_NeoPixel`, `Keypad`, `IRremote`, `SoftwareSerial` (talks to the Nextion display), `Servo`, `Arduino_LED_Matrix` / `ArduinoLEDMatrix` (`begin`, `loadFrame`, `renderBitmap`, `draw`, `loadSequence`/`play`, plus a `setPixel(x, y)` helper).
 - **Upload** (and Run) shows an upload progress bar for 1–3 seconds before the board starts, as with a real board; click the bar to skip it.
+- **Debugger** (Quick simulation): click a line number to set a breakpoint; Pause / Continue (F8), Step (F10), Into (F11) and Out (Shift+F11); the values of the variables are listed while the sketch is paused, and time (`millis()`, the circuit, the instruments) stands still.
 - UNO Q: `Monitor` works like `Serial`. `Bridge.provide("name", fn)` functions can be called from the Serial Monitor by typing `@name arg1 arg2`.
 - Errors point to the right line of your sketch, as you type and before running. The checks cover missing `;` and unbalanced brackets, misspelled or undeclared names (with a "did you mean" suggestion), and `#include` problems: a library that isn't available, wrong capitalization, a library that doesn't suit the selected board, or a library class used without its `#include`.
 - Supported `#include`s: `Servo.h`, `LiquidCrystal.h`, `LiquidCrystal_I2C.h`, `Wire.h`, `Adafruit_NeoPixel.h`, `Keypad.h`, `IRremote.h`, `SoftwareSerial.h`, `SPI.h`, `TFT_eSPI.h` + `XPT2046_Touchscreen.h` (CYD), `Arduino_GFX_Library.h` + `TAMC_GT911.h` (CYD 7"), `Arduino_LED_Matrix.h` (UNO Q, UNO R4 WiFi), `Modulino.h`, `Arduino_RouterBridge.h` (UNO Q), and standard headers such as `math.h`.
@@ -152,6 +153,7 @@ web/js/boards-more.js ESP32 DevKit V1 and Raspberry Pi Pico
 web/js/circuit.js     netlist builder + JavaScript fallback solver
 web/js/native.js      loads the Rust solver; desktop bridge
 web/js/sketch.js      Arduino C++ → JavaScript translator
+web/js/debug.js       sketch debugger: breakpoints, stepping, variables
 web/js/runtime.js     Arduino API (pins, Serial, Servo, LED matrix, …)
 web/js/avr.js         Real ATmega mode: Intel HEX loader, ATmega328P / 2560 set-up, firmware ↔ circuit pins
 web/js/vendor/        avr8js (MIT, Wokwi), bundled unchanged into one script

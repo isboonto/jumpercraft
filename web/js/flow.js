@@ -195,7 +195,7 @@
       if (!this.on || !this.app.sim) { this.stop(); return; }
       const dt = Math.min(0.1, (t - (this.t || t)) / 1000);
       this.t = t;
-      this.paint(dt);
+      if (!this.app.sim.heldAt) this.paint(dt); // the dots stand still while the debugger holds the sketch
       this.raf = requestAnimationFrame((tt) => this.frame(tt));
     },
     paint(dt) {

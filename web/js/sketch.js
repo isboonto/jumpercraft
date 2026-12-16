@@ -50,6 +50,7 @@
   let FLOATS = new Set(); // float / double variables and parameters (for integer division)
   let CHARS = new Set();   // char variables (stored as 1-character strings; arithmetic uses their code)
   let STRINGS = new Set(); // String variables and String arrays (for String methods that change the string)
+  let TYPES = {};          // variable name -> its C++ type, for the debugger's list of variables
   let REFFNS = new Map();  // user functions with reference parameters (int &x): name -> { idx, names }
 
   // Integer kinds, so stored values wrap like on the board (int is 16-bit on AVR boards such as the UNO R3).
@@ -290,7 +291,7 @@
       if (eq >= 0) { def = ' = ' + x.slice(eq + 1).trim(); x = x.slice(0, eq); }
       x = x.replace(/\[[^\]]*\]/g, '');
       const m = x.match(/([A-Za-z_]\w*)\s*$/);
-      if (m) DECLARED.add(m[1]);
+      if (m) { DECLARED.add(m[1]); TYPES[m[1]] = x.slice(0, m.index).replace(/&/g, ' ').replace(/\s+/g, ' ').trim(); }
       if (m && /\b(float|double)\b/.test(x)) FLOATS.add(m[1]);
       return (m ? m[1] : '_') + def;
     }).join(', ');
@@ -298,7 +299,7 @@
 
   const INT_TYPES = new Set(['short', 'int', 'long', 'byte', 'word', 'size_t', 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed']);
 
-  function convertDeclarators(body, type, vars, kind) {
+  function convertDeclarators(body, type, vars, kind, full) {
     const isClass = CLASSES.includes(type);
     const isInt = !!kind;
     return splitTop(body, ',').map((raw) => {
@@ -307,6 +308,7 @@
       const name = m[1], dimsRaw = m[2], ctor = m[3], init = m[4];
       DECLARED.add(name);
       if (type === 'float' || type === 'double') FLOATS.add(name);
+      TYPES[name] = (full || type) + dimsRaw.replace(/\s+/g, '');
       const dims = [...dimsRaw.matchAll(/\[([^\]]*)\]/g)].map((x) => x[1].trim() || '0');
       if (type === 'String') STRINGS.add(name);
       if (type === 'char' && !isInt && !dims.length) CHARS.add(name);
@@ -370,7 +372,7 @@
         const end = code.indexOf('\u0001', i + 1);
         const tag = code.slice(i + 1, end);
         const isStatic = tag[1] === 'S';
-        const [type, kind] = tag.slice(3).split('#');
+        const [type, kind, full] = tag.slice(3).split('#');
         let j = end + 1, d = 0;
         for (; j < code.length; j++) {
           const c = code[j];
@@ -383,8 +385,8 @@
         const colon = splitTop(body, ':');
         if (code[j] === ')' && colon.length === 2) {
           decl = 'let ' + colon[0].trim() + ' of ' + colon[1].trim(); // range-based for
-          DECLARED.add(colon[0].trim());
-        } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind);
+          DECLARED.add(colon[0].trim()); TYPES[colon[0].trim()] = full || type;
+        } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind, full);
         const pad = '\n'.repeat(Math.max(0, countNL(body) - countNL(decl)));
         if (isStatic && depth > 0) {
           hoisted.push(decl.replace(/\n/g, ' ') + ';');
@@ -753,6 +755,7 @@
     CHARS = new Set();
     STRINGS = new Set();
     REFFNS = new Map();
+    TYPES = {};
     let { code, lits } = protect(src.replace(/\r\n?/g, '\n'));
 
     // #include lines, then Arduino-style structure checks (brackets, semicolons)
@@ -831,7 +834,7 @@
       const isStatic = /\bstatic\b/.test(quals);
       const words = m.slice(pre.length + ind.length, m.length - sep.length).split(/\s+/).filter(Boolean);
       const kind = intKind(words);
-      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '\u0001';
+      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '\u0001';
     });
     const pd = processDecls(code);
     code = intAssignments(pd.code, pd.ints);
@@ -875,11 +878,23 @@
     const mainErrs = (needMain(opts.board) ? checkSetupLoop(src, userFns) : null) || [];
     if (idErrs.length || mainErrs.length) return fail(idErrs.concat(mainErrs));
 
-    code = code.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
+    const unlit = (c) => c.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
+    // The same program with the debugger's checks (see debug.js), for running it
+    let debug = null;
+    if (opts.debug && WB.Debug) {
+      try { debug = WB.Debug.instrument(code, TYPES); debug.types = TYPES; } catch (e) { debug = null; }
+    }
+    code = unlit(code);
 
     const header = `window.__wbFactory = function(__api){ const {${apiNames.join(',')}} = __api; return (async function(){ ${pd.hoisted.join(' ')}`;
-    const js = header + '\n' + code + `\n;return { setup: (typeof setup === 'function') ? setup : null, loop: (typeof loop === 'function') ? loop : null };\n})(); };`;
-    return { js, libs, userFns: [...userFns], lineOffset: 1 };
+    const wrap = (body, extra) => header + '\n' + body + `\n;return { setup: (typeof setup === 'function') ? setup : null, loop: (typeof loop === 'function') ? loop : null${extra || ''} };\n})(); };`;
+    const js = wrap(code);
+    if (debug) {
+      const st = pd.hoisted.map((h) => (h.match(/^(?:let|const)\s+([A-Za-z_]\w*)/) || [])[1]).filter(Boolean); // static locals
+      const names = [...new Set(debug.globals.concat(st))];
+      debug.js = wrap(unlit(debug.code), `, globals: () => ({${names.map((n) => n + ':()=>' + n).join(',')}})`);
+    }
+    return { js, debug, libs, userFns: [...userFns], lineOffset: 1 };
   }
 
   // Load the generated JS through a blob <script> so syntax errors report a line number.
