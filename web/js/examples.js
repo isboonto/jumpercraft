@@ -1104,6 +1104,50 @@ void loop() {
   });
 
   EX.push({
+    name: 'UNO R3 · I2C LCD 16×2: only 4 wires', build: () => {
+      const p = P('board-uno-r3', `#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+// An LCD with an I2C backpack needs only 4 wires: GND, VCC (5 V),
+// SDA to A4 and SCL to A5. Its I2C address is 0x27.
+// This sketch also runs in Real ATmega mode (the menu above the sketch).
+LiquidCrystal_I2C lcd(0x27, 16, 2);   // address, columns, rows
+
+byte heart[8] = { 0b00000, 0b01010, 0b11111, 0b11111, 0b01110, 0b00100, 0b00000, 0b00000 };
+
+void setup() {
+  lcd.init();
+  lcd.backlight();
+  lcd.createChar(0, heart);
+  lcd.setCursor(0, 0);
+  lcd.print("I2C: 4 wires ");
+  lcd.write(byte(0));
+}
+
+void loop() {
+  lcd.setCursor(0, 1);
+  lcd.print("Time: ");
+  lcd.print(millis() / 1000);
+  lcd.print(" s   ");
+  delay(200);
+}
+`);
+      add(p, 'lcd', 'lcd', [400, 200], 0, { iface: 'i2c', color: 'blue' }, 'LCD1');
+      // four level wires below the board and the LCD
+      const pw = (a, b, color, y) => {
+        rw(p, a, b, color);
+        const w = p.wires[p.wires.length - 1], at = (r) => WB.worldPin(p.parts.find((q) => q.id === r[0]), r[1]);
+        w.pts = [[at(a).x, y], [at(b).x, y]]; delete w.route;
+      };
+      pw(['lcd', 'GND'], ['board', 'GND2'], '#1f1f1f', 240);
+      pw(['lcd', 'VCC'], ['board', '5V'], '#d62828', 250);
+      pw(['lcd', 'SDA'], ['board', 'A4'], '#2f7de1', 260);
+      pw(['lcd', 'SCL'], ['board', 'A5'], '#f2c200', 270);
+      return p;
+    },
+  });
+
+  EX.push({
     name: 'UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', build: () => {
       const p = P('board-uno-r3', `#include <SoftwareSerial.h>
 
@@ -2294,7 +2338,7 @@ void loop() {
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
-    ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
+    ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · I2C LCD 16×2: only 4 wires', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
     ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Clap switch (sound sensor)', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
   ];
