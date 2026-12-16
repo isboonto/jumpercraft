@@ -334,11 +334,36 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
 /* ------------------------------------------------ code editor */
 #editor { flex: 1 1 55%; display: flex; min-height: 120px; background: var(--code-bg); position: relative; overflow: hidden; }
 #gutter {
-  width: 40px; flex: 0 0 40px; padding: 8px 6px 8px 0; text-align: right; color: var(--gutter-fg); font: 12.5px/19px var(--mono);
+  width: 40px; flex: 0 0 40px; padding: 8px 6px 40px 0; text-align: right; color: var(--gutter-fg); font: 12.5px/19px var(--mono);
   user-select: none; background: var(--gutter-bg); border-right: 1px solid var(--gutter-border); overflow: hidden;
 }
 #gutter > div { height: 19px; }
 #gutter .err { color: #fff; background: var(--stop); border-radius: 0 3px 3px 0; }
+/* debugger: breakpoints (click a line number), the line it stopped at, its buttons and variables */
+body:not(.no-board) #gutter > div { cursor: pointer; position: relative; }
+#gutter > div:hover { color: var(--text); }
+#gutter > div::before { content: ''; position: absolute; left: 4px; top: 5px; width: 9px; height: 9px; border-radius: 50%; }
+#gutter > div:hover::before { background: rgba(224, 72, 86, .4); }
+#gutter > .bp::before, #gutter > .bp:hover::before { background: #e04856; }
+#gutter > .exec { color: #1b1300; background: var(--accent2); border-radius: 0 3px 3px 0; font-weight: 700; }
+#exec-line { position: absolute; left: 0; right: 0; height: 19px; background: rgba(255, 176, 32, .22); border-left: 3px solid var(--accent2); pointer-events: none; }
+#exec-line[hidden], #dbg-bar[hidden], #dbg-vars[hidden] { display: none; }
+#dbg-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 10px; border-bottom: 1px solid var(--border); background: var(--head); font-size: 12px; }
+#dbg-bar button { padding: 3px 10px; font-size: 12px; }
+#dbg-bar button:disabled { opacity: .4; cursor: default; }
+#dbg-bar [data-cmd="dbgPause"] { min-width: 84px; font-weight: 600; }
+#dbg-state { color: var(--muted); }
+body.dbg-paused #dbg-state { color: var(--warn-text); font-weight: 600; }
+body.dbg-paused #console { max-height: 46px; } /* room for the variables */
+#dbg-vars { flex: 0 0 auto; max-height: min(220px, 26vh); overflow: auto; border-top: 1px solid var(--border); background: var(--console-bg); font: 12px/1.45 var(--mono); }
+#dbg-vars table { border-collapse: collapse; width: 100%; }
+#dbg-vars th { text-align: left; font: 600 11px/1.4 system-ui, sans-serif; color: var(--muted); padding: 5px 10px 2px; }
+#dbg-vars td { padding: 1px 10px; vertical-align: top; }
+#dbg-vars .v-val { width: 60%; word-break: break-word; }
+#dbg-vars .v-type { color: var(--muted); white-space: nowrap; text-align: right; }
+#dbg-vars .changed .v-val { color: var(--warn-text); font-weight: 700; }
+#dbg-vars p { margin: 0; padding: 6px 10px; color: var(--muted); }
+body.hide-sketch #dbg-bar, body.hide-sketch #dbg-vars { display: none; }
 #code-wrap { position: relative; flex: 1; overflow: hidden; }
 #hl, #code {
   margin: 0; padding: 8px 10px; font: 12.5px/19px var(--mono); white-space: pre; tab-size: 2; letter-spacing: 0;

@@ -22,6 +22,7 @@
   <link rel="preload" href="js/boards-more.js?v=1.2.2-0c77595c" as="script">
   <link rel="preload" href="js/circuit.js?v=1.2.2-0c77595c" as="script">
   <link rel="preload" href="js/native.js?v=1.2.2-0c77595c" as="script">
+  <link rel="preload" href="js/debug.js?v=1.2.2-0c77595c" as="script">
   <link rel="preload" href="js/sketch.js?v=1.2.2-0c77595c" as="script">
   <link rel="preload" href="js/runtime.js?v=1.2.2-0c77595c" as="script">
   <link rel="preload" href="js/vendor/avr8js.js?v=1.2.2-0c77595c" as="script">
@@ -220,15 +221,24 @@
           <button id="btn-hex" data-cmd="pickHex" title="Choose the .hex file to run (Arduino IDE: Sketch → Export Compiled Binary)">.hex…</button>
         </span>
       </div>
+      <div id="dbg-bar" hidden role="toolbar" aria-label="Debugger">
+        <button data-cmd="dbgPause">❚❚ Pause</button>
+        <button data-cmd="dbgStep" title="Run this line and stop at the next one (F10)">Step</button>
+        <button data-cmd="dbgInto" title="Like Step, but go into your own functions (F11)">Into</button>
+        <button data-cmd="dbgOut" title="Run to the end of this function and stop where it was called (Shift+F11)">Out</button>
+        <span id="dbg-state" aria-live="polite"></span>
+      </div>
       <div id="editor">
         <div id="gutter"></div>
         <div id="code-wrap">
           <div id="err-line"></div>
+          <div id="exec-line" hidden></div>
           <pre id="hl" aria-hidden="true"></pre>
           <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off"></textarea>
         </div>
         <div id="no-board-msg" hidden><b>No Arduino board in the circuit</b><span>Add a board from <b>Parts → Boards</b> to write a sketch.</span></div>
       </div>
+      <div id="dbg-vars" hidden aria-label="Variables"></div>
       <div id="console"></div>
       <div class="panel-head">
         <button class="sec-toggle" data-sec="serial" title="Hide / show the Serial Monitor">▾</button><span>Serial Monitor</span><span class="grow"></span>
@@ -278,6 +288,7 @@
   <script src="js/boards-more.js?v=1.2.2-0c77595c"></script>
   <script src="js/circuit.js?v=1.2.2-0c77595c"></script>
   <script src="js/native.js?v=1.2.2-0c77595c"></script>
+  <script src="js/debug.js?v=1.2.2-0c77595c"></script>
   <script src="js/sketch.js?v=1.2.2-0c77595c"></script>
   <script src="js/runtime.js?v=1.2.2-0c77595c"></script>
   <script src="js/vendor/avr8js.js?v=1.2.2-0c77595c"></script>

@@ -1443,7 +1443,7 @@
           return;
         }
         // One sample per frame (DC / PWM circuits without capacitors).
-        const now = performance.now() - app.sim.t0;
+        const now = app.simNow();
         const tc = digitalTrigger(data, tn, now, W);
         const end = tc === null ? now : tc + W / 2;
         for (const n of chans) {
@@ -1706,7 +1706,7 @@
       const ev = buf.ev, { x0, y0, w, lane, n } = LA;
       const W = (+p.props.tdiv || 1) * 10;
       const rt = app.runtime;
-      let now = buf.analog ? buf.tEnd : rt ? rt.millis() : performance.now() - app.sim.t0;
+      let now = buf.analog ? buf.tEnd : rt ? rt.millis() : app.simNow();
       now = Math.max(now, ev[ev.length - 1].t);
       // trigger: the latest edge on the trigger channel with a full screen after it (else the latest edge)
       const tc = (+p.props.trig || 0) - 1, fall = p.props.edge === 'fall';
