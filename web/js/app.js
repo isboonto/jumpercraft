@@ -137,6 +137,7 @@
   // uploaded anywhere. Opening such a link loads the project like opening a file (same checks).
   const SHARE_SITE = 'https://isboonto.github.io/jumpercraft/app/'; // where links from the desktop app point
   const SHARE_MAX = 4 * 1024 * 1024; // a link never unpacks to more than this
+  const AVR_LIBS = { 'LiquidCrystal_I2C.h': 'LiquidCrystal I2C' }; // Real ATmega · compile: header → Arduino library (src-tauri/src/avr.rs, LIBS)
   const BOM_METERS = new Set(['iprobe', 'wattmeter', 'pa3', 'phasor']); // AC-power meters: instruments, not parts to buy
   async function packShare(text) {
     const z = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
@@ -2230,7 +2231,7 @@
         const prev = buf.ev.length ? buf.ev[buf.ev.length - 1].t : -Infinity;
         // no pause (delay / yield) since the last change: the sketch ran straight on, ~4 µs per call
         const burst = rt && buf.epoch === rt.lastYield && prev > -Infinity;
-        const t = burst ? prev + 0.004 : Math.max(base, prev + 0.004);
+        const t = burst ? prev + 0.004 : Math.max(base, prev + (rt && rt.exactTime ? 0.00005 : 0.004));
         const before = buf.ev.length;
         this.laPush(buf, t, lv, pw);
         if (buf.ev.length !== before || !burst) buf.epoch = rt ? rt.lastYield : null;
@@ -2587,7 +2588,15 @@
       if (!(await this.ensureAvrTool(call))) throw { cancelled: true };
       this.log(`Compiling for ${spec.label} with arduino-cli…`, 'info');
       const t0 = performance.now();
-      const r = await call('avr_compile', { code, fqbn });
+      let r = await call('avr_compile', { code, fqbn });
+      // a library the simulator supports, missing from an older installation: offer to add it
+      const miss = !r.ok && /fatal error: ([\w.]+): No such file/.exec(r.log), lib = miss && AVR_LIBS[miss[1]];
+      if (lib && confirm(`This sketch needs the "${lib}" library, which is not installed yet.\n\nDownload it now from the Arduino library site (about 20 KB)? It goes into JumperCraft's own compiler folder; your Arduino IDE is not touched.`)) {
+        this.log(`Installing the ${lib} library…`, 'info');
+        await call('avr_lib_install', { name: lib });
+        this.log(`✓ The ${lib} library is installed.`, 'ok');
+        r = await call('avr_compile', { code, fqbn });
+      }
       if (!r.ok) throw this.gccErrors(r.log);
       const use = /Sketch uses (\d+) bytes \((\d+)%\)/.exec(r.log), ram = /Global variables use (\d+) bytes \((\d+)%\)/.exec(r.log);
       const warnings = [];
@@ -2609,7 +2618,7 @@
       const body = $('#modal-body'), dlg = $('#modal');
       body.innerHTML = `<h2>Install the Arduino compiler</h2>
         <p>Real ATmega mode compiles your sketch with the official Arduino compiler, <b>arduino-cli ${esc(st.version)}</b>, and runs the result on an emulated ATmega chip.</p>
-        <p class="muted small">JumperCraft downloads it once from GitHub (checked against its SHA-256 checksum), then the Arduino AVR boards with the AVR-GCC compiler and the Servo library: about 90 MB to download, about 370 MB on disk, in<br><code>${esc(st.dir)}</code><br>Your Arduino IDE and its libraries are not touched. It takes a minute or more, depending on your connection.</p>
+        <p class="muted small">JumperCraft downloads it once from GitHub (checked against its SHA-256 checksum), then the Arduino AVR boards with the AVR-GCC compiler and the Servo and I2C LCD libraries: about 90 MB to download, about 370 MB on disk, in<br><code>${esc(st.dir)}</code><br>Your Arduino IDE and its libraries are not touched. It takes a minute or more, depending on your connection.</p>
         <div class="avr-progress" hidden><div class="up-bar"><div style="width:0%"></div></div><p class="muted small avr-msg"></p></div>
         <div class="share-row" style="justify-content:flex-end"><button data-avr="cancel">Cancel</button><button class="primary" data-avr="go">Download and install</button></div>`;
       dlg.classList.remove('help', 'wide');
