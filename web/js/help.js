@@ -304,6 +304,7 @@
       </ul>
       <h3>What's new in 1.2</h3>
       <ul>
+        <li>1.2.1: <b>I2C and SPI in Real ATmega mode</b> — the LCD 16×2 with the I2C backpack works with the real <code>LiquidCrystal_I2C</code> library (address 0x27), and a 74HC595 works with <code>SPI.transfer()</code>. A logic analyzer on SDA/SCL or MOSI/SCK shows the signals bit by bit. If nothing answers at an I2C address, a message tells you what to check.</li>
         <li><b>Real ATmega mode</b> for the UNO R3, Nano and Mega 2560 (the menu above the sketch): the real compiled firmware runs on an emulated ATmega328P / ATmega2560, instruction by instruction (the open-source <b>avr8js</b> emulator). The desktop app compiles your sketch with the official Arduino compiler (arduino-cli, downloaded once on first use); on the web, run a <b>.hex file</b> from the Arduino IDE (Sketch → Export Compiled Binary). Pins, PWM, <code>tone()</code>, servos, <code>analogRead</code>, interrupts on pins 2/3 and <code>Serial</code> are connected to the circuit. The quick simulation stays the default.</li>
         <li><b>Share as a link</b> (File menu): the whole project is packed into a link — paste it into a chat, an LMS page or a worksheet, and whoever opens it gets their own copy in the web version. Nothing is uploaded.</li>
         <li>Two new boards: <b>ESP32 DevKit V1</b> and <b>Raspberry Pi Pico</b>, each with an example.</li>

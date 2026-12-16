@@ -327,7 +327,7 @@ start \"\" \"{}\"
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test, update_releases, update_download, update_install, avr::avr_tool_status, avr::avr_tool_install, avr::avr_compile])
+        .invoke_handler(tauri::generate_handler![open_project, startup_file, save_file, list_examples, open_examples_folder, open_url, self_test, update_releases, update_download, update_install, avr::avr_tool_status, avr::avr_tool_install, avr::avr_lib_install, avr::avr_compile])
         .run(tauri::generate_context!())
         .expect("error while running JumperCraft");
 }

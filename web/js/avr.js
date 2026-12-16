@@ -8,7 +8,10 @@
 // (OUTPUT HIGH/LOW, INPUT, INPUT_PULLUP), and pins that switch fast (PWM from analogWrite, tone())
 // are measured over 20 ms windows and passed to the circuit as a duty cycle and frequency. Input
 // pins and the ADC read the solved circuit voltages. Serial (USART0) goes to the Serial Monitor.
-// Everything else on the chip (I2C, SPI, timers 3–5) runs but is not connected to circuit parts.
+// I2C (the Wire library): the LCD's backpack answers at its address; its PCF8574 and HD44780 are
+// emulated byte by byte, so the real LiquidCrystal_I2C library drives it. SPI: the clock and data
+// pins switch bit by bit in the circuit, so a 74HC595 shifts and MISO reads the solved voltage.
+// A logic analyzer sees both buses. USART1–3 run but are not connected to circuit parts.
 (function (WB) {
   const F = 16e6;               // clock: 16 MHz on all three boards
   const SLICE = 16000;          // run 1 ms of CPU time between pin updates
@@ -69,6 +72,11 @@
     for (let i = 0; i < 8; i++) { m['A' + i] = ['F', i]; m['A' + (8 + i)] = ['K', i]; }
     return m;
   }
+  // I2C and SPI: the same registers on both chips, other interrupt vectors and pins
+  const BUS = {
+    328: { twi: 0x30, spi: 0x22, sda: 'A4', scl: 'A5', mosi: 'D11', miso: 'D12', sck: 'D13' },
+    2560: { twi: 0x4e, spi: 0x30, sda: 'D20', scl: 'D21', mosi: 'D51', miso: 'D50', sck: 'D52' },
+  };
   function chip(mega) {
     const X = WB.AVR8;
     if (!mega) {
@@ -76,7 +84,7 @@
         name: 'ATmega328P', vectors: 26, flash: 32768, sram: 2048, pins: map328(),
         ports: { B: X.portBConfig, C: X.portCConfig, D: X.portDConfig },
         timers: [X.timer0Config, X.timer1Config, X.timer2Config],
-        usart: X.usart0Config, adc: X.adcConfig,
+        usart: X.usart0Config, adc: X.adcConfig, bus: BUS[328],
         adcPins: { A0: 0, A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, A6: 6, A7: 7 },
       };
     }
@@ -111,9 +119,66 @@
       name: 'ATmega2560', vectors: 57, flash: 262144, sram: 8192 + 0x100, pins: mapMega(), ports,
       timers: [t0, t1, t2, t3, t4, t5],
       usart: Object.assign({}, X.usart0Config, { rxCompleteInterrupt: 0x32, dataRegisterEmptyInterrupt: 0x34, txCompleteInterrupt: 0x36 }),
-      adc, adcPins,
+      adc, adcPins, bus: BUS[2560],
     };
   }
+
+  // ------------------------------------------------------------ I2C devices
+  // The LCD's I2C backpack: a PCF8574 (8 output bits: P0 RS, P1 RW, P2 E, P3 backlight, P4–P7 data)
+  // in front of an HD44780 controller. Works on the state the LCD part draws (sim.lcd[id]).
+  class LcdBackpack {
+    constructor(st) {
+      this.st = st;
+      this.out = 0xff;     // the PCF8574 starts with all outputs high (backlight on)
+      this.four = false;   // the HD44780 starts in 8-bit mode
+      this.high = null;    // first half of a 4-bit transfer
+      this.addr = 0;       // display RAM address (second line from 0x40)
+      this.cg = null;      // character RAM address while custom characters are written
+    }
+    write(v) {
+      const fell = this.out & 4 && !(v & 4), was = this.out;
+      this.out = v;
+      this.st.bl = !!(v & 8);
+      if (!fell || was & 2) return; // data is taken when E falls (RW low)
+      const rs = was & 1, n = was & 0xf0;
+      if (!this.four) { this.exec(rs, n); return; } // D0–D3 are not connected
+      if (this.high === null) { this.high = n; return; }
+      const b = this.high | (n >> 4);
+      this.high = null;
+      this.exec(rs, b);
+    }
+    read() { return this.out; }
+    go(a) { this.addr = a & 0x7f; this.cg = null; this.st.cy = a & 0x40 ? 1 : 0; this.st.cx = (a & 0x3f) % 40; }
+    step(d) { // next address: 0x27 continues at 0x40 and 0x67 at 0x00
+      const st = this.st;
+      let x = st.cx + d, y = st.cy;
+      if (x > 39) { x = 0; y ^= 1; } else if (x < 0) { x = 39; y ^= 1; }
+      this.go((y ? 0x40 : 0) | x);
+    }
+    exec(rs, b) {
+      const st = this.st, dir = st.ltr ? 1 : -1;
+      if (rs) {
+        if (this.cg !== null) {
+          const n = this.cg >> 3, rows = (st.custom[n] || new Array(8).fill(0)).slice();
+          rows[this.cg & 7] = b & 31;
+          st.custom[n] = rows;
+          this.cg = (this.cg + dir) & 63;
+          return;
+        }
+        st.buf[st.cy][st.cx] = b < 16 ? b & 7 : b; // codes 8–15 repeat the 8 custom characters
+        this.step(dir);
+        if (st.auto) st.shift += dir;
+      } else if (b & 0x80) this.go(b);
+      else if (b & 0x40) this.cg = b & 63;
+      else if (b & 0x20) { this.four = !(b & 0x10); this.high = null; }
+      else if (b & 0x10) { const d = b & 4 ? 1 : -1; if (b & 8) st.shift -= d; else this.step(d); }
+      else if (b & 8) { st.disp = !!(b & 4); st.cur = !!(b & 2); st.blink = !!(b & 1); }
+      else if (b & 4) { st.ltr = !!(b & 2); st.auto = !!(b & 1); }
+      else if (b & 2) { this.go(0); st.shift = 0; }
+      else if (b & 1) { for (const r of st.buf) r.fill(32); this.go(0); st.shift = 0; st.ltr = true; }
+    }
+  }
+  const LCD_ADDR = 0x27;
 
   // ------------------------------------------------------------ runner
   // Takes the place of WB.Runtime while the simulation runs (same methods the app calls).
@@ -136,6 +201,8 @@
       this.adc = new X.AVRADC(cpu, this.chip.adc);
       this.adc.avcc = this.adc.aref = spec.vcc || 5;
       this.usart.onByteTransmit = (b) => { if (b !== 13) app.serialOut(String.fromCharCode(b)); }; // println ends lines with CR LF: the Serial Monitor takes LF
+      this.setupI2C();
+      this.setupSPI();
       this.rx = [];
       this.warned = new Set();
       this.running = true;
@@ -145,8 +212,11 @@
       this.pins = [];
       for (const [name, [port, bit]] of Object.entries(this.chip.pins)) {
         if (!this.ports[port] || !WB.worldPin(board, name)) continue;
-        this.pins.push({ name, port, bit, level: 0, last: 0, high: 0, toggles: 0, first: 0, edge: 0, prev: 0, fast: null, rise: 0, period: 0, servoUs: 0, servoAt: 0 });
+        this.pins.push({ name, port, bit, level: 0, last: 0, high: 0, toggles: 0, first: 0, edge: 0, prev: 0, fast: null, rise: 0, period: 0, servoUs: 0, servoAt: 0, ov: null });
       }
+      const pin = (n) => this.pins.find((p) => p.name === n) || null, bus = this.chip.bus;
+      this.sda = pin(bus.sda); this.scl = pin(bus.scl);
+      this.mosi = pin(bus.mosi); this.miso = pin(bus.miso); this.sck = pin(bus.sck);
       const byPort = {};
       for (const p of this.pins) (byPort[p.port] = byPort[p.port] || []).push(p);
       for (const k in byPort) {
@@ -183,6 +253,148 @@
       this.analogPins = Object.entries(this.chip.adcPins).filter(([n]) => WB.worldPin(board, n));
     }
     millis() { return (this.cpu.cycles / F) * 1000; }
+    // the logic analyzer stamps edges with the chip's own time (never "straight after the last call")
+    get lastYield() { return NaN; }
+    get exactTime() { return true; }
+    after(cycles, fn) { this.cpu.addClockEvent(fn, Math.max(1, Math.round(cycles))); }
+    // a bus edge that the circuit must see now
+    edges(set) {
+      for (const [p, v] of set) if (p) p.ov = v;
+      this.syncPins();
+      this.app.ensureSolved();
+      this.applyInputs();
+    }
+
+    // ---------------- I2C: the Wire library's hardware (TWI) as bus master
+    setupI2C() {
+      const X = WB.AVR8, twi = (this.twi = new X.AVRTWI(this.cpu, Object.assign({}, X.twiConfig, { twiInterrupt: this.chip.bus.twi }), F));
+      this.backpacks = new Map(); // LCD part id → LcdBackpack (keeps its state between messages)
+      this.talking = [];          // the devices that answered to the current address
+      this.nack = { addr: -1, n: 0 };
+      twi.eventHandler = {
+        start: () => this.i2cWave('start', 0, () => twi.completeStart()),
+        stop: () => { this.talking = []; this.i2cWave('stop', 0, () => twi.completeStop()); },
+        connectToSlave: (addr, write) => {
+          this.talking = this.i2cFind(addr);
+          const ok = this.talking.length > 0;
+          this.i2cNack(addr, ok);
+          this.i2cWave('byte', (((addr << 1) | (write ? 0 : 1)) << 1) | (ok ? 0 : 1), () => twi.completeConnect(ok));
+        },
+        writeByte: (v) => this.i2cWave('byte', (v << 1) | (this.talking.length ? 0 : 1), () => {
+          for (const d of this.talking) d.write(v);
+          this.lcdChanged = true;
+          twi.completeWrite(this.talking.length > 0);
+        }),
+        readByte: (ack) => {
+          const v = this.talking.reduce((a, d) => a & d.read(), 0xff); // open drain: a 0 wins
+          this.i2cWave('byte', (v << 1) | (ack ? 0 : 1), () => twi.completeRead(v));
+        },
+      };
+    }
+    i2cFind(addr) {
+      if (addr !== LCD_ADDR) return [];
+      const app = this.app, lcds = app.i2cDevices('lcd', { vcc: 'VCC', vmin: 4, pred: (p) => p.props.iface === 'i2c' });
+      return lcds.map((p) => {
+        let d = this.backpacks.get(p.id);
+        if (!d) {
+          const st = (app.sim.lcd[p.id] = { buf: [new Array(40).fill(32), new Array(40).fill(32)], cx: 0, cy: 0, disp: false, cur: false, blink: false, shift: 0, custom: {}, bl: true, ltr: true, auto: false });
+          this.backpacks.set(p.id, (d = new LcdBackpack(st)));
+        }
+        return d;
+      });
+    }
+    // Nothing answered: say so once the sketch keeps trying the same address (an I2C scanner,
+    // which tries each address once, gets no message).
+    i2cNack(addr, ok) {
+      const k = this.nack;
+      if (ok || k.addr !== addr) { k.addr = ok ? -1 : addr; k.n = ok ? 0 : 1; return; }
+      if (++k.n !== 4) return;
+      const hex = '0x' + addr.toString(16).toUpperCase().padStart(2, '0'), b = this.chip.bus;
+      this.warnOnce('i2c:' + addr, `I2C: no device answers at address ${hex}. ` + ((addr >= 0x20 && addr <= 0x27) || (addr >= 0x38 && addr <= 0x3f) // the usual LCD backpack addresses
+        ? `The LCD 16×2 answers at 0x27: set its Interface to I2C and wire GND, VCC (5 V), SDA (${b.sda}) and SCL (${b.scl}).`
+        : 'In Real ATmega mode the I2C part you can use is the LCD 16×2 with the I2C backpack (address 0x27); Modulino modules need the quick simulation.'));
+    }
+    // Takes the bus time of one step, then calls done(). With a logic analyzer on SDA or SCL the
+    // two lines also switch in the circuit. bits = 8 data bits and the acknowledge bit.
+    i2cWave(kind, bits, done) {
+      const half = F / this.twi.sclFrequency / 2;
+      if (!this.sda || !this.scl || !this.i2cWatched()) { this.after(half * (kind === 'byte' ? 18 : 2), done); return; }
+      const A = this.sda, C = this.scl, seq = [];
+      if (kind === 'start') seq.push([[A, 1]], [[C, 1]], [[A, 0]], [[C, 0]]);
+      else if (kind === 'stop') seq.push([[A, 0]], [[C, 1]], [[A, 1]]);
+      else for (let i = 8; i >= 0; i--) seq.push([[A, (bits >> i) & 1]], [[C, 1]], [[C, 0]]);
+      // SDA changes a quarter bit after SCL falls; SCL is high for half a bit
+      const gap = kind === 'byte' ? [half / 2, half / 2, half] : [half / 2];
+      let i = 0;
+      const next = () => {
+        if (i === seq.length) {
+          if (kind === 'stop') { A.ov = C.ov = null; this.changed = true; } // released: the pull-ups hold both lines high
+          done();
+          return;
+        }
+        this.after(gap[i % gap.length], () => { this.edges(seq[i++]); next(); });
+      };
+      next();
+    }
+    i2cWatched() {
+      const app = this.app, topo = app.getTopo();
+      if (this.watchTopo !== topo) {
+        this.watchTopo = topo;
+        const nodes = [this.sda, this.scl].map((p) => topo.nodeOf.get(this.board.id + ':' + p.name));
+        this.watched = app.project.parts.some((p) => p.type === 'logicanalyzer' && [1, 2, 3, 4, 5, 6, 7, 8].some((c) => { const n = topo.nodeOf.get(p.id + ':CH' + c); return n !== undefined && nodes.includes(n); }));
+      }
+      return this.watched;
+    }
+
+    // ---------------- SPI as bus master: MOSI and SCK switch in the circuit, MISO is read from it
+    setupSPI() {
+      const X = WB.AVR8, cpu = this.cpu, cfg = Object.assign({}, X.spiConfig, { spiInterrupt: this.chip.bus.spi });
+      const spi = (this.spi = new X.AVRSPI(cpu, cfg, F));
+      // switching SPI on gives SCK (idle level: CPOL) and MOSI to the SPI hardware; off gives them back
+      const hook = cpu.writeHooks[cfg.SPCR];
+      cpu.writeHooks[cfg.SPCR] = (value, old, addr, mask) => {
+        const r = hook(value, old, addr, mask);
+        const on = (value & 0x50) === 0x50;
+        if (this.sck && this.mosi) {
+          const sck = on ? (value >> 3) & 1 : null, mosi = on ? (this.mosi.ov === null ? 0 : this.mosi.ov) : null;
+          if (this.sck.ov !== sck || this.mosi.ov !== mosi) {
+            this.sck.ov = sck; this.mosi.ov = mosi; this.changed = true;
+            if (this.app.clocked) this.edges([]);
+          }
+        }
+        return r;
+      };
+      spi.onByte = (byte) => {
+        const misoBit = () => {
+          if (!this.miso) return 1;
+          return (cpu.data[this.chip.ports[this.miso.port].PIN] >> this.miso.bit) & 1;
+        };
+        const total = spi.transferCycles;
+        if (!spi.isMaster) return; // a slave waits for a clock that never comes
+        if (!this.app.clocked || !this.sck || !this.mosi) { // nothing in the circuit follows single bits
+          this.after(total, () => spi.completeTransfer(misoBit() ? 0xff : 0));
+          return;
+        }
+        const lsb = spi.dataOrder === 'lsbFirst', ctl = cpu.data[cfg.SPCR], idle = (ctl >> 3) & 1, late = (ctl >> 2) & 1;
+        const half = total / 16;
+        let i = 0, got = 0;
+        const out = () => [this.mosi, (byte >> (lsb ? i : 7 - i)) & 1];
+        const sample = () => { got |= misoBit() << (lsb ? i : 7 - i); };
+        // CPHA 0: data is set up first and read on the first clock edge; CPHA 1: set on the first, read on the second
+        const bit = () => {
+          this.edges(late ? [out(), [this.sck, idle ^ 1]] : [out()]);
+          this.after(half, () => {
+            sample();
+            this.edges([[this.sck, late ? idle : idle ^ 1]]);
+            this.after(half, () => {
+              if (!late) this.edges([[this.sck, idle]]);
+              if (++i < 8) bit(); else spi.completeTransfer(got);
+            });
+          });
+        };
+        bit();
+      };
+    }
     warnOnce(key, msg) { if (this.warned.has(key)) return; this.warned.add(key); this.app.log(msg, 'warn'); }
     start() {
       this.started = true;
@@ -211,6 +423,7 @@
           if (cpu.cycles - this.winStart >= WIN) this.measure();
           if (this.changed) this.syncPins();
         }
+        if (this.lcdChanged) { this.lcdChanged = false; this.app.markDirty(); } // redraw the LCD, once per step
       } catch (e) {
         this.running = false; clearInterval(this.timer);
         this.app.log(`✗ The emulated ${this.chip.name} stopped: ${e && e.message ? e.message : e}`, 'error');
@@ -219,7 +432,7 @@
       // how fast the emulation keeps up (shown once if it falls well behind)
       const done = (cpu.cycles - (target - dt * (F / 1000))) / (dt * (F / 1000) || 1);
       this.speed = 0.9 * this.speed + 0.1 * Math.min(1, done);
-      if (this.speed < 0.6 && performance.now() - this.app.sim.t0 > 3000) this.warnOnce('slow', `This computer emulates the ${this.chip.name} at about ${Math.round(this.speed * 100)} % of real time: millis(), delay() and PWM run in slow motion (the timing inside the chip stays correct).`);
+      if (this.speed < 0.6 && performance.now() - this.app.sim.t0 > 3000) this.warnOnce('slow', this.watched ? `The logic analyzer follows every edge on the I2C bus, so the board runs in slow motion (about ${Math.max(1, Math.round(this.speed * 100))} % of real time). The times it shows are the chip's own, so they stay correct.` : `This computer emulates the ${this.chip.name} at about ${Math.round(this.speed * 100)} % of real time: millis(), delay() and PWM run in slow motion (the timing inside the chip stays correct).`);
     }
     // end of a 20 ms window: pins that toggled at least twice per period count as a waveform
     measure() {
@@ -244,11 +457,15 @@
       if (!sim) return;
       let dirty = false;
       for (const p of this.pins) {
-        const ps = this.ports[p.port].pinState(p.bit);
+        let ps = this.ports[p.port].pinState(p.bit);
+        if (p.ov !== null) {
+          if (p === this.sda || p === this.scl) ps = p.ov ? S.InputPullUp : S.Low; // I2C: pulled up, or driven low
+          else if (ps === S.Low || ps === S.High) ps = p.ov ? S.High : S.Low;      // SPI: only pins set as outputs
+        }
         const out = ps === S.Low || ps === S.High;
         const mode = out ? 'OUTPUT' : ps === S.InputPullUp ? 'INPUT_PULLUP' : 'INPUT';
         let value = ps === S.High ? 1 : 0, duty = null, tone = null;
-        if (out && p.fast) {
+        if (out && p.fast && p.ov === null) {
           value = 1;
           duty = Math.round(p.fast.duty * 1000) / 1000;
           tone = Math.round(p.fast.freq);

@@ -6,7 +6,7 @@
 //                                         \data \downloads \user
 //
 // avr_tool_install downloads arduino-cli from its GitHub release (SHA-256 checked against the
-// release's checksum file), then installs the arduino:avr core and the Servo library, reporting
+// release's checksum file), then installs the arduino:avr core and the libraries in LIBS, reporting
 // progress to the window ("avr-tool-progress", then "avr-tool-done"). avr_compile builds a sketch
 // for the UNO R3, Nano or Mega and returns the Intel HEX file for the emulator (web/js/avr.js).
 
@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CLI_VERSION: &str = "1.6.0";
+// The libraries the simulator's parts can be used with (name@version for arduino-cli). An older
+// installation may lack some: avr_lib_install adds one when a sketch needs it.
+const LIBS: [&str; 2] = ["Servo", "LiquidCrystal I2C@1.1.2"];
 const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -185,7 +188,9 @@ fn install(window: &tauri::Window) -> Result<(), String> {
     run_logged(&dir, &["core", "update-index"], window, "Updating the board list…")?;
     run_logged(&dir, &["core", "install", "arduino:avr"], window, "Installing the Arduino AVR boards (compiler included)…")?;
     run_logged(&dir, &["lib", "update-index"], window, "Updating the library list…")?;
-    run_logged(&dir, &["lib", "install", "Servo"], window, "Installing the Servo library…")?;
+    for lib in LIBS {
+        run_logged(&dir, &["lib", "install", lib], window, "Installing the Servo and LCD libraries…")?;
+    }
     if !installed(&dir) {
         return Err("arduino-cli finished, but the AVR boards are not there.".into());
     }
@@ -207,6 +212,24 @@ pub fn avr_tool_install(window: tauri::Window) -> Result<(), String> {
         let _ = window.emit("avr-tool-done", Done { ok: r.is_ok(), error: r.err().unwrap_or_default() });
     });
     Ok(())
+}
+
+/// Add one of LIBS (by its name, without the version) to an existing installation.
+#[tauri::command]
+pub async fn avr_lib_install(window: tauri::Window, name: String) -> Result<(), String> {
+    let lib = LIBS.into_iter().find(|l| l.split('@').next() == Some(name.as_str())).ok_or("This library cannot be installed from here.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _one = COMPILE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tool_dir()?;
+        if !installed(&dir) {
+            return Err("arduino-cli is not installed yet.".into());
+        }
+        run_logged(&dir, &["lib", "install", lib], &window, "Installing the library…")?;
+        let _ = std::fs::remove_dir_all(dir.join("downloads"));
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
