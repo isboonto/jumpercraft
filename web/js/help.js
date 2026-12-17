@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.3.0';
+  WB.VERSION = '1.3.1';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -341,7 +341,7 @@
       </ul>
       <h3>What's new in 1.3</h3>
       <ul>
-        <li>Next version: <b>clearer simulation modes</b> — a note above the sketch says what Real ATmega mode can't do, and which parts of your circuit don't work in it, with a button back to the Quick simulation, and a new Help page, <i>Simulation modes</i>, compares the two. On the web, a link can open an example, and start it: add <code>#example=uno-r3-traffic-light&amp;run</code> to the app's address. The Arduino Mega now has its pins A6 and A7. Opening a project from a newer version says what this version can't read, before it opens.</li>
+        <li>1.3.1: <b>clearer simulation modes</b> — a note above the sketch says what Real ATmega mode can't do, and which parts of your circuit don't work in it, with a button back to the Quick simulation, and a new Help page, <i>Simulation modes</i>, compares the two. On the web, a link can open an example, and start it: add <code>#example=uno-r3-traffic-light&amp;run</code> to the app's address. The Arduino Mega now has its pins A6 and A7. Opening a project from a newer version says what this version can't read, before it opens.</li>
         <li>1.3.0: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
       </ul>
       <h3>What's new in 1.2</h3>
