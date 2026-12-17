@@ -24,6 +24,7 @@
       <a href="#features">Features</a>
       <a href="#boards">Boards</a>
       <a href="#get">Download</a>
+      <a href="#where">Compare</a>
       <a href="#support">Support</a>
     </nav>
     <div class="nav-btns">
@@ -52,7 +53,12 @@
         Download for Windows
       </a>
     </div>
-    <p class="fine">Runs in Chrome, Edge and Firefox. The Windows app works fully offline and updates itself.</p>
+    <p class="try"><span>Or try a running circuit:</span>
+      <a href="app/#example=uno-r3-traffic-light&amp;run">Traffic light</a>
+      <a href="app/#example=uno-q-potentiometer-dimmer-serial&amp;run">Knob that dims an LED</a>
+      <a href="app/#example=rc-low-pass-filter-function-generator-scope&amp;run">Filter on an oscilloscope</a>
+    </p>
+    <p class="fine">Windows, Mac, Linux and Chromebook: runs in Chrome, Edge and Firefox. The Windows app works fully offline and updates itself.</p>
     <figure class="shot shot-hero">
       <div class="shot-bar"><i></i><i></i><i></i></div>
       <img src="img/measure.webp" width="1600" height="1000" alt="JumperCraft in the dark theme: an Arduino UNO Q fades an LED on a breadboard while a multimeter and an oscilloscope show the PWM signal">
@@ -217,6 +223,28 @@
         <p class="fine">Take <code>JumperCraft_1.3.0_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section id="where" class="where">
+  <div class="wrap">
+    <h2 class="center">What works where</h2>
+    <p class="center muted">A mixed class is fine: students on any computer open the same circuits and run the same sketches. Only compiling for Real ATmega mode needs the Windows app.</p>
+    <div class="where-scroll">
+      <table>
+        <thead><tr><th></th><th>In the browser<small>Windows, Mac, Linux, Chromebook</small></th><th>Windows app</th></tr></thead>
+        <tbody>
+          <tr><th>Circuits, instruments and all 53 examples</th><td class="y">Yes</td><td class="y">Yes</td></tr>
+          <tr><th>Run Arduino sketches (Quick simulation)</th><td class="y">Yes</td><td class="y">Yes</td></tr>
+          <tr><th>Sketch debugger</th><td class="y">Yes</td><td class="y">Yes</td></tr>
+          <tr><th>Save and open project files</th><td class="y">Yes</td><td class="y">Yes</td></tr>
+          <tr><th>Open a share link</th><td class="y">Yes</td><td>Opens in the browser</td></tr>
+          <tr><th>Real ATmega mode<small>UNO R3, Nano, Mega 2560</small></th><td>With a <code>.hex</code> file from the Arduino IDE</td><td class="y">Compiles your sketch, or opens a <code>.hex</code> file</td></tr>
+          <tr><th>Without internet</th><td>No</td><td class="y">Yes<small>The compiler is downloaded once, on first use</small></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="center fine">On a Mac or Linux, the Arduino IDE makes the <code>.hex</code> file: <i>Sketch → Export Compiled Binary</i>.</p>
   </div>
 </section>
 

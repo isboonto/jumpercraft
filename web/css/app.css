@@ -158,6 +158,9 @@ dialog.help { max-width: 820px; }
 .help-body ol, .help-body ul { padding-left: 22px; margin: 6px 0; }
 .help-body kbd { background: var(--kbd-bg); border: 1px solid var(--hover-border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11.5px var(--mono); color: var(--kbd-fg); white-space: nowrap; }
 .help-body code { background: var(--inline-code-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font: 12px var(--mono); color: var(--inline-code-fg); }
+.help-body table.modes { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+.help-body table.modes th, .help-body table.modes td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; line-height: 1.45; }
+.help-body table.modes thead th { background: var(--head); }
 .help-body .cols { columns: 2 260px; column-gap: 28px; }
 .help-body .cols > div { break-inside: avoid; margin-bottom: 10px; }
 .help-body .tag { display: inline-block; background: var(--chip-bg); color: var(--chip-fg); border-radius: 10px; padding: 0 8px; font-size: 11px; margin-left: 4px; }
@@ -352,7 +355,10 @@ body:not(.no-board) #gutter > div { cursor: pointer; position: relative; }
 #dbg-bar button { padding: 3px 10px; font-size: 12px; }
 #dbg-bar button:disabled { opacity: .4; cursor: default; }
 #dbg-bar [data-cmd="dbgPause"] { min-width: 84px; font-weight: 600; }
+#dbg-bar.note button:not(.for-note), #dbg-bar:not(.note) .for-note { display: none; }
 #dbg-state { color: var(--muted); }
+#dbg-bar.note #dbg-state { flex: 1 1 100%; line-height: 1.4; }
+#dbg-bar.note #dbg-state b { color: var(--warn-text); font-weight: 600; }
 body.dbg-paused #dbg-state { color: var(--warn-text); font-weight: 600; }
 body.dbg-paused #console { max-height: 46px; } /* room for the variables */
 #dbg-vars { flex: 0 0 auto; max-height: min(220px, 26vh); overflow: auto; border-top: 1px solid var(--border); background: var(--console-bg); font: 12px/1.45 var(--mono); }

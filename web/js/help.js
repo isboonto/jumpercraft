@@ -7,6 +7,7 @@
 
   const TOPICS = [
     ['guide', 'Getting started'],
+    ['modes', 'Simulation modes'],
     ['shortcuts', 'Shortcuts'],
     ['parts', 'Parts & boards'],
     ['reference', 'Arduino functions'],
@@ -78,6 +79,28 @@
   }
 
   const pages = {
+    modes: () => `
+      <h2>Simulation modes</h2>
+      <p class="sub">There are two ways to run a sketch. Start with the Quick simulation; it is right for most lessons.</p>
+      <p>With an UNO R3, Nano or Mega 2560 you choose the mode in the menu above the sketch. Other boards always use the Quick simulation. The circuit, the instruments and the parts list are the same in both.</p>
+      <table class="modes">
+        <thead><tr><th></th><th>Quick simulation</th><th>Real ATmega mode</th></tr></thead>
+        <tbody>
+          <tr><th>What runs</th><td>JumperCraft runs your sketch itself</td><td>The real compiled firmware, on an emulated ATmega chip</td></tr>
+          <tr><th>Boards</th><td>All</td><td>UNO R3, Nano, Mega 2560</td></tr>
+          <tr><th>Debugger</th><td>Yes: breakpoints, stepping, variables</td><td>No</td></tr>
+          <tr><th>Error messages</th><td>Written for beginners, with hints</td><td>From the Arduino compiler (with a .hex file: none)</td></tr>
+          <tr><th>C++ and libraries</th><td>The common Arduino functions and the libraries in <b>Arduino functions</b>; no classes, pointers or templates of your own</td><td>Any sketch and library that compiles for the board. <i>Compile</i> has Servo, LiquidCrystal_I2C, Wire, SPI, EEPROM and SoftwareSerial; for others, make a .hex file in the Arduino IDE</td></tr>
+          <tr><th>Numbers</th><td><code>int</code> does not overflow</td><td>As on the chip: <code>int</code> overflows at 32767</td></tr>
+          <tr><th>Timing</th><td>Real time, to the millisecond</td><td>Exact to the clock cycle inside the chip (a slow computer runs it in slow motion)</td></tr>
+          <tr><th>Parts</th><td>All</td><td>All except the LCD with 16 pins (use the I2C one), NeoPixels, the Nextion display, Modulino modules, ultrasonic sensors and the IR receiver</td></tr>
+          <tr><th>Windows app</th><td>Yes</td><td>Compiles your sketch, or runs a .hex file</td></tr>
+          <tr><th>Web version</th><td>Yes</td><td>Runs a .hex file</td></tr>
+        </tbody>
+      </table>
+      <h3>Real ATmega mode without the Windows app</h3>
+      <p>On a Mac, Linux or any other computer, open the sketch in the Arduino IDE and choose <b>Sketch → Export Compiled Binary</b>. In the web version choose <b>Real ATmega · .hex file</b> above the sketch and open that file. After you change the sketch, export it again.</p>`,
+
     guide: () => `
       <h2>Getting started</h2>
       <p class="sub">Build a circuit on the breadboard, write a sketch, and simulate it — in six steps.</p>
@@ -99,7 +122,7 @@
         <li><b>Variables:</b> while the sketch is paused, their values are listed below the code. Values that changed since the last stop are highlighted.</li>
         <li>Time stands still while paused: <code>millis()</code> and the instruments wait too. You can still turn knobs and press buttons.</li>
       </ul>
-      <p>The debugger works in the <b>Quick simulation</b>, not in Real ATmega mode.</p>
+      <p>The debugger works in the <b>Quick simulation</b>, not in Real ATmega mode (see <b>Simulation modes</b>).</p>
       <h3>Electronics without a microcontroller</h3>
       <p>You don't need a board: build a circuit from the <b>Instruments</b> and <b>Passive</b> parts and press <b>▶ Start simulation</b>. Try the examples under <b>DC circuits</b>, <b>Transients</b> and <b>AC circuits &amp; filters</b> in the Examples menu (RC filter, rectifier, capacitor charging).</p>
       <ul>
@@ -318,6 +341,7 @@
       </ul>
       <h3>What's new in 1.3</h3>
       <ul>
+        <li>Next version: <b>clearer simulation modes</b> — a note above the sketch says what Real ATmega mode can't do, and which parts of your circuit don't work in it, with a button back to the Quick simulation, and a new Help page, <i>Simulation modes</i>, compares the two. On the web, a link can open an example, and start it: add <code>#example=uno-r3-traffic-light&amp;run</code> to the app's address.</li>
         <li>1.3.0: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
       </ul>
       <h3>What's new in 1.2</h3>

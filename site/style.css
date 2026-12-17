@@ -118,6 +118,22 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
 .get-card p { color: var(--muted); }
 .get-card .btn { margin-top: 6px; }
 
+.try { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; margin: 22px 0 0; font-size: .95rem; color: var(--muted); }
+.try a { border: 1px solid var(--border); background: var(--bg2); border-radius: 99px; padding: .35em 1em; color: var(--text); }
+.try a:hover { border-color: var(--accent); text-decoration: none; }
+
+/* what works where */
+.where { padding: 0 0 90px; scroll-margin-top: 80px; }
+.where > .wrap > .muted { max-width: 720px; margin: 0 auto; }
+.where-scroll { overflow-x: auto; max-width: 900px; margin: 30px auto 0; border: 1px solid var(--border); border-radius: 14px; }
+.where table { width: 100%; border-collapse: collapse; background: var(--bg2); font-size: .96rem; }
+.where th, .where td { padding: 13px 18px; text-align: left; border-top: 1px solid var(--border); vertical-align: top; }
+.where thead th { border-top: 0; background: var(--panel); color: var(--brand); }
+.where tbody th { font-weight: 500; color: var(--text); width: 38%; }
+.where td { color: #b9c1ce; }
+.where td.y::before { content: "✓ "; color: var(--accent); font-weight: 700; }
+.where small { display: block; color: var(--muted); font-weight: 400; font-size: .85rem; }
+
 /* support */
 .support { padding: 70px 0; background: linear-gradient(135deg, rgba(219, 97, 162, .10), rgba(53, 185, 168, .08)); border-top: 1px solid var(--border); }
 .support-in { display: grid; grid-template-columns: 1fr auto; gap: 48px; align-items: center; }
@@ -151,6 +167,8 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
   .btn-big { width: 100%; justify-content: center; }
   .icon-btn span { display: none; }
   .nav-btns { gap: 8px; }
+  .where th, .where td { padding: 10px; }
+  .where table { font-size: .9rem; }
   .nav-in { gap: 12px; }
   .btn-small { padding: .45em .8em; }
 }
