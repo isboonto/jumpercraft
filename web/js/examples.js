@@ -2160,6 +2160,8 @@ void loop() {
     ex.category = catOf.get(ex.name) || 'Other';
     // the heading already says what kind of circuit it is
     ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|AC power) · /, '');
+    // its name in a link to the web version (…/app/#example=uno-r3-traffic-light); the website uses these
+    ex.slug = ex.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     if (ex.category === 'Other') console.warn('JumperCraft: example without a menu category:', ex.name);
   }
   WB.EXAMPLE_CATEGORIES = CATS.map(([c]) => c).concat(EX.some((e) => e.category === 'Other') ? ['Other'] : []);

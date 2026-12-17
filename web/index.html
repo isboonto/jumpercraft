@@ -79,6 +79,7 @@
         <button data-cmd="helpMenu" title="Help (F1)">Help ▾</button>
         <div class="menu" id="help-menu">
           <button data-cmd="help:guide"><i data-ico="book"></i><span>Getting started</span><kbd>F1</kbd></button>
+          <button data-cmd="help:modes"><i data-ico="chip"></i><span>Simulation modes</span></button>
           <button data-cmd="help:shortcuts"><i data-ico="keyboard"></i><span>Keyboard &amp; mouse shortcuts</span></button>
           <hr>
           <button data-cmd="help:parts"><i data-ico="chip"></i><span>Parts &amp; boards</span></button>
@@ -227,6 +228,8 @@
         <button data-cmd="dbgInto" title="Like Step, but go into your own functions (F11)">Into</button>
         <button data-cmd="dbgOut" title="Run to the end of this function and stop where it was called (Shift+F11)">Out</button>
         <span id="dbg-state" aria-live="polite"></span>
+        <button data-cmd="engineQuick" class="for-note" title="Run the sketch in the Quick simulation, which has the debugger">Use Quick simulation</button>
+        <button data-cmd="engineHelp" class="for-note" title="What each mode can do">Compare</button>
       </div>
       <div id="editor">
         <div id="gutter"></div>

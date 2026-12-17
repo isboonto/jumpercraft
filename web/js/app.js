@@ -365,7 +365,11 @@
         if (f) this.askSaveChanges(`opening ${f.name.split(/[\\/]/).pop()}`).then((go) => { if (go) this.openProjectText(f.contents, f.name); });
       }).catch(() => {});
       // web: opened from a shared link (#p=…), now or later (a link pasted into the address bar)
-      if (!WB.isDesktop) { this.openSharedLink(); window.addEventListener('hashchange', () => this.openSharedLink()); }
+      if (!WB.isDesktop) {
+        const open = () => { this.openSharedLink(); this.openExampleLink(); };
+        open();
+        window.addEventListener('hashchange', open);
+      }
       requestAnimationFrame(() => this.editor.fit());
       WB.nativeReady.then(() => { this.refreshInspector(); this.markDirty(); });
       this.frame = this.frame.bind(this);
@@ -1283,6 +1287,8 @@
         case 'plotClear': WB.Plotter.clear(); break;
         case 'verify': this.verify(); break;
         case 'upload': this.upload(); break;
+        case 'engineQuick': { const s = $('#engine'); s.value = 'quick'; s.dispatchEvent(new Event('change')); break; }
+        case 'engineHelp': this.showHelp('modes'); break;
         case 'dbgPause': { const d = this.debugger; if (d) { if (d.paused) this.debugResume(); else { d.pause(); this.syncDebugUI(); } } break; }
         case 'dbgStep': this.debugResume('over'); break;
         case 'dbgInto': this.debugResume('into'); break;
@@ -1737,6 +1743,23 @@
       $('#modal').classList.remove('help', 'wide');
       $('#modal').showModal();
       inp.focus();
+    }
+    // A link to a built-in example: #example=<slug>, and &run to start it at once (the website's "Try it now")
+    async openExampleLink() {
+      const m = /^#example=([\w-]+)(&run\b)?/.exec(location.hash);
+      if (!m) return;
+      const ex = WB.EXAMPLES.find((x) => x.slug === m[1].toLowerCase());
+      const forget = () => history.replaceState(null, '', location.pathname + location.search); // a reload must not open it again
+      if (!ex) { forget(); this.toast('This link names an example that does not exist — pick one from the Examples menu.'); return; }
+      if (!(await this.askSaveChanges(`opening the example "${ex.name}"`))) return;
+      forget();
+      if (this.sim) this.stopSim();
+      this.loadProject(ex.build());
+      this.setDocName(ex.label.replace(/[\\/:*?"<>|]+/g, '-'));
+      this.markSaved();
+      this.editor.fit();
+      const b = this.boardPart();
+      if (m[2] && this.engineFor(b && PARTS[b.type].board) === 'quick') this.startSim(); // (a real-ATmega run would ask for a file first)
     }
     async openSharedLink() {
       // (anything after the code, such as a full stop pasted with the link, is ignored)
@@ -2577,9 +2600,24 @@
         this.syncDebugUI();
       }, mode ? 60 : 0);
     }
+    // Parts of this circuit that Real ATmega mode cannot run (their behaviour lives in the quick
+    // simulation's libraries and pulseIn), by label
+    quickOnlyParts() {
+      const only = (p) => ['neopixel', 'nextion', 'irrecv', 'hcsr04', 'ping'].includes(p.type) || PARTS[p.type].modulino || (p.type === 'lcd' && p.props.iface !== 'i2c');
+      return [...new Set(this.project.parts.filter((p) => PARTS[p.type] && only(p)).map((p) => (p.type === 'lcd' ? 'LCD 16×2 with 16 pins' : PARTS[p.type].label)))];
+    }
     syncDebugUI() {
       const d = this.debugger, bar = $('#dbg-bar');
-      bar.hidden = !d;
+      // Real ATmega mode has no debugger: say so where its buttons would be
+      const bp = this.boardPart(), real = this.engineFor(bp && PARTS[bp.type].board);
+      const note = !d && real !== 'quick';
+      bar.classList.toggle('note', note);
+      bar.hidden = !d && !note;
+      if (note) {
+        const off = this.quickOnlyParts();
+        $('#dbg-state').innerHTML = (real === 'hex' ? 'The board runs the .hex file, not the code below. No debugger in this mode.' : 'Real ATmega mode: no debugger.')
+          + (off.length ? ` <b>Does not work in this mode: ${WB.esc(off.join(', '))}.</b>` : '');
+      }
       $('#dbg-vars').hidden = !d || !d.paused;
       if (!d) return;
       const b = bar.querySelector('[data-cmd="dbgPause"]');
@@ -2656,6 +2694,7 @@
     syncEngineUI() {
       const b = this.boardPart(), spec = b && PARTS[b.type].board;
       $('#engine-box').hidden = !(spec && spec.avr);
+      this.syncDebugUI();
       $('#btn-hex').hidden = this.engine !== 'hex';
       $('#btn-hex').textContent = this.firmware ? this.firmware.name : '.hex…';
       $('#btn-hex').title = (this.firmware ? this.firmware.name + ' — click to choose another .hex file' : 'Choose the .hex file to run') + ' (Arduino IDE: Sketch → Export Compiled Binary)';
