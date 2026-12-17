@@ -322,7 +322,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.3</h3>
       <ul>
-        <li>Next version: <b>clearer simulation modes</b> — a note above the sketch says what Real ATmega mode can't do, and which parts of your circuit don't work in it, with a button back to the Quick simulation, and a new Help page, <i>Simulation modes</i>, compares the two. On the web, a link can open an example, and start it: add <code>#example=uno-r3-traffic-light&amp;run</code> to the app's address.</li>
+        <li>Next version: <b>clearer simulation modes</b> — a note above the sketch says what Real ATmega mode can't do, and which parts of your circuit don't work in it, with a button back to the Quick simulation, and a new Help page, <i>Simulation modes</i>, compares the two. On the web, a link can open an example, and start it: add <code>#example=uno-r3-traffic-light&amp;run</code> to the app's address. The Arduino Mega now has its pins A6 and A7.</li>
         <li>1.3.0: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
       </ul>
       <h3>What's new in 1.2</h3>
