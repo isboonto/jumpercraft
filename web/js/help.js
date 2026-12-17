@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.2.2';
+  WB.VERSION = '1.3.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -316,9 +316,12 @@
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
       </ul>
+      <h3>What's new in 1.3</h3>
+      <ul>
+        <li>1.3.0: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
+      </ul>
       <h3>What's new in 1.2</h3>
       <ul>
-        <li>Next version: a <b>sketch debugger</b> for the Quick simulation — click a line number to set a breakpoint, pause and run the sketch line by line, and see the values of your variables (see Getting started). Line numbers no longer disappear when you scroll down a long sketch.</li>
         <li>1.2.2: <b>tidier wires</b> — auto-routed wires no longer run on top of each other, and the LCD 16×2 example has a shorter, clearer layout. New example: <i>I2C LCD 16×2: only 4 wires</i>, which also runs in Real ATmega mode.</li>
         <li>1.2.1: <b>I2C and SPI in Real ATmega mode</b> — the LCD 16×2 with the I2C backpack works with the real <code>LiquidCrystal_I2C</code> library (address 0x27), and a 74HC595 works with <code>SPI.transfer()</code>. A logic analyzer on SDA/SCL or MOSI/SCK shows the signals bit by bit. If nothing answers at an I2C address, a message tells you what to check.</li>
         <li><b>Real ATmega mode</b> for the UNO R3, Nano and Mega 2560 (the menu above the sketch): the real compiled firmware runs on an emulated ATmega328P / ATmega2560, instruction by instruction (the open-source <b>avr8js</b> emulator). The desktop app compiles your sketch with the official Arduino compiler (arduino-cli, downloaded once on first use); on the web, run a <b>.hex file</b> from the Arduino IDE (Sketch → Export Compiled Binary). Pins, PWM, <code>tone()</code>, servos, <code>analogRead</code>, interrupts on pins 2/3 and <code>Serial</code> are connected to the circuit. The quick simulation stays the default.</li>
