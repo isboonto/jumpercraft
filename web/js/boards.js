@@ -58,12 +58,13 @@
     return pins;
   }
   // Mega 2560: the UNO headers (same positions, so UNO shields fit), plus the COMMUNICATION
-  // header (14..21) after pin 0, A8..A15 after A7, and the double row 22..53 at the right end
+  // header (14..21) after pin 0, A6 and A7 after A5, A8..A15 after a gap, and the double row 22..53 at the right end
   // (5 V on top, GND at the bottom).
   const MEGA_DBL = { x0: 370, x1: 380, y0: 20 };
   function megaPins() {
     const pins = unoPins().map((p) => Object.assign({}, p, p.id === 'D2' || p.id === 'D3' || p.id === 'D4' || p.id === 'D7' || p.id === 'D8' || p.id === 'D12' || p.id === 'D13' ? { short: '~' + p.id.slice(1) } : {}));
     for (let i = 0; i < 8; i++) pins.push({ id: 'D' + (14 + i), x: 280 + i * 10, y: 10, short: DLBL['D' + (14 + i)], side: 'top' });
+    for (const i of [6, 7]) pins.push({ id: 'A' + i, x: 180 + i * 10, y: 200, short: 'A' + i, side: 'bot' });
     for (let i = 8; i < 16; i++) pins.push({ id: 'A' + i, x: 270 + (i - 8) * 10, y: 200, short: 'A' + i, side: 'bot' });
     const { x0, x1, y0 } = MEGA_DBL;
     pins.push({ id: '5V_1', x: x0, y: y0, short: '5V', side: 'dblL' }, { id: '5V_2', x: x1, y: y0, short: '5V', side: 'dblR' });

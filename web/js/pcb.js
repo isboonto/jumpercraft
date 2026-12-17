@@ -23,23 +23,39 @@
   PCB.RULES = { trace: 0.5, clearance: 0.25, via: 1.0, viaDrill: 0.5, edge: 0.5, pad: 1.8, drill: 1.0 };
 
   // ---------------------------------------------------------------- shields
-  // Arduino UNO R3 shield: 68.58 × 53.34 mm; header pin centres in mils from the board's
-  // lower-left corner (the R3 headers, with the 0.16" step between D7 and D8).
-  // Check against Arduino's official drawing before ordering boards.
-  const UNO_HDR = {
-    // power header (y = 100 mil)
-    IOREF: [1200, 100], RESET: [1300, 100], '3V3': [1400, 100], '5V': [1500, 100], GND: [1600, 100], GND2: [1700, 100], VIN: [1800, 100],
-    A0: [2000, 100], A1: [2100, 100], A2: [2200, 100], A3: [2300, 100], A4: [2400, 100], A5: [2500, 100],
-    // digital headers (y = 2000 mil)
-    D0: [2600, 2000], D1: [2500, 2000], D2: [2400, 2000], D3: [2300, 2000], D4: [2200, 2000], D5: [2100, 2000], D6: [2000, 2000], D7: [1900, 2000],
-    D8: [1740, 2000], D9: [1640, 2000], D10: [1540, 2000], D11: [1440, 2000], D12: [1340, 2000], D13: [1240, 2000], GND3: [1140, 2000], AREF: [1040, 2000], SDA: [940, 2000], SCL: [840, 2000],
-  };
+  // Arduino UNO R3 and Mega 2560 R3 shields: header pin centres in mils from the board's lower-left
+  // corner. Checked 2026-12-17 against KiCad's Arduino_UNO_R3 footprint, the UNO and Mega R3 shields
+  // of the arduino-kicad-library, and the drawing in Arduino's Mega datasheet (A000067, section 6).
+  // D8 to SCL are 0.16" from D7, not 0.1": that is the gap in the digital header.
+  const row = (ids, x, y, dx) => Object.fromEntries(ids.map((id, i) => [id, [x + i * (dx || 100), y]]));
+  const seq = (p, a, b) => Array.from({ length: b - a + 1 }, (_, i) => p + (a + i));
+  const UNO_HDR = Object.assign({},
+    row(['IOREF', 'RESET', '3V3', '5V', 'GND', 'GND2', 'VIN'], 1200, 100), // (the pin before IOREF is not connected)
+    row(seq('A', 0, 5), 2000, 100),
+    row(seq('D', 0, 7), 2500, 2000, -100),
+    row([...seq('D', 8, 13), 'GND3', 'AREF', 'SDA', 'SCL'], 1640, 2000, -100));
+  // Mega: the same, plus A6..A15, 14..21 after pin 0, and the double row 22..53 (5 V on top, GND below)
+  const MEGA_HDR = Object.assign({}, UNO_HDR,
+    row(['A6', 'A7'], 2600, 100), row(seq('A', 8, 15), 2900, 100),
+    row(seq('D', 14, 21), 2700, 2000),
+    { '5V_1': [3700, 2000], '5V_2': [3800, 2000], GND4: [3700, 300], GND5: [3800, 300] },
+    ...Array.from({ length: 16 }, (_, r) => ({ ['D' + (22 + 2 * r)]: [3700, 1900 - 100 * r], ['D' + (23 + 2 * r)]: [3800, 1900 - 100 * r] })));
+  const HOLE_R = 1.6; // mounting holes, mm
   const SHIELD = {
-    uno: { w: 68.58, h: 53.34, hdr: UNO_HDR, holes: [[14.0, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56]] },
-    mega: { w: 101.6, h: 53.34, hdr: UNO_HDR, holes: [[14.0, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56], [90.17, 50.8], [96.52, 2.54]] },
+    // right: parts are placed left of this (the Mega's double row is in the way)
+    uno: { w: 68.58, h: 53.34, right: 64.5, hdr: UNO_HDR, holes: [[13.97, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56]] },
+    mega: { w: 101.6, h: 53.34, right: 91, hdr: MEGA_HDR, holes: [[13.97, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56], [90.17, 50.8], [96.52, 2.54]] },
   };
   const shieldOf = (type) => (/^board-uno/.test(type) ? SHIELD.uno : type === 'board-mega' ? SHIELD.mega : null);
   PCB.shieldOf = (project) => { const b = project.parts.find((p) => PARTS[p.type] && PARTS[p.type].board); return b ? { part: b, s: shieldOf(b.type) } : null; };
+
+  // the mounting holes of the project's shield, in board coordinates (y down)
+  const holesOf = (project) => { const sh = PCB.shieldOf(project); return sh && sh.s ? sh.s.holes.map(([x, y]) => [x, sh.s.h - y]) : []; };
+  // Pins of a board that it joins itself (its GND pins, 5V and 5V_1, SDA and D20 …): lists of pin ids
+  const joined = (part) => {
+    const def = PARTS[part.type];
+    return def && def.board ? (def.groups ? def.groups(part.props || {}) : []).concat([def.groundPins || []]) : [];
+  };
 
   // ---------------------------------------------------------------- footprints
   const fpCache = new Map();
@@ -161,9 +177,16 @@
     const C = PCB.connect(project);
     const pos = new Map(C.pads.map((p) => [p.key, [p.x, p.y]]));
     const lines = [];
+    // pins the board joins itself need no trace between them: one piece per such group
+    const same = new Map();
+    const top = (g) => { while (same.has(g)) g = same.get(g); return g; };
+    for (const p of project.parts) for (const ids of joined(p)) {
+      const gs = ids.map((id) => p.id + ':' + id).filter((k) => pos.has(k)).map((k) => top(C.find(k)));
+      for (const g of gs.slice(1)) if (top(g) !== top(gs[0])) same.set(top(g), top(gs[0]));
+    }
     for (const keys of topo.nets) {
       const by = new Map();
-      for (const k of keys) { const p = pos.get(k); if (!p) continue; const g = C.find(k); if (!by.has(g)) by.set(g, []); by.get(g).push(p); }
+      for (const k of keys) { const p = pos.get(k); if (!p) continue; const g = top(C.find(k)); if (!by.has(g)) by.set(g, []); by.get(g).push(p); }
       if (by.size < 2) continue;
       const pieces = [...by.values()], tree = [pieces[0]], rest = pieces.slice(1);
       while (rest.length) {
@@ -193,24 +216,34 @@
     const todo = project.parts.filter((p) => !p.pcb && PCB.footprint(p));
     if (!todo.length) return;
     todo.sort((a, b) => { const A = PCB.footprint(a).box, B = PCB.footprint(b).box; return (B[3] - B[1]) - (A[3] - A[1]); });
-    const area = sh && sh.s ? [5, 8, sh.s.w - 4, sh.s.h - 8] : [4, 4, Math.max(pcb.w - 4, 60), 1e9];
+    const area = sh && sh.s ? [5, 8, sh.s.right, sh.s.h - 8] : [4, 4, Math.max(pcb.w - 4, 60), 1e9];
     // keep clear of everything already placed
     const used = project.parts.filter((p) => p.pcb && PCB.footprint(p) && !(sh && p === sh.part)).map((p) => boxOf(p));
-    let x = area[0], y = area[1], rowH = 0;
+    for (const [hx, hy] of holesOf(project)) used.push([hx - HOLE_R, hy - HOLE_R, hx + HOLE_R, hy + HOLE_R]);
     const g = 1.27, sn = (v) => Math.round(v / g) * g;
-    for (const p of todo) {
-      const b = PCB.footprint(p).box, w = b[2] - b[0], h = b[3] - b[1];
-      for (let guard = 0; guard < 400; guard++) {
-        if (x + w > area[2]) { x = area[0]; y += rowH + 2; rowH = 0; }
-        const cand = [x, y, x + w, y + h];
-        const hit = used.find((u) => cand[0] < u[2] + 1 && u[0] < cand[2] + 1 && cand[1] < u[3] + 1 && u[1] < cand[3] + 1);
-        if (!hit) break;
-        x = hit[2] + 1.5;
+    // rows of parts from the top left; false when they run past the bottom of the area
+    const rows = (y0, gap) => {
+      const taken = used.slice();
+      let x = area[0], y = y0, rowH = 0, fits = true;
+      for (const p of todo) {
+        const b = PCB.footprint(p).box, w = b[2] - b[0], h = b[3] - b[1];
+        for (let guard = 0; guard < 400; guard++) {
+          if (x + w > area[2]) { x = area[0]; y += rowH + gap; rowH = 0; }
+          const cand = [x, y, x + w, y + h];
+          const hit = taken.find((u) => cand[0] < u[2] + 1 && u[0] < cand[2] + 1 && cand[1] < u[3] + 1 && u[1] < cand[3] + 1);
+          if (!hit) break;
+          x = hit[2] + 1.5;
+        }
+        p.pcb = { x: sn(x - b[0]), y: sn(y - b[1]), rot: 0 };
+        const bx = boxOf(p);
+        taken.push(bx);
+        if (bx[3] > area[3] + g) fits = false;
+        x += w + gap; rowH = Math.max(rowH, h);
       }
-      p.pcb = { x: sn(x - b[0]), y: sn(y - b[1]), rot: 0 };
-      used.push(boxOf(p));
-      x += w + 2; rowH = Math.max(rowH, h);
-    }
+      return fits;
+    };
+    // on a shield leave room for traces beside the header and between the rows, if there is space
+    if (!(sh && sh.s && (rows(14, 4) || rows(12, 3)))) rows(area[1], 2);
     if (!(sh && sh.s)) {
       // a plain board: as large as the parts need, plus a margin
       let mx = 0, my = 0;
@@ -233,6 +266,26 @@
   // a connection that finds no way stays in the ratsnest. Returns { routed, failed }.
   PCB.autoroute = function (app, opts) {
     opts = opts || {};
+    if (!opts.only && !opts.first) {
+      // When connections are left over, start again with those first (they had no room left), a few
+      // times, and keep the best board. One undo step for the whole job.
+      const pcb = app.project.pcb, snap0 = app.snapshot();
+      const t0 = pcb.traces.slice(), v0 = pcb.vias.slice(), first = [];
+      let best = null;
+      for (let k = 0; k < 9; k++) {
+        pcb.traces = t0.slice(); pcb.vias = v0.slice(); app.topo = null;
+        const r = PCB.autoroute(app, Object.assign({}, opts, { first, skip: null, room: [1.3, 0, 2.6][k % 3] }));
+        if (!best || r.failed < best.failed) best = Object.assign(r, { traces: pcb.traces, vias: pcb.vias });
+        if (!r.failed) break;
+        const more = r.left.filter((n) => !first.includes(n));
+        if (more.length) first.unshift(...more); else first.reverse();
+      }
+      pcb.traces = best.traces; pcb.vias = best.vias; app.topo = null;
+      if (best.routed) { app.pushUndo(snap0); app.changed(); }
+      return { routed: best.routed, failed: best.failed };
+    }
+    // the net of a connection, by a name that stays the same from try to try
+    const name = (q) => { const pd = PCB.allPads(app.project).find((p) => p.x === q[0] && p.y === q[1]); const keys = pd && app.getTopo().nets.find((ks) => ks.includes(pd.key)); return keys ? keys.slice().sort()[0] : ''; };
     const R = PCB.RULES, P = app.project, pcb = P.pcb;
     const G = 0.635, W = Math.floor(pcb.w / G) + 1, H = Math.floor(pcb.h / G) + 1, N = W * H;
     const tw = opts.width || R.trace;
@@ -244,6 +297,10 @@
       const { C, net } = netsOf(app);
       // pick the shortest open connection
       lines.sort((a, b) => dist2(a[0], a[1]) - dist2(b[0], b[1]));
+      if (opts.first && opts.first.length) {
+        const rank = new Map(lines.map((l) => { const i = opts.first.indexOf(name(l[0])); return [l, i < 0 ? 1e9 : i]; }));
+        lines.sort((a, b) => rank.get(a) - rank.get(b)); // (stable: shortest first within a rank)
+      }
       if (opts.only) { const o = opts.only; const k = lines.findIndex((l) => (dist2(l[0], o[0]) < 1e-6 && dist2(l[1], o[1]) < 1e-6) || (dist2(l[0], o[1]) < 1e-6 && dist2(l[1], o[0]) < 1e-6)); if (k < 0 || pass > 0) break; lines.splice(0, lines.length, lines[k]); }
       let done = false;
       for (const [a, b] of lines) {
@@ -264,8 +321,11 @@
           for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (segDist([i * G, j * G], s0, s1) <= r) arr[id(i, j)] = 1;
         };
         const keep = R.clearance + tw / 2;
+        // passing close to other pads costs extra, so that their own traces can still get out
+        const near = new Uint8Array(N);
         for (const pd of C.pads) {
           const own = net(pd.key) === myNet;
+          if (!own) stamp(near, pd.x, pd.y, pd.d / 2 + keep + (opts.room == null ? 1.3 : opts.room));
           for (const L of [0, 1]) stamp(own ? mine[L] : block[L], pd.x, pd.y, own ? pd.d / 2 : pd.d / 2 + keep);
         }
         for (const v of pcb.vias || []) { const own = net('V:' + v.id) === myNet; for (const L of [0, 1]) stamp(own ? mine[L] : block[L], v.x, v.y, own ? R.via / 2 : R.via / 2 + keep); }
@@ -273,6 +333,7 @@
           const L = t.layer === 'B' ? 1 : 0, own = net('T:' + t.id) === myNet;
           for (const [s0, s1] of segs(t)) stampSeg(own ? mine[L] : block[L], s0, s1, own ? (t.w || tw) / 2 : (t.w || tw) / 2 + keep);
         }
+        for (const [hx, hy] of holesOf(P)) for (const L of [0, 1]) stamp(block[L], hx, hy, HOLE_R + keep);
         // board edge
         const e = Math.ceil((R.edge + tw / 2) / G);
         for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (i < e || j < e || i >= W - e || j >= H - e) { block[0][id(i, j)] = 1; block[1][id(i, j)] = 1; }
@@ -304,7 +365,7 @@
             const nc = id(ni, nj);
             if (block[L][nc]) continue;
             if (di && dj && (block[L][id(ni, j)] || block[L][id(i, nj)])) continue; // no corner cutting
-            const ns = L * N + nc, ng = g[s] + cost + (L ? 0.2 : 0);
+            const ns = L * N + nc, ng = g[s] + cost + (L ? 0.2 : 0) + (near[nc] ? 1.5 : 0);
             if (ng < g[ns]) { g[ns] = ng; prev[ns] = s; push(ns, ng + h(nc)); }
           }
           // a via: free on both layers, with room for the via's pad
@@ -346,8 +407,10 @@
       }
       if (!done) break;
     }
+    const left = PCB.ratsnest(app);
+    if (opts.first) return { routed, failed: left.length, left: [...new Set(left.map((l) => name(l[0])))] };
     if (routed) { app.pushUndo(snap0); app.changed(); }
-    return { routed, failed: PCB.ratsnest(app).length };
+    return { routed, failed: left.length };
   };
 
   // ---------------------------------------------------------------- design rule check
@@ -361,6 +424,7 @@
     for (const p of C.pads) items.push({ kind: 'pad', net: net(p.key), layers: [0, 1], c: [p.x, p.y], r: p.d / 2, what: nm(p.key) });
     for (const v of pcb.vias || []) items.push({ kind: 'via', net: net('V:' + v.id), layers: [0, 1], c: [v.x, v.y], r: R.via / 2, what: 'via' });
     for (const t of pcb.traces || []) for (const [a, b] of segs(t)) items.push({ kind: 'trace', net: net('T:' + t.id), layers: [t.layer === 'B' ? 1 : 0], s: [a, b], r: (t.w || R.trace) / 2, what: (t.layer === 'B' ? 'bottom' : 'top') + ' trace' });
+    for (const h of holesOf(P)) items.push({ kind: 'hole', net: 'hole', layers: [0, 1], c: h, r: HOLE_R, what: 'mounting hole' });
     const out = [];
     const d = (A, B) => (A.s && B.s ? segSeg(A.s[0], A.s[1], B.s[0], B.s[1]) : A.s ? segDist(B.c, A.s[0], A.s[1]) : B.s ? segDist(A.c, B.s[0], B.s[1]) : Math.sqrt(dist2(A.c, B.c))) - A.r - B.r;
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
@@ -369,10 +433,11 @@
       const gap = d(A, B);
       if (gap < R.clearance - 1e-6) {
         const at = A.c || [(A.s[0][0] + A.s[1][0]) / 2, (A.s[0][1] + A.s[1][1]) / 2];
-        out.push({ kind: gap <= 0 ? 'short' : 'clearance', text: `${gap <= 0 ? 'Short' : 'Too close (' + Math.max(0, gap).toFixed(2) + ' mm)'}: ${A.what} and ${B.what}`, at });
+        out.push({ kind: gap <= 0 ? 'short' : 'clearance', text: `${gap <= 0 ? (A.kind === 'hole' || B.kind === 'hole' ? 'Cut by the drill' : 'Short') : 'Too close (' + Math.max(0, gap).toFixed(2) + ' mm)'}: ${A.what} and ${B.what}`, at });
       }
     }
     for (const it of items) {
+      if (it.kind === 'hole') continue;
       const pts = it.s || [it.c];
       if (pts.some((q) => q[0] - it.r < R.edge || q[1] - it.r < R.edge || q[0] + it.r > pcb.w - R.edge || q[1] + it.r > pcb.h - R.edge)) out.push({ kind: 'edge', text: `Too close to the board edge: ${it.what}`, at: pts[0] });
     }
@@ -380,6 +445,18 @@
       if (!p.pcb || !PCB.footprint(p) || PCB.footprint(p).shield) continue;
       const b = boxOf(p);
       if (b[0] < 0 || b[1] < 0 || b[2] > pcb.w || b[3] > pcb.h) out.push({ kind: 'off', text: `${p.name} is (partly) off the board`, at: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] });
+    }
+    // connected pins that have no pad here (and are not joined to one that has): the board would lack
+    // that connection without a dashed line to show it
+    const padded = new Set(C.pads.map((p) => p.key));
+    for (const keys of app.getTopo().nets) {
+      const on = keys.map((k) => [k, app.part(k.split(':')[0])]).filter(([, p]) => p && PCB.footprint(p));
+      for (const [k, p] of on) {
+        const pin = k.slice(p.id.length + 1);
+        if (padded.has(k) || !on.some(([, q]) => q !== p)) continue;
+        if (joined(p).some((ids) => ids.includes(pin) && ids.some((id) => padded.has(p.id + ':' + id)))) continue;
+        out.push({ kind: 'nopad', text: `No pad on this board: ${nm(k)}. Its connection will be missing — use another pin, or add a wire to the finished board`, at: p.pcb ? [p.pcb.x, p.pcb.y] : [0, 0] });
+      }
     }
     const open = PCB.ratsnest(app);
     if (open.length) out.push({ kind: 'open', text: `${open.length} connection${open.length > 1 ? 's' : ''} not routed yet (dashed lines)`, at: open[0][0] });

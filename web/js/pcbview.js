@@ -254,7 +254,7 @@
         const before = this.rats ? this.rats.length : 0;
         if (!before) return app.toast('Every connection is already routed.');
         app.toast('Routing…');
-        setTimeout(() => { const r = PCB.autoroute(app, { width: this.width }); this.render(); app.toast(r.failed ? `Routed ${r.routed} connection${r.routed === 1 ? '' : 's'}; ${r.failed} could not be routed (dashed) — move parts apart, make the board larger or draw them by hand.` : `Routed all ${r.routed} connection${r.routed === 1 ? '' : 's'}.`); }, 30);
+        setTimeout(() => { const r = PCB.autoroute(app, { width: this.width }); this.render(); app.toast(r.failed ? `Routed ${r.routed} connection${r.routed === 1 ? '' : 's'}; ${r.failed} could not be routed (dashed) — ${this.width > 0.3 ? 'Unroute and try 0.3 mm traces (they fit between header pins), ' : ''}move parts apart, make the board larger or draw them by hand.` : `Routed all ${r.routed} connection${r.routed === 1 ? '' : 's'}.`); }, 30);
         return;
       }
       if (t === 'unroute') { if (!confirm('Remove every trace and via from the board?')) return; app.mutate(() => { app.project.pcb.traces = []; app.project.pcb.vias = []; }); this.render(); return; }

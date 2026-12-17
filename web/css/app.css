@@ -859,7 +859,7 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #pcb-wrap .pcb-drc-note { padding: 4px 8px; opacity: .7; }
 #pcb-wrap .pcb-drc-item { padding: 4px 8px; border-top: 1px solid #2a313a; cursor: pointer; }
 #pcb-wrap .pcb-drc-item:hover { background: #26303a; }
-#pcb-wrap .pcb-drc-item.k-short { color: #ff6b6b; }
+#pcb-wrap .pcb-drc-item.k-short, #pcb-wrap .pcb-drc-item.k-nopad { color: #ff6b6b; }
 #pcb-wrap .pcb-drc-item.k-open { color: #ffd43b; }
 
 body.is-desktop .web-only { display: none; }
