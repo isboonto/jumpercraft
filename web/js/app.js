@@ -4,7 +4,10 @@
   const $ = (s) => document.querySelector(s);
   const LS_KEY = 'wirebench.autosave.v1';
   // version of the .wbproj file format written by Save (1 = the older plain .json project files)
-  const PROJECT_FORMAT = 2;
+  const PROJECT_FORMAT = 3;
+  // what this version reads from a project file; anything else in a file is lost when it is opened
+  const PROJECT_KEYS = new Set('format formatVersion generator saved title name board parts wires simTime code schWires schSyms pcb'.split(' '));
+  const KEY_NAMES = { schWires: 'the schematic drawing, with any connections made only there', schSyms: 'the schematic drawing, with any connections made only there', pcb: 'the PCB layout' };
   // circuit warnings on the canvas: shown at least this long after they last occurred, then faded out
   const WARN_HOLD = 4000, WARN_FADE = 600, WARN_MAX = 4;
 
@@ -1007,7 +1010,7 @@
         }
         this.askSaveChanges(`opening the example "${name}"`).then((go) => {
           if (!go) return;
-          try { this.loadProject(get()); this.setDocName((v.startsWith('u:') ? name : WB.EXAMPLES[v].label || name).replace(/[\\/:*?"<>|]+/g, '-')); this.markSaved(); this.editor.fit(); }
+          try { const o = get(), c = v.startsWith('u:') ? this.checkNewer(o, name) : { lost: false }; if (!c) return; this.loadProject(o); this.setDocName((v.startsWith('u:') ? name + (c.lost ? ' (copy)' : '') : WB.EXAMPLES[v].label || name).replace(/[\\/:*?"<>|]+/g, '-')); this.markSaved(); this.editor.fit(); }
           catch (err) { alert(`Could not open example "${name}": ${err.message}`); }
         });
       });
@@ -1503,7 +1506,8 @@
     // ---------------- project files (.wbproj)
     // A JumperCraft project file is JSON with a header saying what it is, so other programs and
     // future versions can recognise it:
-    //   format        "wirebench-project"   formatVersion  2 (1 = the older plain .json files)
+    //   format        "wirebench-project"   formatVersion  3 (since 2.0: the schematic, the PCB
+    //                 and the logic parts; 2 = 1.x; 1 = the older plain .json files)
     //   generator     "JumperCraft 0.6.8"     saved          ISO date/time
     //   title, board  then parts, wires and the sketch code
     // Each part and wire is written on its own line: readable, and small, clean diffs in Git.
@@ -1530,6 +1534,27 @@
         + (this.project.simTime ? `  "simTime": ${this.project.simTime},\n` : '')
         + `  "code": ${JSON.stringify(this.code.value)}\n}\n`;
     }
+    // What of a project file this version can't read (files from a newer version): a list of names.
+    unreadable(o) {
+      const out = new Set();
+      const n = {};
+      for (const p of Array.isArray(o.parts) ? o.parts : []) if (p && typeof p.type === 'string' && !Object.prototype.hasOwnProperty.call(PARTS, p.type)) { const k = p.type.replace(/[^\w-]/g, '').slice(0, 30); n[k] = (n[k] || 0) + 1; }
+      const types = Object.entries(n).map(([k, c]) => (c > 1 ? `${c} × ${k}` : k));
+      if (types.length) out.add(`parts this version doesn't have, and their wires: ${types.slice(0, 8).join(', ')}${types.length > 8 ? ' …' : ''}`);
+      for (const [k, v] of Object.entries(o)) {
+        if (PROJECT_KEYS.has(k) || v == null || (Array.isArray(v) && !v.length)) continue;
+        out.add(Object.prototype.hasOwnProperty.call(KEY_NAMES, k) ? KEY_NAMES[k] : `"${k.slice(0, 30)}"`);
+      }
+      return [...out];
+    }
+    // Before opening a file from a newer version: say what would be missing. Returns null when the
+    // user cancels, else whether something is missing (then Save suggests another file name).
+    checkNewer(o, name) {
+      const lost = (o.formatVersion || 1) >= 2 ? this.unreadable(o) : [];
+      if (!lost.length) return { lost: false };
+      const by = typeof o.generator === 'string' ? o.generator.slice(0, 40) : 'a newer JumperCraft';
+      return confirm(`"${name || 'This project'}" was made with ${by}. This is JumperCraft ${WB.VERSION || ''}, which can't read all of it. These would be missing:\n\n• ${lost.join('\n• ')}\n\nOpen it without them? The file itself is not changed; saving suggests a new file name.`) ? { lost: true } : null;
+    }
     // Open project text (from the file dialog, the web file picker, or a double-clicked file).
     openProjectText(text, fileName) {
       let o;
@@ -1537,12 +1562,14 @@
       if (!o || typeof o !== 'object' || (o.format && o.format !== 'wirebench-project') || !Array.isArray(o.parts || [])) {
         alert(`Could not open ${fileName || 'this file'}: it is not a JumperCraft project.`); return false;
       }
-      if ((o.formatVersion || 1) > PROJECT_FORMAT) this.toast(`This project was saved by a newer JumperCraft (${o.generator || 'unknown version'}); some parts may be missing.`);
+      const c = this.checkNewer(o, String(fileName || o.title || '').split(/[\\/]/).pop());
+      if (!c) return false;
       this.loadProject(o);
       this.setDocName(fileName || o.title || 'Untitled');
+      if (c.lost) this.setDocName(this.docName + ' (copy)');
       this.markSaved();
       this.editor.fit();
-      this.toast('Opened ' + this.docName);
+      this.toast('Opened ' + this.docName + ((o.formatVersion || 1) > PROJECT_FORMAT ? ` — saved by a newer version (${String(o.generator || 'unknown').slice(0, 40)}), so check that it still works` : ''));
       return true;
     }
     // Name of the open document (without folder and extension); used for Save and the page title.
