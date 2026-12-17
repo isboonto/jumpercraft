@@ -97,6 +97,8 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
 .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
 .card p { margin: 0; color: var(--muted); font-size: .96rem; }
 .new { padding: 70px 0 10px; scroll-margin-top: 40px; }
+.new-row { margin: 40px 0 70px; }
+.new-row h3 { font-size: 1.6rem; }
 .new-latest { max-width: 720px; margin: 26px auto 0; }
 .grid4 { grid-template-columns: repeat(4, 1fr); }
 .card code { font-size: .9em; }
