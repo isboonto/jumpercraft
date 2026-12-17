@@ -1044,6 +1044,16 @@
     const stop = (net, q) => { if (!stopsOf.has(net)) stopsOf.set(net, []); stopsOf.get(net).push(q); };
     for (const it of placed) for (const t of it.d.terms) stop(t.net, [it.ox + t.x, it.oy + t.y]);
     for (const r of netRuns) { stop(r.net, r.a); stop(r.net, r.b); }
+    // two runs of the same net that cross in an X are joined there (the router counts them as
+    // connected, but crossing lines don't connect in the schematic view)
+    for (const h of netRuns) {
+      if (h.a[1] !== h.b[1]) continue;
+      for (const v of netRuns) {
+        if (v.net !== h.net || v.a[0] !== v.b[0]) continue;
+        const x = v.a[0], y = h.a[1];
+        if ((x - h.a[0]) * (x - h.b[0]) < 0 && (y - v.a[1]) * (y - v.b[1]) < 0) stop(h.net, [x, y]);
+      }
+    }
     const split = [];
     for (const { net, a, b } of netRuns) {
       const inner = (stopsOf.get(net) || []).filter((q) => (a[0] === b[0] ? q[0] === a[0] && (q[1] - a[1]) * (q[1] - b[1]) < 0 : q[1] === a[1] && (q[0] - a[0]) * (q[0] - b[0]) < 0));
