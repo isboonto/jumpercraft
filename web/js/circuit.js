@@ -144,6 +144,9 @@
     const g = x / dt;
     return [g, g * y];
   }
+  // tiny leak from every node to ground (and across an open diode), as in SPICE: it keeps the
+  // matrix solvable when a node floats, without loading high-resistance circuits
+  const GMIN = 1e-12;
   function assemble(N, els, m) {
     const n = N - 1;
     const V = new Float64Array(N);
@@ -155,7 +158,7 @@
       if (p > 0 && q > 0) { A[(p - 1) * n + q - 1] -= g; A[(q - 1) * n + p - 1] -= g; }
     };
     const inj = (p, q, cur) => { if (p > 0) b[p - 1] += cur; if (q > 0) b[q - 1] -= cur; };
-    for (let i = 0; i < n; i++) A[i * n + i] += 1e-9;
+    for (let i = 0; i < n; i++) A[i * n + i] += GMIN;
     for (const e of els) {
       if ((e.cond && !e.cOn) || e.off) continue;
       if (e.t === 'R') g2(e.ca, e.cb, 1 / e.r);
@@ -168,12 +171,12 @@
       else if (e.t === 'V') { const g = 1 / e.r; g2(e.ca, e.cb, g); inj(e.ca, e.cb, value(e, m) * g); }
       else if (e.t === 'C') {
         if (m.dt) { const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt); g2(e.ca, e.cb, g); inj(e.ca, e.cb, hist); }
-        else g2(e.ca, e.cb, 1e-9);
+        else g2(e.ca, e.cb, GMIN);
       }
       else if (e.t === 'D') {
         if (e.on) { const g = 1 / e.rs; g2(e.ca, e.cb, g); inj(e.ca, e.cb, e.vf * g); }
         else if (e.rev) { const g = 1 / e.rs; g2(e.ca, e.cb, g); inj(e.ca, e.cb, -e.vz * g); } // zener breakdown
-        else g2(e.ca, e.cb, 1e-9);
+        else g2(e.ca, e.cb, GMIN);
       }
       else if (e.t === 'L') {
         // v = Rw·i + L·di/dt with L·di/dt ≈ k·i − hist  =>  i = g·v + g·hist; a short through Rw in DC
@@ -227,7 +230,8 @@
   function reachable(N, els) {
     const adj = Array.from({ length: N }, () => []);
     for (const e of els) {
-      const conductive = e.off ? false : e.t === 'R' ? e.r < 1e7 : e.t === 'V' ? !(e.cond && !e.cOn) : e.t === 'D' ? e.on || e.rev : e.t === 'C' || e.t === 'L';
+      // (a meter's own 10 MΩ doesn't connect a node; a 10 MΩ resistor does)
+      const conductive = e.off ? false : e.t === 'R' ? e.r < (e.tau ? 1e7 : 1e12) : e.t === 'V' ? !(e.cond && !e.cOn) : e.t === 'D' ? e.on || e.rev : e.t === 'C' || e.t === 'L';
       if (conductive) { adj[e.ca].push(e.cb); adj[e.cb].push(e.ca); }
     }
     const reach = new Uint8Array(N);
@@ -263,6 +267,17 @@
   // Time-domain run (BDF2), the same algorithm as wb-core's transient().
   // Capacitor voltages / inductor currents (e.vc / e.il, and e.vc1 / e.il1 one step earlier)
   // carry the state; samples = flat [t, V(probe)...] every decim steps.
+  // A meter's display averaging, one time step (the same as wb-core's meter_step): like a real
+  // meter it integrates continuously, with smoothing stages of time constant e.tau, so a ripple or an
+  // AC signal doesn't make a DC reading jump. e.aux: the current through three stages, its square
+  // through two.
+  function meterStep(e, i, dt) {
+    const a = e.aux;
+    if (!a || a.some((x) => !Number.isFinite(x))) { e.aux = [i, i, i, i * i, i * i]; return; }
+    const k = 1 - Math.exp(-dt / e.tau);
+    a[0] += k * (i - a[0]); a[1] += k * (a[0] - a[1]); a[2] += k * (a[1] - a[2]);
+    a[3] += k * (i * i - a[3]); a[4] += k * (a[3] - a[4]);
+  }
   function transientNetwork(N, els, t0, dt, steps, probes, decim) {
     const nl = els.filter((e) => e.t === 'D' || e.cond || e.upd || e.commit);
     steps = Math.max(1, steps); decim = Math.max(1, decim);
@@ -279,6 +294,7 @@
         e.i += i * w;
         e.i2 += i * i * w;
         if (Math.abs(i) > Math.abs(e.ipk)) e.ipk = i;
+        if (e.tau) meterStep(e, i, dt);
         if (e.t === 'C') { e.vc1 = e.vc || 0; e.vc = V[e.ca] - V[e.cb]; }
         else if (e.t === 'L') { e.il1 = e.il || 0; e.il = i; }
       }
@@ -346,18 +362,21 @@
         const same = !!e.st && e.st.dt === dt;
         if (e.t === 'C') { e.vc = (e.st && e.st.vc) || 0; e.vc1 = same ? e.st.vc1 : NaN; }
         else if (e.t === 'L') { e.il = (e.st && e.st.il) || 0; e.il1 = same ? e.st.il1 : NaN; }
+        else if (e.tau) e.aux = e.st && e.st.auxKey === e.mkey && e.st.aux ? e.st.aux.slice() : null;
       }
       const r = native ? WB.Native.transient(N, els, an.t, dt, steps, probes, decim) : transientNetwork(N, els, an.t, dt, steps, probes, decim);
       for (const e of els) {
         if (!e.st) continue;
         if (e.t === 'C') { e.st.vc = e.vc; e.st.vc1 = e.vc1; e.st.dt = dt; }
         else if (e.t === 'L') { e.st.il = e.il; e.st.il1 = e.il1; e.st.dt = dt; }
+        else if (e.tau) { e.st.aux = e.aux; e.st.auxKey = e.mkey; }
       }
       an.t += steps * dt;
       cV = r.V; reach = r.reach;
       analog = { samples: r.samples, nProbes: probes.length, dt, steps, speed: elapsed > 0 ? Math.min(1, (steps * dt) / elapsed) : 1 };
     } else {
       ({ V: cV, reach, phases: cPh } = native ? WB.Native.solve(N, els) : solveNetwork(N, els));
+      for (const e of els) if (e.tau && e.st) e.st.aux = null; // a DC solve: meters read it as is
     }
     // PWM waveform of a node (for the oscilloscope): { hi, lo, duty, periodMs } or null when the node is steady.
     // Frequency of a node's waveform = that of the nearest PWM source (breadth-first over the circuit).

@@ -1349,13 +1349,29 @@
       WB.bodeResults.set(p.id, r);
       const redraw = () => { if (this.part(p.id)) this.editor.rerenderBody(p); };
       redraw();
-      const sim = { pins: this.sim ? this.sim.pins : {}, servos: [], modulino: {}, scope: {}, analog: { t: 0 }, matrix: null, partState: {}, warned: new Set(), t0: performance.now(), lcd: {}, neo: {}, irq: [] };
+      const newSim = () => ({ pins: this.sim ? this.sim.pins : {}, servos: [], modulino: {}, scope: {}, analog: { t: 0 }, matrix: null, partState: {}, warned: new Set(), t0: performance.now(), lcd: {}, neo: {}, irq: [] });
+      const sweep = (list, base, onOut) => WB.Circuit.bodeSweep(this.getTopo(), this.project, {
+        partId: p.id, freqs: list, amp: +p.props.amp || 0.1, sim: newSim(), cancelled: () => r.cancel,
+        onProgress: (done, total, out) => { onOut(out); r.done = base + done; redraw(); },
+      });
       let res;
       try {
-        res = await WB.Circuit.bodeSweep(this.getTopo(), this.project, {
-          partId: p.id, freqs, amp: +p.props.amp || 0.1, sim, cancelled: () => r.cancel,
-          onProgress: (done, total, out) => { Object.assign(r, { f: out.f, db: out.db, ph: out.ph, ok: out.ok, done }); redraw(); },
-        });
+        res = await sweep(freqs, 0, (out) => Object.assign(r, { f: out.f, db: out.db, ph: out.ph, ok: out.ok }));
+        // then measure more points around the peak and the −3 dB points (twice), so that a sharp
+        // resonance between two sweep points is found exactly
+        for (let pass = 0; pass < 2 && !res.error && WB.bodeResults.get(p.id) === r; pass++) {
+          Object.assign(r, { f: res.f, db: res.db, ph: res.ph, ok: res.ok });
+          const extra = WB.bodeRefineFreqs(r);
+          if (!extra.length) break;
+          const base = r.done;
+          r.total = base + extra.length;
+          const more = await sweep(extra, base, () => {});
+          if (more.error) { res = more; break; }
+          const idx = res.f.map((f, i) => ['a', i]).concat(more.f.map((f, i) => ['b', i]));
+          const pick = (k) => (src, i) => (src === 'a' ? res : more)[k][i];
+          idx.sort((x, y) => pick('f')(...x) - pick('f')(...y));
+          res = { f: idx.map((x) => pick('f')(...x)), db: idx.map((x) => pick('db')(...x)), ph: idx.map((x) => pick('ph')(...x)), ok: idx.map((x) => pick('ok')(...x)) };
+        }
       } catch (e) { res = { error: 'Sweep failed: ' + e.message }; }
       if (WB.bodeResults.get(p.id) !== r) return;
       if (res.error === 'cancelled') r.status = 'done';

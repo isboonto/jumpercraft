@@ -539,7 +539,12 @@
         const part = app.part(ti.part.getAttribute('data-id'));
         const def = PARTS[part.type];
         // instrument front-panel buttons (e.g. the scope's) work while editing too
-        if (def.interact === 'panel' && !e.shiftKey && this.interact(part, def, e) !== false) { e.preventDefault(); return; }
+        // (on release, so that dragging the instrument by its panel moves it instead)
+        if (def.interact === 'panel' && !e.shiftKey && !(e.ctrlKey || e.altKey || e.metaKey) && this.panelHit(part, def, e)) {
+          this.mode = { kind: 'panelClick', part, def, w, sx: e.clientX, sy: e.clientY, snapshot: app.snapshot() };
+          e.preventDefault();
+          return;
+        }
         // Ctrl/Alt/Cmd + drag: drag out a copy, leaving the original in place
         if (e.ctrlKey || e.altKey || e.metaKey) {
           if (!app.selection.has(part.id)) app.select(part.id, false);
@@ -666,6 +671,14 @@
         this.updateRubber(this.toWorld(e));
       }
       if (!m) return;
+      if (m.kind === 'panelClick') {
+        if (Math.hypot(e.clientX - m.sx, e.clientY - m.sy) <= 4) return;
+        // it is a drag: move the instrument
+        if (!this.app.selection.has(m.part.id)) this.app.select(m.part.id, false);
+        this.startDrag(m.w);
+        this.onMove(e);
+        return;
+      }
       if (m.kind === 'pan') {
         this.view.x = m.vx + (e.clientX - m.sx);
         this.view.y = m.vy + (e.clientY - m.sy);
@@ -759,6 +772,12 @@
       if (!m) return;
       this.mode = null;
       this.svg.classList.remove('panning');
+      if (m.kind === 'panelClick') {
+        // a click on a panel button while editing: one undo step
+        const before = JSON.stringify(m.part.props);
+        if (this.interact(m.part, m.def, e) !== false && JSON.stringify(m.part.props) !== before) app.pushUndo(m.snapshot);
+        return;
+      }
       if (m.kind === 'drag' && m.moved) {
         app.pushUndo(m.snapshot);
         // wires with one end on a moved part are re-routed or squared up (wires moving with both ends were translated)
