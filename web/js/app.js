@@ -1371,6 +1371,8 @@
           const pick = (k) => (src, i) => (src === 'a' ? res : more)[k][i];
           idx.sort((x, y) => pick('f')(...x) - pick('f')(...y));
           res = { f: idx.map((x) => pick('f')(...x)), db: idx.map((x) => pick('db')(...x)), ph: idx.map((x) => pick('ph')(...x)), ok: idx.map((x) => pick('ok')(...x)) };
+          // unwrap the phase again along the merged points, so it doesn't jump by 360°
+          for (let i = 1; i < res.ph.length; i++) { while (res.ph[i] - res.ph[i - 1] > 180) res.ph[i] -= 360; while (res.ph[i] - res.ph[i - 1] < -180) res.ph[i] += 360; }
         }
       } catch (e) { res = { error: 'Sweep failed: ' + e.message }; }
       if (WB.bodeResults.get(p.id) !== r) return;

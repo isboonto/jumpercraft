@@ -1550,8 +1550,12 @@
     if (!r.f || r.f.length < 3) return [];
     const { iMax, brackets } = bodeCorners(r), out = [];
     const fill = (a, b, n) => { for (let k = 1; k <= n; k++) out.push(a * Math.pow(b / a, k / (n + 1))); };
-    if (iMax > 0) fill(r.f[iMax - 1], r.f[iMax], 4);
-    if (iMax < r.f.length - 1) fill(r.f[iMax], r.f[iMax + 1], 4);
+    // around the peak only if there is one (a flat response has no peak worth refining)
+    const nb = Math.max(iMax > 0 ? r.db[iMax - 1] : -Infinity, iMax < r.f.length - 1 ? r.db[iMax + 1] : -Infinity);
+    if (r.db[iMax] - nb > 0.05) {
+      if (iMax > 0) fill(r.f[iMax - 1], r.f[iMax], 4);
+      if (iMax < r.f.length - 1) fill(r.f[iMax], r.f[iMax + 1], 4);
+    }
     for (const [i, j] of brackets) if (r.f[j] / r.f[i] > 1.002) fill(r.f[i], r.f[j], 4);
     return [...new Set(out.map((f) => +f.toPrecision(6)))].filter((f) => !r.f.some((g) => Math.abs(g / f - 1) < 1e-4)).sort((x, y) => x - y);
   };
