@@ -16,20 +16,30 @@
   // ---------------------------------------------------------------- shared models
   // Push-pull logic output: a low element (OUT to GND) and a high element (OUT to VCC).
   // fn(v, sup) returns 1, 0 or null (output off / high impedance); unpowered chips float.
+  // The output's level is kept between solves (c.state.pp), so gates wired as a latch remember
+  // their state; an output that keeps flipping within one solve (a latch powered up with both
+  // inputs inactive) stops after a few flips, a different number for each output, so one wins.
+  let ppSeq = 0;
   function pushPull(c, out, vcc, gnd, fn, o) {
     o = o || {};
     const nO = c.n(out), nV = c.n(vcc), nG = c.n(gnd);
     const r = o.r || 25;
-    const hiE = { t: 'V', a: nO, b: nV, v: -(o.dh != null ? o.dh : 0.05), r, off: true };
-    const loE = { t: 'V', a: nO, b: nG, v: o.dl != null ? o.dl : 0.05, r, off: true };
+    const mem = c.state.pp || (c.state.pp = {});
+    const was = mem[out];
+    const hiE = { t: 'V', a: nO, b: nV, v: -(o.dh != null ? o.dh : 0.05), r, off: was !== 1 };
+    const loE = { t: 'V', a: nO, b: nG, v: o.dl != null ? o.dl : 0.05, r, off: was !== 0 };
+    const maxFlips = 3 + (ppSeq++ % 5);
+    let flips = 0;
     loE.upd = (v) => {
       const sup = v(nV) - v(nG);
       const lv = sup > (o.vmin || 2) ? fn(v, sup) : null;
       const h = lv === 1 || lv === true, l = lv === 0 || lv === false;
       if (hiE.off === !h && loE.off === !l) return false;
+      if (lv != null && !hiE.off !== !loE.off && ++flips > maxFlips) return false;
       hiE.off = !h; loE.off = !l;
       return true;
     };
+    loE.commit = () => { flips = 0; mem[out] = !hiE.off ? 1 : !loE.off ? 0 : null; };
     return [loE, hiE];
   }
   // Is an input pin high? (above half the chip's supply)
@@ -99,28 +109,43 @@
     return [g, r, { t: 'D', a: to, b: from, vf: 0.8, rs: 0.05 }];
   }
   // Op-amp: linear (open-loop gain A, output resistance ro) or stuck at a rail.
+  // The mode is kept between solves (c.state.oa), so a circuit with positive feedback (Schmitt
+  // trigger, relaxation oscillator) stays where it was. Leaving a rail: the output tries the
+  // linear mode; if that lands beyond the same rail again, the feedback is positive and the
+  // output snaps to the other rail (hysteresis). At power-up it starts at a rail, as a real
+  // op-amp's offset would push it, so oscillators start.
   function opampEls(c, P, N, O, VP, VN, m) {
     const nP = c.n(P), nN = c.n(N), nO = c.n(O), nVP = c.n(VP), nVN = c.n(VN);
     const A = 1e5, ro = 50;
-    const rl = { t: 'R', a: nO, b: 0, r: ro, off: true };
-    const g = { t: 'G', a: 0, b: nO, p: nP, q: nN, gm: A / ro, i0: 0, off: true };
-    const sh = { t: 'V', a: nO, b: nVP, v: -m.hr, r: ro, off: true };
-    const sl = { t: 'V', a: nO, b: nVN, v: m.lr, r: ro, off: true, mode: 'dead' };
+    const mem = c.state.oa || (c.state.oa = {});
+    const was = mem[O] || 'dead';
+    const rl = { t: 'R', a: nO, b: 0, r: ro, off: was !== 'lin' };
+    // a small input offset (0.1 mV), as every real op-amp has: an oscillator starts from it
+    const vos = 1e-4;
+    const g = { t: 'G', a: 0, b: nO, p: nP, q: nN, gm: A / ro, i0: (A / ro) * vos, off: was !== 'lin' };
+    const sh = { t: 'V', a: nO, b: nVP, v: -m.hr, r: ro, off: was !== 'hi' };
+    const sl = { t: 'V', a: nO, b: nVN, v: m.lr, r: ro, off: was !== 'lo', mode: was, from: null };
     sl.upd = (v) => {
       const vp = v(nVP), vn = v(nVN);
       let mode = sl.mode;
       if (vp - vn < 3) mode = 'dead';
       else {
-        const vlin = A * (v(nP) - v(nN)), hiL = vp - m.hr, loL = vn + m.lr;
-        if (mode === 'hi') { if (vlin < hiL) mode = 'lin'; }
-        else if (mode === 'lo') { if (vlin > loL) mode = 'lin'; }
-        else { const vo = mode === 'lin' ? v(nO) : vlin; mode = vo > hiL ? 'hi' : vo < loL ? 'lo' : 'lin'; }
+        const vlin = A * (v(nP) - v(nN) + vos), hiL = vp - m.hr, loL = vn + m.lr;
+        if (mode === 'hi') { if (vlin < hiL) { mode = 'lin'; sl.from = 'hi'; } }
+        else if (mode === 'lo') { if (vlin > loL) { mode = 'lin'; sl.from = 'lo'; } }
+        else if (mode === 'lin') {
+          const vo = v(nO);
+          if (vo > hiL) mode = sl.from === 'hi' ? 'lo' : 'hi';
+          else if (vo < loL) mode = sl.from === 'lo' ? 'hi' : 'lo';
+          else sl.from = null; // a stable linear solution
+        } else mode = vlin >= 0 ? 'hi' : 'lo'; // powering up
       }
       if (mode === sl.mode) return false;
       sl.mode = mode;
       rl.off = g.off = mode !== 'lin'; sh.off = mode !== 'hi'; sl.off = mode !== 'lo';
       return true;
     };
+    sl.commit = () => { mem[O] = sl.mode; sl.from = null; };
     return [sl, rl, g, sh];
   }
 
@@ -987,7 +1012,7 @@
         if (v(RS) - v(G) < 0.7) return 0;
         if (v(TR) < v(X)) return 1;     // below 1/3 VCC: set
         if (v(TH) > v(CT)) return 0;    // above 2/3 VCC: reset
-        return st.q ? 1 : 0;
+        return lo.q != null ? lo.q : st.q ? 1 : 0; // hold: the latch keeps what it decided last, even within this step
       };
       lo.upd = (v) => {
         const q = decide(v);
