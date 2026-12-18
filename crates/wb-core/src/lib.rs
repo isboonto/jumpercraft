@@ -65,8 +65,12 @@ pub struct Element {
     pub freq: f64,
     pub amp: f64,
     /// Extra parameter: zener voltage for a diode (0 = ordinary diode),
-    /// winding resistance for an inductor.
+    /// winding resistance for an inductor; for a meter's own resistance the time constant (s) of
+    /// its display's averaging (> 0 marks a meter).
     pub x: f64,
+    /// A meter's averaging state, carried from run to run (NaN = start afresh): its current
+    /// through three smoothing stages, then its square through two.
+    pub aux: [f64; 5],
     pub on: bool,
     /// Zener diode conducting in reverse (breakdown).
     pub rev: bool,
@@ -163,7 +167,7 @@ impl Element {
         e
     }
     fn new(kind: Kind, a: usize, b: usize, r: f64, v: f64) -> Self {
-        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN, is: 0.0, n: 0.0, vj: 0.0 }
+        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN, is: 0.0, n: 0.0, vj: 0.0, aux: [f64::NAN; 5] }
     }
     /// Shockley diode: saturation current `is` (A), emission coefficient `n`, series resistance `rs`.
     pub fn shockley(a: usize, b: usize, is: f64, n: f64, rs: f64) -> Self {
@@ -367,7 +371,9 @@ pub struct Solution {
     pub phases: Vec<Vec<f64>>,
 }
 
-const GMIN: f64 = 1e-9;
+/// Tiny leak from every node to ground (and across an open diode), as in SPICE: it keeps the
+/// matrix solvable when a node floats, without loading high-resistance circuits.
+const GMIN: f64 = 1e-12;
 
 fn gauss(a: &mut [f64], b: &mut [f64], n: usize) -> Vec<f64> {
     for k in 0..n {
@@ -610,7 +616,8 @@ fn reachable(n_nodes: usize, els: &[Element]) -> Vec<bool> {
     let mut adj = vec![Vec::new(); n_nodes.max(1)];
     for e in els.iter() {
         let conductive = match e.kind {
-            Kind::Resistor => e.r < 1e7,
+            // a meter's own 10 MΩ (x > 0) doesn't connect a node; a 10 MΩ resistor does
+            Kind::Resistor => e.r < if e.x > 0.0 { 1e7 } else { 1e12 },
             Kind::Source => e.active(),
             Kind::Diode if e.is_exp() => e.junction(e.vj).0.abs() > 1e-6,
             Kind::Diode => e.on || e.rev,
@@ -678,6 +685,22 @@ pub struct Transient {
     pub samples: Vec<f64>,
 }
 
+/// A meter's display averaging, one time step: like a real meter it integrates continuously, here
+/// with smoothing stages of time constant `tau` (s), so a ripple or an AC signal doesn't make a DC
+/// reading jump, whatever part of a period one screen frame happens to cover.
+pub fn meter_step(a: &mut [f64; 5], i: f64, dt: f64, tau: f64) {
+    if a.iter().any(|x| !x.is_finite()) {
+        *a = [i, i, i, i * i, i * i];
+        return;
+    }
+    let k = 1.0 - (-dt / tau).exp();
+    a[0] += k * (i - a[0]);
+    a[1] += k * (a[0] - a[1]);
+    a[2] += k * (a[1] - a[2]);
+    a[3] += k * (i * i - a[3]);
+    a[4] += k * (a[3] - a[4]);
+}
+
 /// Step the circuit from time `t0` for `steps` steps of `dt` seconds.
 /// Capacitor voltages / inductor currents (`e.v`, and `e.v_prev` one step
 /// earlier) carry the state in and out. When `dt` differs from the previous
@@ -706,6 +729,9 @@ pub fn transient(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: u
             if i.abs() > e.ipk.abs() {
                 e.ipk = i;
             }
+            if e.kind == Kind::Resistor && e.x > 0.0 {
+                meter_step(&mut e.aux, i, dt, e.x);
+            }
             if e.kind == Kind::Capacitor {
                 e.v_prev = e.v;
                 e.v = v[e.a] - v[e.b];
@@ -731,21 +757,22 @@ pub fn transient(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: u
 // ---------------------------------------------------------------------------
 // WebAssembly / C ABI.
 //
-// Input: 15 f64 per element:
+// Input: 22 f64 per element:
 //   [kind(0=R,1=V,2=D,3=C,4=L), a, b, r (C: farads, L: henries), v (C: its voltage, L: its current),
 //    duty(<0 = none), hasCond, c1, c2, condMin, wave(0 none,1 sine,2 square,3 triangle,4 saw), freq, amp,
 //    x (diode: zener voltage, 0 = none; L: winding resistance),
 //    vPrev (C/L: v one step earlier, NaN = unknown),
-//    is, n (diode: Shockley saturation current and emission coefficient; 0 = piecewise-linear)]
+//    is, n (diode: Shockley saturation current and emission coefficient; 0 = piecewise-linear),
+//    aux × 5 (a meter's averaging state)]
 // wb_solve output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes] (1.0 / 0.0),
 //         K (number of PWM phases, 0 if none), then K × V[n_nodes] phase voltages
 // wb_transient output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes],
 //         state[n_els] (capacitor voltage / inductor current at the end), state_prev[n_els]
-//         (the same one step earlier), S (sample count),
+//         (the same one step earlier), aux[n_els × 5] (meters' averaging state), S (sample count),
 //         then S × [t, V(probe)...]. Probe nodes are written with wb_probes.
 // ---------------------------------------------------------------------------
 
-pub const STRIDE: usize = 17;
+pub const STRIDE: usize = 22;
 
 thread_local! {
     static INPUT: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
@@ -814,6 +841,7 @@ pub fn decode(buf: &[f64], n_els: usize, n_nodes: usize) -> Vec<Element> {
                 e.is = s[15];
                 e.n = s[16];
             }
+            e.aux.copy_from_slice(&s[17..22]);
             e
         })
         .collect()
@@ -860,6 +888,9 @@ pub extern "C" fn wb_transient(n_nodes: usize, n_els: usize, t0: f64, dt: f64, s
         o.extend(tr.reach.iter().map(|&r| if r { 1.0 } else { 0.0 }));
         o.extend(els.iter().map(|e| if matches!(e.kind, Kind::Capacitor | Kind::Inductor) { e.v } else { 0.0 }));
         o.extend(els.iter().map(|e| if matches!(e.kind, Kind::Capacitor | Kind::Inductor) { e.v_prev } else { f64::NAN }));
+        for e in els.iter() {
+            o.extend_from_slice(&e.aux);
+        }
         o.push((tr.samples.len() / (probes.len() + 1)) as f64);
         o.extend_from_slice(&tr.samples);
         o.as_ptr()
@@ -873,11 +904,34 @@ pub extern "C" fn wb_output_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn wb_version() -> u32 {
-    6
+    7
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn meter_averages_a_half_wave_steadily() {
+        // half-wave rectified 50 Hz sine, 10 V peak: DC average 10/π, read at uneven moments
+        let mut a = [f64::NAN; 5];
+        let dt = 1e-4;
+        let mut t = 0.0;
+        let mut seen = vec![];
+        for k in 0..40000 {
+            t += dt;
+            let v = (10.0 * (2.0 * std::f64::consts::PI * 50.0 * t).sin()).max(0.0);
+            super::meter_step(&mut a, v, dt, 0.1);
+            if k > 20000 && k % 173 == 0 {
+                seen.push(a[2]);
+            }
+        }
+        let want = 10.0 / std::f64::consts::PI;
+        for x in seen {
+            assert!((x / want - 1.0).abs() < 0.002, "{x} vs {want}");
+        }
+        let rms = (a[4] - a[1] * a[1]).sqrt();
+        assert!((rms - (25.0 - want * want).sqrt()).abs() < 0.02, "{rms}");
+    }
+
     use super::*;
 
     fn close(a: f64, b: f64, tol: f64) -> bool {
@@ -964,9 +1018,9 @@ mod tests {
     #[test]
     fn c_abi_roundtrip() {
         let data = [
-            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, //
-            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, //
-            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0,
+            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, //
+            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, //
+            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN,
         ];
         let p = wb_input(data.len());
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len()) };

@@ -97,6 +97,15 @@
   };
   const ledBrightness = (i) => WB.clamp(Math.sqrt(Math.max(0, i) / 0.01), 0, 1);
 
+  // A meter's display: in a time-domain run the solver averages it continuously, like a real meter
+  // (see meterStep in circuit.js): e.aux = the current smoothed (3 stages, 0.1 s each), then its
+  // square (2 stages). In a DC solve the frame's values are exact as they are.
+  const METER_TAU = 0.1;
+  function meterAvg(s, e) {
+    if (e.aux) { s.ai = e.aux[2]; s.ai2 = e.aux[4]; s.am = e.aux[1]; }
+    else { s.ai = s.am = e.i; s.ai2 = e.i2 || e.i * e.i; }
+  }
+
   WB.defPart('led', {
     label: 'LED', category: 'Output', prefix: 'LED', dynamic: true,
     defaults: { color: 'red' },
@@ -115,7 +124,9 @@
       if (!e) return {};
       if (e.i > 0.03) {
         c.state.burnt = true;
-        c.warn(`${c.name} burned out (${Math.round(e.i * 1000)} mA). Put a 220 Ω–1 kΩ resistor in series with the LED.`);
+        // the resistor for about 15 mA is (supply − LED voltage) / 15 mA, as a standard (E12) value
+        const col = LEDC[c.props.color] || LEDC.red, r = (v) => { const x = (v - col.vf) / 0.015, d = 10 ** Math.floor(Math.log10(x * 0.95)); return Math.round(d * [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10].find((m) => m * d >= x * 0.95)); };
+        c.warn(`${c.name} burned out (${Math.round(e.i * 1000)} mA; an LED takes about 20 mA at most). Use a larger resistor in series: (supply voltage − ${col.vf} V) ÷ 15 mA, so at least ${r(5)} Ω at 5 V or ${r(9)} Ω at 9 V.`);
         return { burnt: true };
       }
       return { b: +ledBrightness(e.i).toFixed(2), i: e.i };
@@ -945,9 +956,10 @@
     inspector: [{ key: 'mode', label: 'Measure', type: 'select', options: METER_MODES, live: true }],
     elements(c) {
       const m = c.props.mode;
-      if (m === 'A' || m === 'A~') return [{ t: 'R', a: c.n('A'), b: c.n('COM'), r: 0.05, tag: 'meter' }];
+      const avg = { tau: METER_TAU, st: c.state, mkey: m };
+      if (m === 'A' || m === 'A~') return [{ t: 'R', a: c.n('A'), b: c.n('COM'), r: 0.05, tag: 'meter', ...avg }];
       if (m === 'Ω') return [{ t: 'V', a: c.n('V'), b: c.n('COM'), v: 0.5, r: 1000, tag: 'meter' }];
-      return [{ t: 'R', a: c.n('V'), b: c.n('COM'), r: 1e7, tag: 'meter' }];
+      return [{ t: 'R', a: c.n('V'), b: c.n('COM'), r: 1e7, tag: 'meter', ...avg }];
     },
     visualize(c) {
       const m = c.props.mode, e = c.els[0];
@@ -955,14 +967,14 @@
       // AC readings are averaged over several frames (like a real meter's ~0.3 s update), so a
       // frame that holds a fraction of a period doesn't make the display jump.
       const s = c.state;
-      if (s.mode !== m) { s.mode = m; s.ai = e.i; s.ai2 = e.i2 || 0; }
-      else { s.ai += 0.15 * (e.i - s.ai); s.ai2 += 0.15 * ((e.i2 || 0) - s.ai2); }
-      const acRms = () => Math.sqrt(Math.max(0, s.ai2 - s.ai * s.ai));
-      if (m === 'A') return { reading: +e.i.toPrecision(4) };
+      meterAvg(s, e);
+      const acRms = () => Math.sqrt(Math.max(0, s.ai2 - s.am * s.am));
+      // DC ranges show the average (a ripple or an AC signal doesn't make the display jump)
+      if (m === 'A') return { reading: +s.ai.toPrecision(4) };
       if (m === 'A~') return { reading: +acRms().toPrecision(4) };
       if (m === 'V~') return { reading: +(acRms() * 1e7).toFixed(4) };
+      if (m === 'V') return { reading: +(s.ai * 1e7).toFixed(4) };
       const vt = c.V('V') - c.V('COM');
-      if (m === 'V') return { reading: +vt.toFixed(4) };
       const i = (0.5 - vt) / 1000;
       if (i < 1e-10 || vt < -1e-6) return { reading: 'OL' };
       const R = vt / i;
@@ -1017,19 +1029,18 @@
       summary: (p) => `${volt ? 'Voltmeter' : 'Ammeter'}, ${p.props.mode === 'AC' ? 'AC rms' : 'DC'}`,
       inspector: [{ key: 'mode', label: 'Measure', type: 'select', options: PANEL_MODES, live: true }],
       elements(c) {
-        return [{ t: 'R', a: c.n('+'), b: c.n('-'), r: volt ? 1e7 : 0.05, tag: 'meter' }];
+        return [{ t: 'R', a: c.n('+'), b: c.n('-'), r: volt ? 1e7 : 0.05, tag: 'meter', tau: METER_TAU, st: c.state, mkey: c.props.mode }];
       },
       visualize(c) {
         const e = c.els[0];
         if (!e) return { reading: null };
         const ac = c.props.mode === 'AC', s = c.state;
-        if (s.mode !== c.props.mode) { s.mode = c.props.mode; s.ai = e.i; s.ai2 = e.i2 || 0; }
-        else { s.ai += 0.15 * (e.i - s.ai); s.ai2 += 0.15 * ((e.i2 || 0) - s.ai2); }
+        meterAvg(s, e);
         if (ac) {
-          const rms = Math.sqrt(Math.max(0, s.ai2 - s.ai * s.ai));
+          const rms = Math.sqrt(Math.max(0, s.ai2 - s.am * s.am));
           return { reading: volt ? +(rms * 1e7).toFixed(4) : +rms.toPrecision(4) };
         }
-        return { reading: volt ? +(c.V('+') - c.V('-')).toFixed(4) : +e.i.toPrecision(4) };
+        return { reading: volt ? +(s.ai * 1e7).toFixed(4) : +s.ai.toPrecision(4) };
       },
       render(p, v) {
         const ac = p.props.mode === 'AC';
@@ -1118,6 +1129,30 @@
     let lo = Infinity, hi = -Infinity;
     for (const s of samples) if (s.t >= from && s.t <= to && s[key] !== null) { lo = Math.min(lo, s[key]); hi = Math.max(hi, s[key]); }
     if (!swings(lo, hi)) return { edges: [], lo, hi };
+    // a fast signal's real peaks fall between samples: fit a parabola through the highest (lowest)
+    // sample and its neighbours (sharp corners, e.g. of a square wave, have no strict peak: unchanged)
+    const win = samples.filter((s) => s.t >= from && s.t <= to && s[key] !== null);
+    const peak = (sign) => {
+      let best = sign * -Infinity;
+      for (let i = 2; i < win.length - 2; i++) {
+        const [a, b, c] = [win[i - 1], win[i], win[i + 1]], y1 = b[key];
+        if (sign * (y1 - a[key]) <= 0 || sign * (y1 - c[key]) <= 0 || sign * (y1 - (sign > 0 ? hi : lo)) < 0) continue;
+        const t0 = a.t - b.t, t2 = c.t - b.t, d0 = a[key] - y1, d2 = c[key] - y1;
+        const den = t0 * t2 * (t2 - t0);
+        if (!den) continue;
+        const A = (d2 * t0 - d0 * t2) / den, B = (d0 * t2 * t2 - d2 * t0 * t0) / den;
+        if (sign * A >= 0) continue;
+        // only a smooth peak: the parabola must also match the samples two steps away
+        const fit = (q) => { const t = q.t - b.t; return Math.abs(y1 + A * t * t + B * t - q[key]) <= 0.2 * (hi - lo); };
+        if (!fit(win[i - 2]) || !fit(win[i + 2])) continue;
+        const v = y1 - (B * B) / (4 * A);
+        best = sign > 0 ? Math.max(best, v) : Math.min(best, v);
+      }
+      return best;
+    };
+    const ph = peak(1), pl = peak(-1);
+    if (Number.isFinite(ph)) hi = Math.max(hi, ph);
+    if (Number.isFinite(pl)) lo = Math.min(lo, pl);
     const mid = (hi + lo) / 2, hyst = (hi - lo) * 0.1;
     const edges = [];
     let armed = false, prev = null;
@@ -1564,10 +1599,22 @@
     r.db.forEach((d, i) => { if (d > r.db[iMax]) iMax = i; });
     const lvl = r.db[iMax] - 3, out = [];
     const cross = (i, j) => { const t = (lvl - r.db[i]) / (r.db[j] - r.db[i]); return { f: r.f[i] * Math.pow(r.f[j] / r.f[i], t), ph: r.ph[i] + t * (r.ph[j] - r.ph[i]) }; };
-    for (let i = iMax; i > 0; i--) if (r.db[i - 1] < lvl) { out.push(cross(i, i - 1)); break; }
-    for (let i = iMax; i < r.db.length - 1; i++) if (r.db[i + 1] < lvl) { out.push(cross(i, i + 1)); break; }
-    return { iMax, corners: out.sort((x, y) => x.f - y.f) };
+    const brackets = [];
+    for (let i = iMax; i > 0; i--) if (r.db[i - 1] < lvl) { out.push(cross(i, i - 1)); brackets.push([i - 1, i]); break; }
+    for (let i = iMax; i < r.db.length - 1; i++) if (r.db[i + 1] < lvl) { out.push(cross(i, i + 1)); brackets.push([i, i + 1]); break; }
+    return { iMax, corners: out.sort((x, y) => x.f - y.f), brackets };
   }
+  // Extra frequencies to measure after a sweep: around the highest point and inside the intervals
+  // that hold the −3 dB points, so a sharp resonance between two sweep points is found exactly.
+  WB.bodeRefineFreqs = function (r) {
+    if (!r.f || r.f.length < 3) return [];
+    const { iMax, brackets } = bodeCorners(r), out = [];
+    const fill = (a, b, n) => { for (let k = 1; k <= n; k++) out.push(a * Math.pow(b / a, k / (n + 1))); };
+    if (iMax > 0) fill(r.f[iMax - 1], r.f[iMax], 4);
+    if (iMax < r.f.length - 1) fill(r.f[iMax], r.f[iMax + 1], 4);
+    for (const [i, j] of brackets) if (r.f[j] / r.f[i] > 1.002) fill(r.f[i], r.f[j], 4);
+    return [...new Set(out.map((f) => +f.toPrecision(6)))].filter((f) => !r.f.some((g) => Math.abs(g / f - 1) < 1e-4)).sort((x, y) => x - y);
+  };
   WB.defPart('bode', {
     label: 'Bode plotter', category: 'Instruments', prefix: 'BP', dynamic: true, interact: 'panel',
     groundPins: ['COM'], // earthed, like the scope's ground
