@@ -1,5 +1,6 @@
 'use strict';
-// More microcontroller boards (own artwork after the real boards, no logos):
+// More microcontroller boards (own artwork after the real boards, no logos). Further ESP32 boards
+// (DevKitC 38 pins, ESP32-S3-DevKitC-1, ESP32-C3 SuperMini, XIAO ESP32-C3) are made by espBoard() below.
 //  - ESP32 DevKit V1 (the common 30-pin "DOIT" board): ESP32-WROOM-32, 3.3 V logic, 12-bit ADC,
 //    blue LED on GPIO2. Its two pin rows are 1" apart: on a breadboard it covers all but one row,
 //    as the real one does. The sketch API is the CYD's (ledc PWM, Serial2 on any pins, ESP.*).
@@ -64,7 +65,7 @@
     serialPins: ['D3', 'D1'], i2c: { sda: 'D21', scl: 'D22' },
     schFn: { D1: 'TX', D3: 'RX', D21: 'SDA', D22: 'SCL', D2: 'LED' },
     pcb: '#1d2430', silk: '#e8eef5',
-    info: 'ESP32-WROOM-32 (240 MHz, Wi-Fi/Bluetooth not simulated), 3.3 V logic, 12-bit ADC. Blue LED on GPIO2 (LED_BUILTIN), BOOT button on GPIO0. GPIO34, 35, 36 (VP) and 39 (VN) are inputs only. PWM with analogWrite() or ledcAttach() on any output pin; Serial2 on any two pins; Wire (I2C) on 21 (SDA) / 22 (SCL). The two pin rows are 1" apart, so on a breadboard it leaves one free row on one side only, like the real board.',
+    info: 'ESP32-WROOM-32 (240 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic, 12-bit ADC. Blue LED on GPIO2 (LED_BUILTIN), BOOT button on GPIO0. GPIO34, 35, 36 (VP) and 39 (VN) are inputs only. PWM with analogWrite() or ledcAttach() on any output pin; Serial2 on any two pins; Wire (I2C) on 21 (SDA) / 22 (SCL). The two pin rows are 1" apart, so on a breadboard it leaves one free row on one side only, like the real board.',
   };
   const ESP_PINS = [];
   E_TOP.forEach((id, i) => ESP_PINS.push({ id, x: 30 + i * 10, y: 10, side: 'top' }));
@@ -131,6 +132,194 @@
     },
     visualize(c) { return boardVisualize(c, ['5V', '3V3']); },
     render: renderEsp,
+  });
+
+  // ================================================================ more ESP32 boards
+  // One helper for the DevKitC (38 pins), ESP32-S3-DevKitC-1, ESP32-C3 SuperMini and XIAO ESP32-C3.
+  // All are drawn lying down with the USB end on the left; the pins are D<GPIO> inside.
+  const usbC = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2.6}" fill="url(#wbMetalV)" stroke="#6d737a" stroke-width=".8"/>
+    <rect x="${x + 2}" y="${y + h * 0.3}" width="${w - 5}" height="${h * 0.4}" rx="${h * 0.2}" fill="#26292d"/>`;
+  const rgbLed = (x, y, rgb) => {
+    const [r, g, b] = rgb || [0, 0, 0], m = Math.max(r, g, b) / 255;
+    const k = m > 0 ? 255 / Math.max(r, g, b) : 0, col = `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+    const lvl = Math.min(1, Math.sqrt(m * 2.5));
+    return `${m > 0.004 ? `<circle cx="${x}" cy="${y}" r="${5 + 6 * lvl}" fill="${col}" opacity="${(0.3 + 0.55 * lvl).toFixed(2)}" filter="url(#wbGlow)"/>` : ''}
+      <rect x="${x - 4}" y="${y - 4}" width="8" height="8" rx="1" fill="#eeeae0" stroke="#bdb8a8" stroke-width=".5"/>
+      <circle cx="${x}" cy="${y}" r="2.6" fill="${m > 0.004 ? col : '#f6f3ea'}"/>`;
+  };
+  const wroom = (x, y, w, h, title, sub, can) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="#20262e" stroke="#0007"/>
+      <rect x="${x + 2}" y="${y + 3}" width="${can}" height="${h - 6}" rx="1.5" fill="url(#wbMetalV)" stroke="#7d8287" stroke-width=".8"/>
+      <path d="M${x + can + 8},${y + 8} V${y + h - 8} M${x + can + 14},${y + 8} V${y + h - 8} M${x + can + 20},${y + 8} V${y + h - 8} M${x + can + 8},${y + 8} H${x + can + 14} M${x + can + 14},${y + h - 8} H${x + can + 20} M${x + can + 20},${y + 8} H${x + w - 5} V${y + h - 8}" stroke="#c9a04a" stroke-width="1.4" fill="none"/>
+      ${T(x + 2 + can / 2, y + h / 2 - 3, 6.2, title, '#3a3f45', ' text-anchor="middle" font-weight="700"')}
+      ${T(x + 2 + can / 2, y + h / 2 + 8, 4.8, sub, '#4a5056', ' text-anchor="middle"')}`;
+
+  const miniBtn = (x, y) => `<rect x="${x - 5}" y="${y - 4}" width="10" height="8" rx="1" fill="url(#wbMetalV)" stroke="#6d737a" stroke-width=".5"/><circle cx="${x}" cy="${y}" r="2.4" fill="#2a2a2a"/>`;
+
+  function espBoard(d) {
+    const spec = d.spec, S = spec.silk;
+    const pins = [];
+    d.top.forEach((id, i) => pins.push({ id, x: d.x0 + i * 10, y: d.yTop, side: 'top' }));
+    d.bot.forEach((id, i) => pins.push({ id, x: d.x0 + i * 10, y: d.yBot, side: 'bot' }));
+    for (const p of pins) {
+      const m = /^D(\d+)$/.exec(p.id);
+      if (/^GND/.test(p.id)) { p.kind = 'gnd'; p.label = 'GND'; p.short = 'GND'; continue; }
+      if (/^3V3/.test(p.id)) { p.kind = 'pwr'; p.label = '3.3 V out'; p.short = '3V3'; continue; }
+      if (p.id === '5V') { p.kind = 'pwr'; p.label = '5 V (from USB, or 5 V in)'; p.short = '5V'; continue; }
+      if (p.id === 'EN') { p.label = (d.enName || 'EN') + ' (reset, active LOW)'; p.short = d.enName || 'EN'; continue; }
+      const n = +m[1], name = d.names && d.names[n];
+      p.short = (d.shorts && d.shorts[n]) || name || (d.prefix || '') + n;
+      const note = d.notes[n], analog = spec.adcPins.includes(n) && !/analog|A\d/.test(note || '');
+      p.label = (name ? name + ' · ' : '') + 'GPIO' + n + (note ? ' · ' + note : '') + (analog ? ' · analog' : '');
+    }
+    WB.BOARDS[d.type] = spec;
+    const lbl = d.lblSize || 5;
+    function render(part, vis) {
+      vis = vis || {};
+      let s = d.art(vis, S);
+      s += holes(pins);
+      for (const p of pins) {
+        if (p.side === 'top') s += vText(p.x - 2, d.yTop + 7, lbl, p.short, S, false);
+        else s += vText(p.x + 2, d.yBot - 7, lbl, p.short, S, true);
+      }
+      return s;
+    }
+    WB.defPart(d.type, {
+      label: spec.label, category: 'Boards', prefix: 'U', dynamic: true, layer: 1, board: spec, interact: 'touch', // the BOOT button
+      pins: () => pins,
+      groundPins: pins.filter((p) => p.kind === 'gnd').map((p) => p.id),
+      groups: () => [],
+      bbox: () => d.bbox,
+      summary: () => d.summary,
+      hit(lx, ly) { return Math.hypot(lx - d.boot[0], ly - d.boot[1]) < (d.lblSize ? 5.5 : 9) ? { k: 'boot' } : null; },
+      elements(c) {
+        const v33 = c.n('3V3'), bootPin = c.n('D' + d.bootGpio), extra = [
+          { t: 'V', a: c.n('5V'), b: 0, v: 5, r: 0.05, tag: '5V' },
+          { t: 'V', a: v33, b: 0, v: 3.3, r: 0.1, tag: '3V3' },
+          { t: 'R', a: v33, b: bootPin, r: 10000 }, // BOOT button with its pull-up
+        ];
+        if (pins.some((p) => p.id === '3V3_2')) extra.push({ t: 'V', a: c.n('3V3_2'), b: 0, v: 3.3, r: 0.1, tag: '3V3' });
+        if (d.led) { // a user LED: to ground (active HIGH) or from 3.3 V (active LOW)
+          const m = c.newNode(), g = c.n('D' + d.led.gpio);
+          if (d.led.activeLow) extra.push({ t: 'R', a: v33, b: m, r: 1000 }, { t: 'D', a: m, b: g, vf: 2.6, rs: 10, tag: 'L' });
+          else extra.push({ t: 'R', a: g, b: m, r: 1000 }, { t: 'D', a: m, b: 0, vf: 2.6, rs: 10, tag: 'L' });
+        }
+        if (c.ui.pressed) extra.push({ t: 'R', a: bootPin, b: 0, r: 50 });
+        return driveElements(c, 3.3, 30, extra);
+      },
+      visualize(c) { const v = boardVisualize(c, ['5V', '3V3']); if (spec.rgbLed) v.rgb = c.sim.rgb || [0, 0, 0]; return v; },
+      render,
+    });
+  }
+
+  // ---------------- ESP32 DevKitC V4 (38 pins, ESP32-WROOM-32). Top row = the 3V3/EN side (J2), bottom = the GND/IO23 side (J3).
+  const FLASH = { 6: 'the flash memory', 7: 'the flash memory', 8: 'the flash memory', 9: 'the flash memory', 10: 'the flash memory', 11: 'the flash memory' };
+  espBoard({
+    type: 'board-esp32-devkitc', x0: 20, yTop: 10, yBot: 110, bbox: [-8, 0, 226, 120], boot: [34, 74], bootGpio: 0,
+    top: ['5V', 'D11', 'D10', 'D9', 'D13', 'GND', 'D12', 'D14', 'D27', 'D26', 'D25', 'D33', 'D32', 'D35', 'D34', 'D39', 'D36', 'EN', '3V3'],
+    bot: ['D6', 'D7', 'D8', 'D15', 'D2', 'D0', 'D4', 'D16', 'D17', 'D5', 'D18', 'D19', 'GND2', 'D21', 'D3', 'D1', 'D22', 'D23', 'GND3'],
+    prefix: 'IO', shorts: { 6: 'CLK', 7: 'SD0', 8: 'SD1', 9: 'SD2', 10: 'SD3', 11: 'CMD', 36: 'VP', 39: 'VN', 1: 'TX', 3: 'RX' },
+    notes: { 0: 'BOOT button', 1: 'TX0 (Serial)', 3: 'RX0 (Serial)', 21: 'SDA (Wire)', 22: 'SCL (Wire)', 34: 'input only, analog', 35: 'input only, analog', 36: 'VP · input only, analog', 39: 'VN · input only, analog',
+      25: 'DAC1', 26: 'DAC2', 6: 'flash (do not use)', 7: 'flash (do not use)', 8: 'flash (do not use)', 9: 'flash (do not use)', 10: 'flash (do not use)', 11: 'flash (do not use)' },
+    summary: '3.3 V logic · 12-bit ADC',
+    spec: {
+      label: 'ESP32 DevKitC V4 (38 pins)', short: 'ESP32 DevKitC', layout: 'esp32devkitc', vcc: 3.3, esp32: true, noLed: true,
+      digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, inputOnly: [34, 35, 36, 39],
+      pwm: espSpec.pwm, reserved: FLASH, serialPins: ['D3', 'D1'], i2c: { sda: 'D21', scl: 'D22' },
+      schFn: { D1: 'TX', D3: 'RX', D21: 'SDA', D22: 'SCL', D25: 'DAC1', D26: 'DAC2' },
+      pcb: '#1c1f24', silk: '#e8eef5',
+      info: 'Espressif ESP32-DevKitC V4 with an ESP32-WROOM-32 (240 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic, 12-bit ADC, DAC on GPIO25/26. No user LED (only the red power LED): wire one to a GPIO, e.g. GPIO2. BOOT button on GPIO0. GPIO34, 35, 36 (VP) and 39 (VN) are inputs only; GPIO6–11 (CLK, SD0–SD3, CMD) belong to the flash memory. Serial on GPIO1 (TX) / GPIO3 (RX), Wire on GPIO21 (SDA) / GPIO22 (SCL).',
+    },
+    art: (vis, S) => `<rect x="0" y="0" width="226" height="120" rx="3" fill="#1c1f24" stroke="#0008"/><rect x="0" y="0" width="226" height="120" rx="3" fill="url(#wbShadeV)" opacity=".18"/>
+      ${wroom(128, 31, 98, 58, 'ESP32-WROOM-32', 'Wi-Fi · BT · 240 MHz', 66)}${usbMicro(-8, 50)}
+      <rect x="62" y="48" width="20" height="20" rx="1.5" fill="#16181b" stroke="#2c2f33"/>${T(72, 60, 4.6, 'CP2102N', '#8d949c', ' text-anchor="middle"')}
+      <rect x="96" y="34" width="12" height="16" rx="1" fill="#16181b" stroke="#2c2f33"/><rect x="98" y="50" width="8" height="3" fill="#c4c8cd"/>
+      ${button(34, 40, '', S)}${T(46, 42, 4.4, 'EN', S, ' font-weight="700"')}${button(34, 74, '', S, false)}${T(44, 66, 4.4, 'BOOT', S, ' font-weight="700"')}
+      ${smdLed(58, 36, vis.on ? 1 : 0, '#ff3b30')}${T(66, 38, 4.4, 'PWR', S, ' font-weight="700"')}
+      ${T(96, 80, 6, 'ESP32-DevKitC V4', S, ' text-anchor="middle" font-weight="700"')}`,
+  });
+
+  // ---------------- ESP32-S3-DevKitC-1 (44 pins, ESP32-S3-WROOM-1). Top row = J1 (GND … 3V3), bottom = J3 (GND … TX). RGB LED on GPIO48.
+  const S3_ADC = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+  const S3_GPIO = [0, ...S3_ADC, 21, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48];
+  const s3Const = { SDA: 8, SCL: 9, SS: 10, MOSI: 11, MISO: 13, SCK: 12, TX: 43, RX: 44, LED_BUILTIN: 97, RGB_BUILTIN: 97, RGB_BRIGHTNESS: 64, PIN_RGB_LED: 48, PIN_NEOPIXEL: 48 };
+  S3_ADC.forEach((g, i) => { s3Const['A' + i] = g; });
+  espBoard({
+    type: 'board-esp32s3-devkitc', x0: 20, yTop: 10, yBot: 100, bbox: [-8, 0, 252, 110], boot: [36, 68], bootGpio: 0,
+    top: ['GND', '5V', 'D14', 'D13', 'D12', 'D11', 'D10', 'D9', 'D46', 'D3', 'D8', 'D18', 'D17', 'D16', 'D15', 'D7', 'D6', 'D5', 'D4', 'EN', '3V3_2', '3V3'],
+    bot: ['GND2', 'GND3', 'D19', 'D20', 'D21', 'D47', 'D48', 'D45', 'D0', 'D35', 'D36', 'D37', 'D38', 'D39', 'D40', 'D41', 'D42', 'D2', 'D1', 'D44', 'D43', 'GND4'],
+    enName: 'RST', shorts: { 43: 'TX', 44: 'RX' },
+    notes: { 0: 'BOOT button', 43: 'TX0 (Serial)', 44: 'RX0 (Serial)', 8: 'SDA (Wire)', 9: 'SCL (Wire)', 48: 'RGB LED (RGB_BUILTIN)', 19: 'USB D−', 20: 'USB D+',
+      35: 'used by the PSRAM on N8R8 modules', 36: 'used by the PSRAM on N8R8 modules', 37: 'used by the PSRAM on N8R8 modules', 3: 'strapping pin', 45: 'strapping pin', 46: 'strapping pin' },
+    summary: '3.3 V logic · RGB LED',
+    spec: {
+      label: 'ESP32-S3-DevKitC-1 (44 pins)', short: 'ESP32-S3 DevKitC', layout: 'esp32s3devkitc', vcc: 3.3, esp32: true, chip: 'ESP32-S3',
+      digitalCount: 49, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: S3_ADC, pwm: S3_GPIO.slice(), dacPins: [],
+      constants: s3Const, rgbLed: { pin: 48, builtin: 97 },
+      serialPins: ['D44', 'D43'], i2c: { sda: 'D8', scl: 'D9' },
+      schFn: { D43: 'TX', D44: 'RX', D8: 'SDA', D9: 'SCL', D48: 'RGB' },
+      pcb: '#1c1f24', silk: '#e8eef5',
+      info: 'Espressif ESP32-S3-DevKitC-1 with an ESP32-S3-WROOM-1 (240 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic, 12-bit ADC on GPIO1–20 (A0 = GPIO1 …), no DAC. RGB LED (WS2812) on GPIO48: digitalWrite(RGB_BUILTIN, HIGH), rgbLedWrite(RGB_BUILTIN, r, g, b) or Adafruit_NeoPixel(1, 48). BOOT button on GPIO0. Serial on GPIO43 (TX) / GPIO44 (RX), Wire on GPIO8 (SDA) / GPIO9 (SCL). PWM (analogWrite, ledc) on every GPIO.',
+    },
+    art: (vis, S) => `<rect x="0" y="0" width="252" height="110" rx="3" fill="#1c1f24" stroke="#0008"/><rect x="0" y="0" width="252" height="110" rx="3" fill="url(#wbShadeV)" opacity=".18"/>
+      ${wroom(160, 30, 92, 50, 'ESP32-S3-WROOM-1', 'Wi-Fi · BLE · 240 MHz', 60)}${usbC(-8, 30, 22, 14)}${usbC(-8, 66, 22, 14)}
+      ${T(12, 51, 4, 'UART', S, ' text-anchor="middle" font-weight="700"')}${T(12, 63, 4, 'USB', S, ' text-anchor="middle" font-weight="700"')}
+      <rect x="62" y="36" width="18" height="18" rx="1.5" fill="#16181b" stroke="#2c2f33"/>${T(71, 47, 4.2, 'CP2102N', '#8d949c', ' text-anchor="middle"')}
+      <rect x="94" y="34" width="12" height="16" rx="1" fill="#16181b" stroke="#2c2f33"/><rect x="96" y="50" width="8" height="3" fill="#c4c8cd"/>
+      ${button(36, 40, '', S)}${T(46, 34, 4.4, 'RST', S, ' font-weight="700"')}${button(36, 68, '', S, false)}${T(46, 78, 4.4, 'BOOT', S, ' font-weight="700"')}
+      ${rgbLed(128, 42, vis.rgb)}${T(128, 54, 4.2, 'RGB IO48', S, ' text-anchor="middle" font-weight="700"')}
+      ${smdLed(128, 64, vis.on ? 1 : 0, '#ff3b30')}${T(128, 73, 4.2, 'PWR', S, ' text-anchor="middle" font-weight="700"')}
+      ${T(84, 70, 5.6, 'ESP32-S3-DevKitC-1', S, ' text-anchor="middle" font-weight="700"')}`,
+  });
+
+  // ---------------- ESP32-C3 SuperMini: 2 × 8 pins, 0.6" apart (plugs across the centre gap). Blue LED on GPIO8 (active LOW), BOOT on GPIO9.
+  const C3_GPIO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21];
+  const C3_RES = { 11: 'the flash memory', 12: 'the flash memory', 13: 'the flash memory', 14: 'the flash memory', 15: 'the flash memory', 16: 'the flash memory', 17: 'the flash memory', 18: 'the USB port (D−)', 19: 'the USB port (D+)' };
+  espBoard({
+    type: 'board-esp32c3-supermini', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 100, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
+    top: ['D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D20', 'D21'],
+    bot: ['5V', 'GND', '3V3', 'D4', 'D3', 'D2', 'D1', 'D0'],
+    shorts: { 20: 'RX', 21: 'TX' },
+    notes: { 8: 'blue LED, active LOW (LED_BUILTIN) · SDA (Wire)', 9: 'BOOT button · SCL (Wire)', 20: 'RX (Serial1)', 21: 'TX (Serial1)', 2: 'strapping pin', 5: 'analog (ADC2)' },
+    led: { gpio: 8, activeLow: true }, summary: '3.3 V logic · ESP32-C3',
+    spec: {
+      label: 'ESP32-C3 SuperMini', short: 'C3 SuperMini', layout: 'esp32c3supermini', vcc: 3.3, esp32: true, chip: 'ESP32-C3', mhz: 160,
+      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [0, 1, 2, 3, 4, 5], pwm: C3_GPIO.slice(), dacPins: [],
+      constants: { A0: 0, A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, LED_BUILTIN: 8, SDA: 8, SCL: 9, SS: 7, MOSI: 6, MISO: 5, SCK: 4, TX: 21, RX: 20 },
+      reserved: C3_RES, serialPins: [null, null], serial1Pins: ['D20', 'D21'], i2c: { sda: 'D8', scl: 'D9' },
+      schFn: { D8: 'LED', D9: 'BOOT', D20: 'RX', D21: 'TX' },
+      pcb: '#16181c', silk: '#e8eef5',
+      info: 'ESP32-C3 SuperMini (RISC-V, 160 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic. GPIO0–10, 20, 21; analog inputs on GPIO0–5 (A0–A5, 12-bit). Blue LED on GPIO8, lit when the pin is LOW (LED_BUILTIN = 8). BOOT button on GPIO9. Serial is the USB port; Serial1 on GPIO20 (RX) / GPIO21 (TX); Wire on GPIO8 (SDA) / GPIO9 (SCL). Plug it across the breadboard centre gap.',
+    },
+    art: (vis, S) => `<rect x="0" y="0" width="100" height="80" rx="3" fill="#16181c" stroke="#0008"/><rect x="0" y="0" width="100" height="80" rx="3" fill="url(#wbShadeV)" opacity=".18"/>
+      ${usbC(-7, 31, 20, 18)}<rect x="36" y="30" width="20" height="20" rx="1.5" fill="#1f2226" stroke="#34383d"/>${T(46, 39, 3.8, 'ESP32', '#9aa1a8', ' text-anchor="middle" font-weight="700"')}${T(46, 45, 3.8, '-C3', '#9aa1a8', ' text-anchor="middle" font-weight="700"')}
+      <rect x="78" y="31" width="14" height="18" rx="1" fill="#2b2f35" stroke="#43484e"/>${T(85, 42, 3.4, 'ANT', S, ' text-anchor="middle"')}
+      ${miniBtn(22, 34)}${miniBtn(22, 46)}${T(29, 36, 3.2, 'R', S, ' font-weight="700"')}${T(29, 48, 3.2, 'B', S, ' font-weight="700"')}
+      ${smdLed(66, 34, vis.L || 0, '#3d8bff')}${smdLed(66, 46, vis.on ? 1 : 0, '#ff3b30')}`,
+  });
+
+  // ---------------- Seeed Studio XIAO ESP32-C3: 2 × 7 pins, 0.6" apart. Pins named D0–D10 on the board (D0 = GPIO2 …); no user LED.
+  const XIAO_D = { 2: 'D0', 3: 'D1', 4: 'D2', 5: 'D3', 6: 'D4', 7: 'D5', 21: 'D6', 20: 'D7', 8: 'D8', 9: 'D9', 10: 'D10' };
+  espBoard({
+    type: 'board-xiao-esp32c3', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 92, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
+    top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D20'],
+    bot: ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D21'],
+    names: XIAO_D,
+    notes: { 2: 'A0 · strapping pin', 3: 'A1', 4: 'A2', 5: 'analog (ADC2)', 6: 'SDA (Wire)', 7: 'SCL (Wire)', 21: 'TX (Serial1)', 20: 'RX (Serial1)', 8: 'SCK', 9: 'MISO · BOOT button', 10: 'MOSI' },
+    summary: '3.3 V logic · ESP32-C3',
+    spec: {
+      label: 'Seeed Studio XIAO ESP32-C3', short: 'XIAO ESP32-C3', layout: 'xiaoesp32c3', vcc: 3.3, esp32: true, chip: 'ESP32-C3', mhz: 160, noLed: true, gpioPrefix: 'GPIO',
+      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [2, 3, 4, 5], pwm: C3_GPIO.slice(), dacPins: [],
+      constants: { D0: 2, D1: 3, D2: 4, D3: 5, D4: 6, D5: 7, D6: 21, D7: 20, D8: 8, D9: 9, D10: 10, A0: 2, A1: 3, A2: 4, A3: 5, SDA: 6, SCL: 7, SCK: 8, MISO: 9, MOSI: 10, SS: 5, TX: 21, RX: 20 },
+      reserved: Object.assign({ 0: 'the 32 kHz crystal (not on a pin)', 1: 'the 32 kHz crystal (not on a pin)' }, C3_RES), serialPins: [null, null], serial1Pins: ['D20', 'D21'], i2c: { sda: 'D6', scl: 'D7' },
+      schFn: { D2: 'D0 A0', D3: 'D1 A1', D4: 'D2 A2', D5: 'D3', D6: 'D4 SDA', D7: 'D5 SCL', D21: 'D6 TX', D20: 'D7 RX', D8: 'D8 SCK', D9: 'D9 MISO', D10: 'D10 MOSI' },
+      pcb: '#1b1d22', silk: '#e8eef5',
+      info: 'Seeed Studio XIAO ESP32-C3 (RISC-V, 160 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic. Use the names printed on the board: D0–D10 (D0 = GPIO2 …), analog A0–A2 on D0–D2. No user LED: wire one to a pin. BOOT button on D9 (GPIO9). Serial is the USB port; Serial1 on D7 (RX) / D6 (TX); Wire on D4 (SDA) / D5 (SCL); SPI on D8 (SCK), D9 (MISO), D10 (MOSI). Plug it across the breadboard centre gap.',
+    },
+    art: (vis, S) => `<rect x="0" y="0" width="92" height="80" rx="4" fill="#1b1d22" stroke="#0008"/><rect x="0" y="0" width="92" height="80" rx="4" fill="url(#wbShadeV)" opacity=".18"/>
+      ${usbC(-7, 31, 20, 18)}<rect x="34" y="29" width="40" height="22" rx="2" fill="url(#wbMetalV)" stroke="#7d8287" stroke-width=".8"/>
+      ${T(54, 39, 4.6, 'XIAO', '#3a3f45', ' text-anchor="middle" font-weight="700"')}${T(54, 46, 3.8, 'ESP32-C3', '#3a3f45', ' text-anchor="middle"')}
+      <circle cx="83" cy="40" r="3.2" fill="#d4a017" stroke="#8a6d1a" stroke-width=".6"/><circle cx="83" cy="40" r="1.2" fill="#6b5414"/>
+      ${miniBtn(22, 34)}${miniBtn(22, 46)}${T(29, 36, 3.2, 'R', S, ' font-weight="700"')}${T(29, 48, 3.2, 'B', S, ' font-weight="700"')}`,
   });
 
   // ================================================================ Raspberry Pi Pico

@@ -149,7 +149,8 @@ web/js/parts-more.js  motors, displays, keypad, IR, transistors, regulators, chi
 web/js/nextion.js     Nextion touch display (screen layout, instruction set, touch events)
 web/js/boards.js      microcontroller boards
 web/js/cyd.js         CYD boards (2.8" and 7"): screens, touch, TFT_eSPI / Arduino_GFX / XPT2046 / GT911 / ESP32 functions
-web/js/boards-more.js ESP32 DevKit V1 and Raspberry Pi Pico
+web/js/wifi.js        simulated Wi-Fi for the ESP32 boards: WiFi.h, WebServer.h, WiFiServer/WiFiClient, ESPmDNS.h + the Web browser window
+web/js/boards-more.js ESP32 DevKit V1, DevKitC, ESP32-S3-DevKitC-1, ESP32-C3 SuperMini, XIAO ESP32-C3 and Raspberry Pi Pico
 web/js/circuit.js     netlist builder + JavaScript fallback solver
 web/js/native.js      loads the Rust solver; desktop bridge
 web/js/sketch.js      Arduino C++ → JavaScript translator

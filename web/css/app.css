@@ -454,6 +454,14 @@ body.no-board #code-wrap, body.no-board #gutter { opacity: .35; filter: grayscal
 .fw-head button { padding: 2px 8px; font-size: 12px; cursor: pointer; }
 .fw-head .fw-close { border: 0; background: transparent; font-size: 14px; }
 @media (max-width: 700px) { .float-win { left: 6px !important; right: 6px !important; width: auto !important; min-width: 0; } }
+/* Web browser window (simulated Wi-Fi of the ESP32 boards) */
+.web-win { width: 400px; height: 540px; right: 28px; bottom: 64px; min-width: 300px; }
+.web-win .web-note { font-size: 11px; color: var(--muted); margin-left: 6px; }
+.web-bar { display: flex; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--border); }
+.web-bar button { padding: 2px 8px; cursor: pointer; }
+.web-url { flex: 1 1 auto; min-width: 0; font: 12px ui-monospace, Consolas, monospace; padding: 3px 8px; border-radius: 12px; }
+.web-page { flex: 1 1 auto; overflow: auto; background: #fff; }
+.web-status { font-size: 11px; padding: 3px 9px; color: var(--muted); border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
 .plot-bar button { padding: 2px 8px; font-size: 12px; }
 .plot-bar button.on { background: var(--active-bg); color: var(--active-fg); border-color: var(--active-border, var(--accent)); }
@@ -786,3 +794,4 @@ dialog#print-dlg { width: auto; max-width: 480px; padding: 16px 20px 14px; }
 .menu button.mi-update span { color: var(--accent); font-weight: 600; }
 body:not(.is-desktop) .desktop-only { display: none; }
 body.is-desktop .web-only { display: none; }
+#btn-web { white-space: nowrap; }

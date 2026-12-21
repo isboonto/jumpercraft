@@ -27,7 +27,7 @@
     serialPins: ['D3', 'D1'],
     i2c: { sda: 'D27', scl: 'D22' },
     pcb: '#e8c21c', silk: '#3a3000',
-    info: 'ESP32 (240 MHz, Wi-Fi/Bluetooth not simulated), 3.3 V logic, 12-bit ADC. 2.8" 320×240 touch screen (TFT_eSPI + XPT2046_Touchscreen libraries; GPIO21 = backlight), RGB LED on 4/16/17 (LOW = on), light sensor on 34, BOOT button on 0, speaker on 26. Free pins on the connectors: IO35 (input only), IO22, IO27, IO21 (shared with the backlight), TX/RX.',
+    info: 'ESP32 (240 MHz; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic, 12-bit ADC. 2.8" 320×240 touch screen (TFT_eSPI + XPT2046_Touchscreen libraries; GPIO21 = backlight), RGB LED on 4/16/17 (LOW = on), light sensor on 34, BOOT button on 0, speaker on 26. Free pins on the connectors: IO35 (input only), IO22, IO27, IO21 (shared with the backlight), TX/RX.',
   };
   WB.BOARDS['board-cyd'] = spec;
 
@@ -453,13 +453,32 @@
       rt.warnOnce('ledc' + x, `ledcWrite(${x}, …): attach the pin first — ledcAttach(pin, freq, bits) (ESP32 core 3) or ledcSetup + ledcAttachPin (core 2).`);
     };
     api.ledcWriteTone = (x, f) => { x = num(x); const pins = pinRes[x] !== undefined ? [x] : chans[x] ? [...chans[x].pins] : []; for (const p of pins) (f ? api.tone(p, f) : api.noTone(p)); return f; };
-    api.dacWrite = (p, v) => { if (![25, 26].includes(num(p))) throw new Error(`dacWrite(${p}): the ESP32's DAC is on pins 25 and 26 only`); setDuty(p, v, 8); };
+    const dacPins = rt.spec.dacPins || (rt.spec.cyd7 ? [] : [25, 26]);
+    api.dacWrite = (p, v) => {
+      if (!dacPins.length) throw new Error(`dacWrite(): the ${rt.spec.chip || 'ESP32-S3'} has no DAC — use analogWrite() (PWM) instead`);
+      if (!dacPins.includes(num(p))) throw new Error(`dacWrite(${p}): the ESP32's DAC is on pins 25 and 26 only`);
+      setDuty(p, v, 8);
+    };
+    // the board's RGB LED (ESP32-S3 DevKitC-1): digitalWrite(RGB_BUILTIN, …), rgbLedWrite / neopixelWrite
+    const rgb = rt.spec.rgbLed;
+    if (rgb) {
+      const isRgb = (p) => num(p) === rgb.builtin || num(p) === rgb.pin;
+      const setRgb = (r, g, b) => { rt.sim.rgb = [r, g, b].map((v) => Math.max(0, Math.min(255, num(v)))); rt.dirty(); };
+      const pm = api.pinMode, dw = api.digitalWrite;
+      api.pinMode = (p, m) => { if (num(p) === rgb.builtin) return; pm(p, m); };
+      api.digitalWrite = (p, v) => { if (num(p) === rgb.builtin) { const b = v ? 64 : 0; setRgb(b, b, b); return; } dw(p, v); };
+      api.rgbLedWrite = api.neopixelWrite = (p, r, g, b) => {
+        if (!rt.running) throw WB.STOP;
+        if (!isRgb(p)) { rt.warnOnce('rgbw' + p, `rgbLedWrite(${p}, …): the board's RGB LED is on GPIO${rgb.pin} (RGB_BUILTIN). For a NeoPixel strip use the Adafruit_NeoPixel library.`); return; }
+        setRgb(r, g, b);
+      };
+    }
     api.esp_random = () => Math.floor(Math.random() * 4294967296);
     api.esp_timer_get_time = () => Math.floor(rt.millis() * 1000);
     api.temperatureRead = () => 45 + Math.random();
     api.ESP = {
-      getFreeHeap: () => 250000 + Math.floor(Math.random() * 2000), getHeapSize: () => 327680, getChipModel: () => 'ESP32-D0WD-V3', getChipRevision: () => 3,
-      getCpuFreqMHz: () => 240, getFlashChipSize: () => 4194304, getEfuseMac: () => 0x1234567890ab, getSdkVersion: () => 'v4.4 (simulated)',
+      getFreeHeap: () => 250000 + Math.floor(Math.random() * 2000), getHeapSize: () => 327680, getChipModel: () => rt.spec.chip || (rt.spec.cyd7 ? 'ESP32-S3' : 'ESP32-D0WD-V3'), getChipRevision: () => 3,
+      getCpuFreqMHz: () => rt.spec.mhz || 240, getFlashChipSize: () => 4194304, getEfuseMac: () => 0x1234567890ab, getSdkVersion: () => 'v4.4 (simulated)',
       restart: () => { rt.warnOnce('esprestart', 'ESP.restart(): the sketch stops here — press Run to start it again.'); throw WB.STOP; },
     };
   }
@@ -601,7 +620,7 @@
     serialPins: ['D44', 'D43'],
     i2c: { sda: 'D19', scl: 'D20' },
     pcb: '#1b1d22', silk: '#d8dde4',
-    info: 'ESP32-S3 (240 MHz, 8 MB PSRAM; Wi-Fi/Bluetooth not simulated), 3.3 V logic, 12-bit ADC. 7" 800×480 capacitive touch screen (Arduino_GFX + TAMC_GT911 libraries; GPIO2 = backlight), BOOT button on 0. Pins on the connectors: IO17, IO18 (also the touch INT), IO19/IO20 (I2C, shared with the touch controller), IO11–13 (SD card SPI), TX 43 / RX 44.',
+    info: 'ESP32-S3 (240 MHz, 8 MB PSRAM; Wi-Fi: the simulated web server, Bluetooth not simulated), 3.3 V logic, 12-bit ADC. 7" 800×480 capacitive touch screen (Arduino_GFX + TAMC_GT911 libraries; GPIO2 = backlight), BOOT button on 0. Pins on the connectors: IO17, IO18 (also the touch INT), IO19/IO20 (I2C, shared with the touch controller), IO11–13 (SD card SPI), TX 43 / RX 44.',
   };
   WB.BOARDS['board-cyd7'] = spec7;
   const CONN7 = [

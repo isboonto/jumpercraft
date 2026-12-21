@@ -6,7 +6,7 @@
   // ------------------------------------------------------------------
   const BASE_TYPES = ['bool', 'boolean', 'char', 'short', 'int', 'long', 'float', 'double', 'byte', 'word', 'String', 'size_t',
     'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed', 'auto'];
-  const CLASSES = ['Servo', 'Arduino_LED_Matrix', 'ArduinoLEDMatrix', 'ModulinoButtons', 'ModulinoBuzzer', 'ModulinoPixels', 'ModulinoKnob',
+  const CLASSES = ['Servo', 'WebServer', 'WiFiServer', 'WiFiClient', 'IPAddress', 'Arduino_LED_Matrix', 'ArduinoLEDMatrix', 'ModulinoButtons', 'ModulinoBuzzer', 'ModulinoPixels', 'ModulinoKnob',
     'ModulinoDistance', 'ModulinoMovement', 'ModulinoThermo', 'ModulinoColor', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Keypad', 'IRrecv', 'decode_results', 'SoftwareSerial', 'TFT_eSPI', 'XPT2046_Touchscreen', 'TS_Point', 'SPIClass', 'Arduino_ESP32RGBPanel', 'Arduino_RGB_Display', 'Arduino_GFX', 'Arduino_DataBus', 'TAMC_GT911'];
   const QUAL = '(?:(?:const|static|volatile|unsigned|signed|inline|constexpr)\\s+)*';
   const TYPE_ALT = '(?:' + ['void'].concat(BASE_TYPES, CLASSES).join('|') + ')\\b';
@@ -20,6 +20,7 @@
 
   function protect(src) {
     const lits = [];
+    let pendingNL = 0;
     let out = '', i = 0;
     const n = src.length;
     while (i < n) {
@@ -29,6 +30,20 @@
         i += 2;
         while (i < n && !(src[i] === '*' && src[i + 1] === '/')) { if (src[i] === '\n') out += '\n'; i++; }
         i += 2; out += ' '; continue;
+      }
+      // raw string literal R"delim( … )delim" (web pages in ESP32 sketches): becomes an ordinary
+      // string literal; the newlines inside it come after the statement's ';', so the line numbers stay right
+      if (c === 'R' && d === '"' && !/[\w$]/.test(src[i - 1] || '')) {
+        const open = src.indexOf('(', i + 2), delim = open > 0 ? src.slice(i + 2, open) : null;
+        const close = delim !== null && /^[^\s()\\]{0,16}$/.test(delim) ? src.indexOf(')' + delim + '"', open + 1) : -1;
+        if (close > 0) {
+          const body = src.slice(open + 1, close);
+          lits.push(JSON.stringify(body).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'));
+          out += '\u0003' + (lits.length - 1) + '\u0003';
+          pendingNL += countNL(body);
+          i = close + delim.length + 2;
+          continue;
+        }
       }
       if (c === '"' || c === "'") {
         let j = i + 1;
@@ -41,7 +56,9 @@
         continue;
       }
       out += c; i++;
+      if (pendingNL && (c === ';' || c === '{' || c === '}')) { out += '\n'.repeat(pendingNL); pendingNL = 0; }
     }
+    if (pendingNL) out += '\n'.repeat(pendingNL);
     return { code: out, lits };
   }
 
@@ -170,10 +187,13 @@
     'XPT2046_Touchscreen.h': { provides: ['XPT2046_Touchscreen', 'TS_Point'], needs: 'cyd', boards: 'CYD (ESP32 Cheap Yellow Display) — its built-in touch screen' },
     'Arduino_GFX_Library.h': { provides: ['Arduino_ESP32RGBPanel', 'Arduino_RGB_Display'], needs: 'cyd7', boards: 'CYD 7" (ESP32-8048S070C) — the simulator draws on its 800×480 screen' },
     'TAMC_GT911.h': { provides: ['TAMC_GT911'], needs: 'cyd7', boards: 'CYD 7" (ESP32-8048S070C) — its built-in touch screen' },
+    'WiFi.h': { provides: ['WiFi', 'IPAddress', 'WiFiServer', 'WiFiClient'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
+    'WebServer.h': { provides: ['WebServer'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
+    'ESPmDNS.h': { provides: ['MDNS'], needs: 'esp32', boards: 'ESP32 boards' },
   };
   // Standard headers that need nothing extra in the simulator
   const STD_HEADERS = ['math.h', 'stdlib.h', 'string.h', 'stdint.h', 'stdbool.h', 'stdio.h', 'ctype.h', 'limits.h', 'avr/pgmspace.h', 'avr/io.h', 'avr/interrupt.h', 'cmath', 'cstdint'];
-  const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
+  const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, WiFi.h + WebServer.h + ESPmDNS.h (ESP32), TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
 
   function checkIncludes(code, lits, board) {
     const errs = [];
@@ -192,6 +212,7 @@
         const lib = LIBRARIES[name];
         if (board && lib.needs === 'matrix' && !board.matrix) { err(i + 1, `${name} can't be used with the ${board.label}`, `This library is only for the ${lib.boards}. Change the board or remove the include.`); continue; }
         if (board && lib.needs === 'bridge' && board.short !== 'UNO Q') { err(i + 1, `${name} can't be used with the ${board.label}`, `The Bridge library is only for the ${lib.boards}.`); continue; }
+        if (board && lib.needs === 'esp32' && !board.esp32) { err(i + 1, `${name} can't be used with the ${board.label} in the simulator`, `The simulated Wi-Fi works with the ${lib.boards}. Change the board, or remove the include.`); continue; }
         if (board && (lib.needs === 'cyd' || lib.needs === 'cyd7') && !board[lib.needs]) { err(i + 1, `${name} can't be used with the ${board.label} in the simulator`, `It works with the ${lib.boards}. Change the board, or remove the include.`); continue; }
         included.add(name);
         continue;
@@ -225,7 +246,7 @@
     return errs.length ? errs : null;
   }
 
-  const SUPPORTED_LIBS = ['Servo', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
+  const SUPPORTED_LIBS = ['Servo', 'WiFi', 'WebServer', 'ESPmDNS', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
   // The sketch runs as JavaScript in the page, so a sketch from a shared project must not reach
   // anything outside the simulator. Names starting with "__" are the simulator's own (and reserved
   // in C++ too), and the JavaScript object internals below lead out of the sandbox — none of them
@@ -796,6 +817,11 @@
     }).join('\n');
 
     code = convertEnums(code);
+    code = code.replace(/\bPROGMEM\b/g, ''); // before the declarations: const char page[] PROGMEM = "…";
+
+    // Lambdas: [](…) { … } and [&](int x) { … } -> async (…) => { … } (handlers for WebServer.on, attachInterrupt …)
+    code = code.replace(/(?<=[(,=]\s*)\[[\w\s&=,*]*\]\s*\(([^()]*)\)\s*(?:mutable\s*)?(?:->\s*[\w:<>*&]+\s*)?\{/g,
+      (m, params) => 'async (' + convParams(params) + ') =>' + '\n'.repeat(countNL(m)) + ' {');
 
     // Adjacent string literals "a" "b"
     code = code.replace(/(\u0003\d+\u0003)(\s*)(?=\u0003\d+\u0003)/g, '$1+$2');

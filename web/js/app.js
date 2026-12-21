@@ -1300,6 +1300,7 @@
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
         case 'clearSerial': $('#serial-out').textContent = ''; break;
+        case 'webBrowser': WB.WIFI.open(); break;
         case 'mute': Audio.muted = !Audio.muted; $('#btn-mute').textContent = Audio.muted ? '🔇' : '🔊'; if (Audio.muted) Audio.stopAll(); break;
       }
     }
@@ -1324,6 +1325,7 @@
       this.code.value = this.project.code;
       this.syncSimTimeUI();
       WB.Plotter.newProject(this);
+      if (WB.WIFI) WB.WIFI.close(true); // the web browser showed the other project's board
       this.clearConsole();
       this.clearCodeStatus();
       this.changed();
@@ -2042,6 +2044,7 @@
     updateBoardLabel() {
       const b = this.boardPart();
       $('#board-label').textContent = b ? PARTS[b.type].board.short : 'no board';
+      $('#btn-web').hidden = !(b && PARTS[b.type].board.esp32); // the simulated Wi-Fi's web browser
       this.syncEngineUI();
       // Without a board there is nothing to program: the sketch panel is disabled (its code is kept)
       const off = !b;
