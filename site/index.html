@@ -69,7 +69,7 @@
 <section class="facts">
   <div class="wrap facts-in">
     <div><b>90 parts</b><span>LEDs, sensors, motors, displays, ICs, op-amps…</span></div>
-    <div><b>10 boards</b><span>Arduino UNO Q, R4, R3, Nano, Mega, ESP32, Raspberry Pi Pico</span></div>
+    <div><b>14 boards</b><span>Arduino UNO Q, R4, R3, Nano, Mega, ESP32, ESP32-S3, ESP32-C3, Raspberry Pi Pico</span></div>
     <div><b>10+ instruments</b><span>Multimeter, scopes, logic analyzer, Bode plotter…</span></div>
     <div><b>53 examples</b><span>Ready-made circuits to open and explore</span></div>
   </div>
@@ -77,10 +77,32 @@
 
 <section id="new" class="cards new">
   <div class="wrap">
-    <h2 class="center">New in JumperCraft 1.3</h2>
+    <h2 class="center">New in JumperCraft 1.4</h2>
     <article class="row new-row">
       <div class="text">
-        <p class="tag">Sketch debugger</p>
+        <p class="tag">Simulated Wi-Fi</p>
+        <h3>Build an ESP32 web server, no hardware needed</h3>
+        <p>Write the sketch you would write for a real ESP32, press Run, and its web page opens in a small browser window, which stands in for a phone on the same Wi-Fi network.</p>
+        <ul>
+          <li><b>WebServer</b> sketches with <code>server.on()</code>, buttons, forms and redirects, and the classic <b>WiFiServer</b> tutorial style, run as they are.</li>
+          <li>Press a button on the page and the LED on the breadboard switches; turn a knob and the page shows the new reading.</li>
+          <li>Station mode (192.168.1.50), access point (192.168.4.1) and <code>name.local</code> addresses.</li>
+          <li>Clear hints when <code>handleClient()</code> or <code>server.send()</code> is missing.</li>
+        </ul>
+        <p class="fine">Works with every ESP32 board. Nothing goes to the real internet, and the page's own JavaScript doesn't run.</p>
+      </div>
+      <figure class="shot"><img src="img/wifi.webp" width="1600" height="1000" loading="lazy" alt="An ESP32 DevKit web server: a browser window shows a page with ON and OFF buttons and a potentiometer reading, and the LED on the breadboard is lit"></figure>
+    </article>
+    <h3 class="center">Also new in 1.4: four more ESP32 boards</h3>
+    <div class="grid grid4">
+      <div class="card"><h3>ESP32-S3-DevKitC-1</h3><p>Espressif's current DevKit, with its RGB LED: <code>rgbLedWrite()</code>, <code>RGB_BUILTIN</code> or a NeoPixel on GPIO48.</p></div>
+      <div class="card"><h3>ESP32-C3 SuperMini</h3><p>The tiny, cheap RISC-V board. It plugs across the breadboard, and its blue LED lights when the pin is LOW, as on the real one.</p></div>
+      <div class="card"><h3>XIAO ESP32-C3</h3><p>Seeed Studio's thumb-sized board, with the pin names printed on it: D0–D10 and A0–A3.</p></div>
+      <div class="card"><h3>ESP32 DevKitC</h3><p>The 38-pin board, next to the 30-pin DevKit V1. Flash and input-only pins are refused, as on the real chip.</p></div>
+    </div>
+    <article class="row new-row flip">
+      <div class="text">
+        <p class="tag">New in 1.3 · Sketch debugger</p>
         <h3>See what your code is doing, line by line</h3>
         <p>When a sketch does something unexpected, stop it and look inside. Time stands still while it is paused, for the code and the circuit.</p>
         <ul>
@@ -93,7 +115,7 @@
       </div>
       <figure class="shot"><img src="img/debugger.webp" width="1600" height="1000" loading="lazy" alt="The sketch debugger: an Arduino UNO Q sketch is paused at line 12, with a breakpoint on line 11 and the values of the variables raw and level below the code"></figure>
     </article>
-    <h3 class="center">Also new since 1.2</h3>
+    <h3 class="center">Also new in 1.2 and 1.3</h3>
     <div class="grid grid4">
       <div class="card"><h3>Real ATmega mode</h3><p>Your sketch runs as real firmware on an emulated UNO R3, Nano or Mega. The Windows app compiles it with the official Arduino compiler; in the browser, open a <code>.hex</code> file. I2C LCDs and the 74HC595 over SPI work too.</p></div>
       <div class="card"><h3>Share as a link</h3><p>The whole project packed into one link. Paste it into a chat, an LMS page or a worksheet, and every student who opens it gets their own copy. Nothing is uploaded.</p></div>
@@ -201,7 +223,7 @@
     <h2 class="center">Boards you can program</h2>
     <ul class="chips">
       <li>Arduino UNO Q</li><li>Arduino UNO R4 WiFi</li><li>Arduino UNO R4 Minima</li><li>Arduino UNO R3</li>
-      <li>Arduino Nano</li><li>Arduino Mega 2560</li><li>ESP32 DevKit V1</li><li>Raspberry Pi Pico</li><li>ESP32 Cheap Yellow Display</li><li>ESP32-S3 7" display</li>
+      <li>Arduino Nano</li><li>Arduino Mega 2560</li><li>ESP32 DevKit V1</li><li>ESP32 DevKitC</li><li>ESP32-S3-DevKitC-1</li><li>ESP32-C3 SuperMini</li><li>XIAO ESP32-C3</li><li>Raspberry Pi Pico</li><li>ESP32 Cheap Yellow Display</li><li>ESP32-S3 7" display</li>
     </ul>
     <p class="center muted">…or no board at all: batteries, switches, transistors, 555 timers and op-amps work on their own.</p>
   </div>
