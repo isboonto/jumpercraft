@@ -51,7 +51,7 @@
     api.INADDR_NONE = new IPAddress(0, 0, 0, 0);
 
     const connected = () => {
-      const up = !!(S.sta && S.sta.at && rt.millis() >= S.sta.at);
+      const up = !!(S.sta && S.sta.at && !S.sta.none && rt.millis() >= S.sta.at);
       if (up && !S.sta.logged) { S.sta.logged = true; rt.app.log(`📶 Wi-Fi (simulated): connected to "${S.sta.ssid}" — IP address ${ipText(S.ip)}`, 'info'); }
       return up;
     };
@@ -63,15 +63,23 @@
         ssid = ssid === undefined ? '' : fmt(ssid);
         if (!ssid) { rt.warnOnce('wifissid', 'WiFi.begin(): give the name of the network, e.g. WiFi.begin("HomeWiFi", "password").'); return C.WL_NO_SSID_AVAIL; }
         act();
-        S.sta = { ssid, at: rt.millis() + 1500 };
+        // a tutorial's placeholder name: a real board never finds that network and keeps waiting
+        const none = /REPLACE|YOUR[_ -]?(NETWORK|SSID|WIFI)|SSID[_ -]?HERE|^(ssid|xxx+|\*+)$/i.test(ssid);
+        if (none) rt.warnOnce('wifinone', `WiFi.begin("${ssid}"): no network has that name, so the board keeps trying, as a real one would. Put the name of your network there — in the simulation any name works, e.g. "HomeWiFi".`);
+        S.sta = { ssid, at: rt.millis() + 1500, none };
         const t = setTimeout(() => { rt.timers.delete(t); if (rt.running && S.sta) connected(); }, 1520);
         rt.timers.add(t);
         return C.WL_DISCONNECTED;
       },
-      status() { live(); return connected() ? C.WL_CONNECTED : S.sta ? C.WL_DISCONNECTED : C.WL_IDLE_STATUS; },
+      status() {
+        live();
+        if (connected()) return C.WL_CONNECTED;
+        if (S.sta) return S.sta.none && rt.millis() >= S.sta.at ? C.WL_NO_SSID_AVAIL : C.WL_DISCONNECTED;
+        return S.left ? C.WL_DISCONNECTED : C.WL_IDLE_STATUS;
+      },
       isConnected() { return connected(); },
       waitForConnectResult() { if (S.sta) S.sta.at = Math.min(S.sta.at, rt.millis()); return this.status(); },
-      disconnect() { S.sta = null; WB.WIFI.changed(); return true; },
+      disconnect() { if (S.sta) S.left = true; S.sta = null; WB.WIFI.changed(); return true; },
       reconnect() { if (S.sta) S.sta.at = rt.millis() + 1500; return true; },
       config(ip) { if (ip instanceof IPAddress) S.ip = ip.o.slice(); return true; },
       localIP() { return new IPAddress(connected() ? S.ip.join('.') : '0.0.0.0'); },
@@ -89,8 +97,13 @@
       setHostname(h) { this._host = fmt(h); return true; },
       getHostname() { return this._host || 'esp32-a1b2c3'; },
       setSleep() {}, setAutoReconnect() {}, persistent() {}, setTxPower() {},
-      softAP(ssid) {
+      softAP(ssid, pass) {
         live();
+        pass = pass === undefined || pass === null ? '' : fmt(pass);
+        if (pass && pass.length < 8) {
+          rt.warnOnce('appass', `WiFi.softAP(): the password "${pass}" is too short — a Wi-Fi (WPA2) password needs at least 8 characters, so the access point doesn't start (softAP returns false). Use a longer one, or none for an open network.`);
+          return false;
+        }
         act();
         S.ap = { ssid: ssid === undefined ? 'ESP32' : fmt(ssid) };
         rt.app.log(`📶 Wi-Fi (simulated): access point "${S.ap.ssid}" started — the board is at ${ipText(AP_IP)}`, 'info');
@@ -194,10 +207,14 @@
       available() {
         live();
         this.polled = performance.now();
+        // the previous client wasn't stopped: on the board it is closed when the WiFiClient
+        // goes out of scope at the end of loop(), which sends the answer
+        if (this.cur && this.cur.open && this.cur.taken !== rt.loops) this.cur.stop();
         if (this.cur || !this.q.length) return null;
         const req = this.q.shift();
         req.server = this;
         this.cur = new WiFiClient(req);
+        this.cur.taken = rt.loops;
         return this.cur;
       }
       accept() { return this.available(); }
@@ -273,13 +290,17 @@
     const w = document.createElement('div');
     w.id = 'web-wrap'; w.className = 'float-win web-win'; w.hidden = true; w.tabIndex = -1;
     w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Web browser');
-    w.innerHTML = `<div class="fw-head" title="Drag to move"><span class="fw-title">🌐 Web browser</span><span class="web-note">simulated Wi-Fi</span><span class="grow"></span>
+    w.innerHTML = `<div class="fw-head" title="Drag to move"><span class="fw-title">🌐 Web browser</span><span class="web-note" title="Drag the title bar to move the window">simulated Wi-Fi · drag to move</span><span class="grow"></span>
         <button class="fw-close" data-w="close" title="Close (Esc)" aria-label="Close">✕</button></div>
       <form class="web-bar" autocomplete="off"><button type="button" data-w="back" title="Back" aria-label="Back">←</button><button type="button" data-w="reload" title="Reload" aria-label="Reload">↻</button>
         <input class="web-url" spellcheck="false" aria-label="Address"><button type="submit">Go</button></form>
       <div class="web-page"></div><div class="web-status" aria-live="polite"></div>`;
     document.body.appendChild(w);
     B.el = w;
+    // first place: left of the code panel, so the Serial Monitor stays in view
+    const side = document.getElementById('right');
+    const r = side && side.getBoundingClientRect();
+    if (r && r.width && r.left > 420 && window.innerWidth > 700) Object.assign(w.style, { right: Math.round(window.innerWidth - r.left + 12) + 'px' });
     B.root = w.querySelector('.web-page').attachShadow({ mode: 'open' });
     B.root.addEventListener('click', (e) => {
       const a = e.target.closest && e.target.closest('a[href]');
@@ -312,11 +333,7 @@
       const b = e.target.closest('[data-w]');
       if (!b) return;
       if (b.dataset.w === 'close') close();
-      else if (b.dataset.w === 'back') {
-        // the page shown is the last history entry unless it came from a form sent with POST
-        if (B.inHist && B.hist.length > 1) B.hist.pop();
-        if (B.hist.length && (B.hist.length > 1 || !B.inHist)) go(B.hist[B.hist.length - 1], 'GET', undefined, true);
-      }
+      else if (b.dataset.w === 'back') back();
       else if (b.dataset.w === 'reload') { if (B.url) go(B.url, 'GET', undefined, true); }
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.hidden && w.contains(document.activeElement)) close(); });
@@ -366,7 +383,7 @@
     const title = doc.title;
     B.root.innerHTML = '';
     const st = document.createElement('style');
-    st.textContent = `:host{all:initial;display:block;min-height:100%;background:#fff}.wbp{display:block;font:16px/1.25 serif;color:#000;background:#fff;margin:0;padding:8px;min-height:100%;box-sizing:border-box}\n${styles}`;
+    st.textContent = `:host{all:initial;display:block;background:#fff}.wbp{display:block;font:16px/1.25 serif;color:#000;background:#fff;margin:0;padding:8px;min-height:100%;box-sizing:border-box}\n${styles}`;
     const page = document.createElement('div');
     page.className = 'wbp';
     if (body) {
@@ -383,8 +400,13 @@
     build();
     clearTimeout(B.refresh); clearTimeout(B.waiting);
     let url;
-    try { url = new URL(href, B.url || 'http://' + (boardHost() || ipText(STA_IP)) + '/').href; } catch (e) { message('Bad address', String(href)); return; }
-    if (!/^http:/i.test(url)) { message('Only http:// pages', 'The simulated browser only opens the board\'s own pages (http://…).'); return; }
+    try { url = new URL(href, B.url || 'http://' + (boardHost() || ipText(STA_IP)) + '/').href; } catch (e) { message('Bad address', String(href)); status('Bad address'); return; }
+    if (!/^http:/i.test(url)) {
+      B.el.querySelector('.web-url').value = url;
+      message('Only http:// pages', 'The simulated browser only opens the board\'s own pages (http://…). The ESP32 web server answers http, not https.');
+      status('Not opened: ' + url.split(':')[0] + ':// address');
+      return;
+    }
     B.url = url;
     B.el.querySelector('.web-url').value = url;
     status(`Loading ${url} …`);
@@ -397,17 +419,36 @@
         method = 'GET';
         res = await request(url, 'GET');
       }
-      // history: pages fetched with GET (a form's POST answer can't be fetched again)
+      // history: pages fetched with GET, with their answer (Back shows it again without asking
+      // the board, as a browser does — /26/on isn't sent twice); a form's POST answer isn't kept
       B.inHist = method === 'GET';
-      if (B.inHist && !reload && B.hist[B.hist.length - 1] !== url) { B.hist.push(url); if (B.hist.length > 50) B.hist.shift(); }
-      if (/html/i.test(res.type)) show(res.body);
-      else { B.root.innerHTML = `<style>:host{all:initial;display:block}pre{font:13px/1.4 ui-monospace,monospace;margin:8px;white-space:pre-wrap;color:#000}</style><pre>${esc(res.body)}</pre>`; B.el.querySelector('.fw-title').textContent = '🌐 ' + new URL(url).pathname; }
-      const kb = res.body.length < 1024 ? res.body.length + ' bytes' : (res.body.length / 1024).toFixed(1) + ' kB';
-      status(`${res.code} ${REASON[res.code] || ''} · ${res.type.split(';')[0]} · ${kb} · ${Math.round(res.ms)} ms`);
+      if (B.inHist) {
+        const last = B.hist[B.hist.length - 1];
+        if (last && last.url === url) last.res = res;
+        else if (!reload) { B.hist.push({ url, res }); if (B.hist.length > 50) B.hist.shift(); }
+      }
+      render(url, res);
     } catch (e) {
       message('This page can\'t be reached', e.message);
       status(e.message);
     }
+  }
+  function render(url, res, cached) {
+    if (/html/i.test(res.type)) show(res.body);
+    else { B.root.innerHTML = `<style>:host{all:initial;display:block}pre{font:13px/1.4 ui-monospace,monospace;margin:8px;white-space:pre-wrap;color:#000}</style><pre>${esc(res.body)}</pre>`; B.el.querySelector('.fw-title').textContent = '🌐 ' + new URL(url).pathname; }
+    const kb = res.body.length < 1024 ? res.body.length + ' bytes' : (res.body.length / 1024).toFixed(1) + ' kB';
+    status(cached ? `${res.code} ${REASON[res.code] || ''} · from the browser's history (↻ asks the board again)`
+      : `${res.code} ${REASON[res.code] || ''} · ${res.type.split(';')[0]} · ${kb} · ${Math.round(res.ms)} ms`);
+  }
+  // the page shown is the last history entry, unless it came from a form sent with POST
+  function back() {
+    if (B.inHist) { if (B.hist.length < 2) return; B.hist.pop(); }
+    const e = B.hist[B.hist.length - 1];
+    if (!e) return;
+    clearTimeout(B.refresh); clearTimeout(B.waiting);
+    B.url = e.url; B.inHist = true;
+    B.el.querySelector('.web-url').value = e.url;
+    if (e.res) render(e.url, e.res, true); else go(e.url, 'GET', undefined, true);
   }
   function open(path) {
     build();

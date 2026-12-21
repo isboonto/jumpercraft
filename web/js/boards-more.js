@@ -54,12 +54,15 @@
   const E_TOP = ['VIN', 'GND', 'D13', 'D12', 'D14', 'D27', 'D26', 'D25', 'D33', 'D32', 'D35', 'D34', 'D39', 'D36', 'EN'];
   const E_BOT = ['3V3', 'GND2', 'D15', 'D2', 'D4', 'D16', 'D17', 'D5', 'D18', 'D19', 'D21', 'D3', 'D1', 'D22', 'D23'];
   const E_SHORT = { D36: 'VP', D39: 'VN', D1: 'TX0', D3: 'RX0', D16: 'RX2', D17: 'TX2', GND2: 'GND' };
-  const E_NOTE = { 2: 'blue LED (LED_BUILTIN)', 0: 'BOOT button', 1: 'TX0 (Serial)', 3: 'RX0 (Serial)', 16: 'RX2', 17: 'TX2', 21: 'SDA (Wire)', 22: 'SCL (Wire)',
+  // strapping pins: read once at power-up to choose the boot mode
+  const E_STRAP = { 0: 'strapping pin (LOW at reset = download mode)', 2: 'strapping pin (keep LOW or floating at reset)', 5: 'strapping pin', 12: 'strapping pin: HIGH at reset sets the flash to 1.8 V and the board won\'t start — keep it LOW then', 15: 'strapping pin (LOW at reset silences the boot messages)' };
+  const E_NOTE = { 2: 'blue LED (LED_BUILTIN) · ' + E_STRAP[2], 0: 'BOOT button · ' + E_STRAP[0], 5: E_STRAP[5], 12: E_STRAP[12], 15: E_STRAP[15], 1: 'TX0 (Serial)', 3: 'RX0 (Serial)', 16: 'RX2', 17: 'TX2', 21: 'SDA (Wire)', 22: 'SCL (Wire)',
     34: 'input only, analog', 35: 'input only, analog', 36: 'VP · input only, analog', 39: 'VN · input only, analog' };
   const E_ADC = [0, 2, 4, 12, 13, 14, 15, 25, 26, 27, 32, 33, 34, 35, 36, 39];
+  const E_ADC2 = [0, 2, 4, 12, 13, 14, 15, 25, 26, 27]; // ADC2: not readable while Wi-Fi is on
   const espSpec = {
     label: 'ESP32 DevKit V1 (30 pins)', short: 'ESP32 DevKit', layout: 'esp32devkit', vcc: 3.3, esp32: true,
-    digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, inputOnly: [34, 35, 36, 39],
+    digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, adc2: E_ADC2, inputOnly: [34, 35, 36, 39],
     pwm: [0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33],
     reserved: { 6: 'the flash memory', 7: 'the flash memory', 8: 'the flash memory', 9: 'the flash memory', 10: 'the flash memory', 11: 'the flash memory' },
     serialPins: ['D3', 'D1'], i2c: { sda: 'D21', scl: 'D22' },
@@ -218,12 +221,12 @@
     top: ['5V', 'D11', 'D10', 'D9', 'D13', 'GND', 'D12', 'D14', 'D27', 'D26', 'D25', 'D33', 'D32', 'D35', 'D34', 'D39', 'D36', 'EN', '3V3'],
     bot: ['D6', 'D7', 'D8', 'D15', 'D2', 'D0', 'D4', 'D16', 'D17', 'D5', 'D18', 'D19', 'GND2', 'D21', 'D3', 'D1', 'D22', 'D23', 'GND3'],
     prefix: 'IO', shorts: { 6: 'CLK', 7: 'SD0', 8: 'SD1', 9: 'SD2', 10: 'SD3', 11: 'CMD', 36: 'VP', 39: 'VN', 1: 'TX', 3: 'RX' },
-    notes: { 0: 'BOOT button', 1: 'TX0 (Serial)', 3: 'RX0 (Serial)', 21: 'SDA (Wire)', 22: 'SCL (Wire)', 34: 'input only, analog', 35: 'input only, analog', 36: 'VP · input only, analog', 39: 'VN · input only, analog',
+    notes: { 0: 'BOOT button · ' + E_STRAP[0], 2: E_STRAP[2], 5: E_STRAP[5], 12: E_STRAP[12], 15: E_STRAP[15], 1: 'TX0 (Serial)', 3: 'RX0 (Serial)', 21: 'SDA (Wire)', 22: 'SCL (Wire)', 34: 'input only, analog', 35: 'input only, analog', 36: 'VP · input only, analog', 39: 'VN · input only, analog',
       25: 'DAC1', 26: 'DAC2', 6: 'flash (do not use)', 7: 'flash (do not use)', 8: 'flash (do not use)', 9: 'flash (do not use)', 10: 'flash (do not use)', 11: 'flash (do not use)' },
     summary: '3.3 V logic · 12-bit ADC',
     spec: {
       label: 'ESP32 DevKitC V4 (38 pins)', short: 'ESP32 DevKitC', layout: 'esp32devkitc', vcc: 3.3, esp32: true, noLed: true,
-      digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, inputOnly: [34, 35, 36, 39],
+      digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, adc2: E_ADC2, inputOnly: [34, 35, 36, 39],
       pwm: espSpec.pwm, reserved: FLASH, serialPins: ['D3', 'D1'], i2c: { sda: 'D21', scl: 'D22' },
       schFn: { D1: 'TX', D3: 'RX', D21: 'SDA', D22: 'SCL', D25: 'DAC1', D26: 'DAC2' },
       pcb: '#1c1f24', silk: '#e8eef5',
@@ -253,7 +256,7 @@
     summary: '3.3 V logic · RGB LED',
     spec: {
       label: 'ESP32-S3-DevKitC-1 (44 pins)', short: 'ESP32-S3 DevKitC', layout: 'esp32s3devkitc', vcc: 3.3, esp32: true, chip: 'ESP32-S3',
-      digitalCount: 49, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: S3_ADC, pwm: S3_GPIO.slice(), dacPins: [],
+      digitalCount: 49, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: S3_ADC, adc2: S3_ADC.slice(10), touchPins: S3_ADC.slice(0, 14), pwm: S3_GPIO.slice(), dacPins: [],
       constants: s3Const, rgbLed: { pin: 48, builtin: 97 },
       serialPins: ['D44', 'D43'], i2c: { sda: 'D8', scl: 'D9' },
       schFn: { D43: 'TX', D44: 'RX', D8: 'SDA', D9: 'SCL', D48: 'RGB' },
@@ -283,7 +286,7 @@
     led: { gpio: 8, activeLow: true }, summary: '3.3 V logic · ESP32-C3',
     spec: {
       label: 'ESP32-C3 SuperMini', short: 'C3 SuperMini', layout: 'esp32c3supermini', vcc: 3.3, esp32: true, chip: 'ESP32-C3', mhz: 160,
-      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [0, 1, 2, 3, 4, 5], pwm: C3_GPIO.slice(), dacPins: [],
+      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [0, 1, 2, 3, 4, 5], adc2: [5], touchPins: [], pwm: C3_GPIO.slice(), dacPins: [],
       constants: { A0: 0, A1: 1, A2: 2, A3: 3, A4: 4, A5: 5, LED_BUILTIN: 8, SDA: 8, SCL: 9, SS: 7, MOSI: 6, MISO: 5, SCK: 4, TX: 21, RX: 20 },
       reserved: C3_RES, serialPins: [null, null], serial1Pins: ['D20', 'D21'], i2c: { sda: 'D8', scl: 'D9' },
       schFn: { D8: 'LED', D9: 'BOOT', D20: 'RX', D21: 'TX' },
@@ -308,7 +311,7 @@
     summary: '3.3 V logic · ESP32-C3',
     spec: {
       label: 'Seeed Studio XIAO ESP32-C3', short: 'XIAO ESP32-C3', layout: 'xiaoesp32c3', vcc: 3.3, esp32: true, chip: 'ESP32-C3', mhz: 160, noLed: true, gpioPrefix: 'GPIO',
-      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [2, 3, 4, 5], pwm: C3_GPIO.slice(), dacPins: [],
+      digitalCount: 22, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: [2, 3, 4, 5], adc2: [5], touchPins: [], pinNames: XIAO_D, pwm: C3_GPIO.slice(), dacPins: [],
       constants: { D0: 2, D1: 3, D2: 4, D3: 5, D4: 6, D5: 7, D6: 21, D7: 20, D8: 8, D9: 9, D10: 10, A0: 2, A1: 3, A2: 4, A3: 5, SDA: 6, SCL: 7, SCK: 8, MISO: 9, MOSI: 10, SS: 5, TX: 21, RX: 20 },
       reserved: Object.assign({ 0: 'the 32 kHz crystal (not on a pin)', 1: 'the 32 kHz crystal (not on a pin)' }, C3_RES), serialPins: [null, null], serial1Pins: ['D20', 'D21'], i2c: { sda: 'D6', scl: 'D7' },
       schFn: { D2: 'D0 A0', D3: 'D1 A1', D4: 'D2 A2', D5: 'D3', D6: 'D4 SDA', D7: 'D5 SCL', D21: 'D6 TX', D20: 'D7 RX', D8: 'D8 SCK', D9: 'D9 MISO', D10: 'D10 MOSI' },
