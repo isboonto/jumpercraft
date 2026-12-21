@@ -115,6 +115,7 @@
   }
 
   WB.defPart('board-esp32-devkit', {
+    keywords: 'esp32 wifi wi-fi bluetooth wroom devkit doit',
     label: espSpec.label, category: 'Boards', prefix: 'U', dynamic: true, layer: 1, board: espSpec, interact: 'touch', // the BOOT button
     pins: () => ESP_PINS,
     groundPins: ['GND', 'GND2'],
@@ -187,6 +188,7 @@
       return s;
     }
     WB.defPart(d.type, {
+      keywords: 'esp32 wifi wi-fi bluetooth ' + (d.keywords || ''),
       label: spec.label, category: 'Boards', prefix: 'U', dynamic: true, layer: 1, board: spec, interact: 'touch', // the BOOT button
       pins: () => pins,
       groundPins: pins.filter((p) => p.kind === 'gnd').map((p) => p.id),
@@ -217,7 +219,7 @@
   // ---------------- ESP32 DevKitC V4 (38 pins, ESP32-WROOM-32). Top row = the 3V3/EN side (J2), bottom = the GND/IO23 side (J3).
   const FLASH = { 6: 'the flash memory', 7: 'the flash memory', 8: 'the flash memory', 9: 'the flash memory', 10: 'the flash memory', 11: 'the flash memory' };
   espBoard({
-    type: 'board-esp32-devkitc', x0: 20, yTop: 10, yBot: 110, bbox: [-8, 0, 226, 120], boot: [34, 74], bootGpio: 0,
+    type: 'board-esp32-devkitc', keywords: 'wroom espressif', x0: 20, yTop: 10, yBot: 110, bbox: [-8, 0, 226, 120], boot: [34, 74], bootGpio: 0,
     top: ['5V', 'D11', 'D10', 'D9', 'D13', 'GND', 'D12', 'D14', 'D27', 'D26', 'D25', 'D33', 'D32', 'D35', 'D34', 'D39', 'D36', 'EN', '3V3'],
     bot: ['D6', 'D7', 'D8', 'D15', 'D2', 'D0', 'D4', 'D16', 'D17', 'D5', 'D18', 'D19', 'GND2', 'D21', 'D3', 'D1', 'D22', 'D23', 'GND3'],
     prefix: 'IO', shorts: { 6: 'CLK', 7: 'SD0', 8: 'SD1', 9: 'SD2', 10: 'SD3', 11: 'CMD', 36: 'VP', 39: 'VN', 1: 'TX', 3: 'RX' },
@@ -225,7 +227,7 @@
       25: 'DAC1', 26: 'DAC2', 6: 'flash (do not use)', 7: 'flash (do not use)', 8: 'flash (do not use)', 9: 'flash (do not use)', 10: 'flash (do not use)', 11: 'flash (do not use)' },
     summary: '3.3 V logic · 12-bit ADC',
     spec: {
-      label: 'ESP32 DevKitC V4 (38 pins)', short: 'ESP32 DevKitC', layout: 'esp32devkitc', vcc: 3.3, esp32: true, noLed: true,
+      label: 'ESP32 DevKitC V4 (38 pins)', short: 'ESP32 DevKitC', layout: 'esp32devkitc', vcc: 3.3, esp32: true, noLed: true, pinPrefix: 'IO',
       digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12, adcPins: E_ADC, adc2: E_ADC2, inputOnly: [34, 35, 36, 39],
       pwm: espSpec.pwm, reserved: FLASH, serialPins: ['D3', 'D1'], i2c: { sda: 'D21', scl: 'D22' },
       schFn: { D1: 'TX', D3: 'RX', D21: 'SDA', D22: 'SCL', D25: 'DAC1', D26: 'DAC2' },
@@ -247,7 +249,7 @@
   const s3Const = { SDA: 8, SCL: 9, SS: 10, MOSI: 11, MISO: 13, SCK: 12, TX: 43, RX: 44, LED_BUILTIN: 97, RGB_BUILTIN: 97, RGB_BRIGHTNESS: 64, PIN_RGB_LED: 48, PIN_NEOPIXEL: 48 };
   S3_ADC.forEach((g, i) => { s3Const['A' + i] = g; });
   espBoard({
-    type: 'board-esp32s3-devkitc', x0: 20, yTop: 10, yBot: 100, bbox: [-8, 0, 252, 110], boot: [36, 68], bootGpio: 0,
+    type: 'board-esp32s3-devkitc', keywords: 'wroom espressif s3 rgb neopixel', x0: 20, yTop: 10, yBot: 100, bbox: [-8, 0, 252, 110], boot: [36, 68], bootGpio: 0,
     top: ['GND', '5V', 'D14', 'D13', 'D12', 'D11', 'D10', 'D9', 'D46', 'D3', 'D8', 'D18', 'D17', 'D16', 'D15', 'D7', 'D6', 'D5', 'D4', 'EN', '3V3_2', '3V3'],
     bot: ['GND2', 'GND3', 'D19', 'D20', 'D21', 'D47', 'D48', 'D45', 'D0', 'D35', 'D36', 'D37', 'D38', 'D39', 'D40', 'D41', 'D42', 'D2', 'D1', 'D44', 'D43', 'GND4'],
     enName: 'RST', shorts: { 43: 'TX', 44: 'RX' },
@@ -278,7 +280,7 @@
   const C3_GPIO = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21];
   const C3_RES = { 11: 'the flash memory', 12: 'the flash memory', 13: 'the flash memory', 14: 'the flash memory', 15: 'the flash memory', 16: 'the flash memory', 17: 'the flash memory', 18: 'the USB port (D−)', 19: 'the USB port (D+)' };
   espBoard({
-    type: 'board-esp32c3-supermini', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 100, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
+    type: 'board-esp32c3-supermini', keywords: 'c3 risc-v mini', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 100, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
     top: ['D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D20', 'D21'],
     bot: ['5V', 'GND', '3V3', 'D4', 'D3', 'D2', 'D1', 'D0'],
     shorts: { 20: 'RX', 21: 'TX' },
@@ -303,7 +305,7 @@
   // ---------------- Seeed Studio XIAO ESP32-C3: 2 × 7 pins, 0.6" apart. Pins named D0–D10 on the board (D0 = GPIO2 …); no user LED.
   const XIAO_D = { 2: 'D0', 3: 'D1', 4: 'D2', 5: 'D3', 6: 'D4', 7: 'D5', 21: 'D6', 20: 'D7', 8: 'D8', 9: 'D9', 10: 'D10' };
   espBoard({
-    type: 'board-xiao-esp32c3', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 92, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
+    type: 'board-xiao-esp32c3', keywords: 'c3 risc-v seeed mini', x0: 20, yTop: 10, yBot: 70, bbox: [-7, 0, 92, 80], boot: [22, 46], bootGpio: 9, lblSize: 4.6,
     top: ['5V', 'GND', '3V3', 'D10', 'D9', 'D8', 'D20'],
     bot: ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D21'],
     names: XIAO_D,
