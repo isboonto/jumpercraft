@@ -927,7 +927,7 @@
           const props = WB.clone(def.defaults);
           const [x, y, w, h] = def.bbox(props);
           const pad = 4;
-          html += `<div class="tile" draggable="true" data-type="${t}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
+          html += `<div class="tile" draggable="true" data-type="${t}" data-kw="${WB.esc(def.keywords || '')}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
             <svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}" preserveAspectRatio="xMidYMid meet">${def.render({ id: 'icon', type: t, props }, {})}</svg>
             <span>${WB.esc(def.label)}</span></div>`;
         }
@@ -957,7 +957,7 @@
         // every word must be found, in any order ("esp32 supermini" finds "ESP32-C3 SuperMini")
         const words = q.split(/\s+/).filter(Boolean);
         pal.querySelectorAll('.tile').forEach((t) => {
-          const hay = (t.title + ' ' + t.dataset.type).toLowerCase(), hay2 = hay.replace(/[-_]/g, ' ');
+          const hay = (t.title + ' ' + t.dataset.type + ' ' + (t.dataset.kw || '')).toLowerCase(), hay2 = hay.replace(/[-_]/g, ' ');
           t.style.display = !q || hay.includes(q) || words.every((w) => hay.includes(w) || hay2.includes(w)) ? '' : 'none';
         });
         // while searching, General is hidden: its parts are found in their own categories

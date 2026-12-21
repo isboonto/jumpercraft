@@ -7,7 +7,7 @@
   const BASE_TYPES = ['bool', 'boolean', 'char', 'short', 'int', 'long', 'float', 'double', 'byte', 'word', 'String', 'size_t',
     'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed', 'auto'];
   const CLASSES = ['Servo', 'WebServer', 'WiFiServer', 'WiFiClient', 'IPAddress', 'Arduino_LED_Matrix', 'ArduinoLEDMatrix', 'ModulinoButtons', 'ModulinoBuzzer', 'ModulinoPixels', 'ModulinoKnob',
-    'ModulinoDistance', 'ModulinoMovement', 'ModulinoThermo', 'ModulinoColor', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Keypad', 'IRrecv', 'decode_results', 'SoftwareSerial', 'TFT_eSPI', 'XPT2046_Touchscreen', 'TS_Point', 'SPIClass', 'Arduino_ESP32RGBPanel', 'Arduino_RGB_Display', 'Arduino_GFX', 'Arduino_DataBus', 'TAMC_GT911'];
+    'ModulinoDistance', 'ModulinoMovement', 'ModulinoThermo', 'ModulinoColor', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Keypad', 'IRrecv', 'decode_results', 'SoftwareSerial', 'TFT_eSPI', 'XPT2046_Touchscreen', 'TS_Point', 'SPIClass', 'Arduino_ESP32RGBPanel', 'Arduino_RGB_Display', 'Arduino_GFX', 'Arduino_DataBus', 'TAMC_GT911', 'hw_timer_t', 'portMUX_TYPE'];
   const QUAL = '(?:(?:const|static|volatile|unsigned|signed|inline|constexpr)\\s+)*';
   const TYPE_ALT = '(?:' + ['void'].concat(BASE_TYPES, CLASSES).join('|') + ')\\b';
   const VTYPE = '(' + BASE_TYPES.concat(CLASSES).join('|') + ')\\b';
@@ -190,9 +190,23 @@
     'WiFi.h': { provides: ['WiFi', 'IPAddress', 'WiFiServer', 'WiFiClient'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
     'WebServer.h': { provides: ['WebServer'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
     'ESPmDNS.h': { provides: ['MDNS'], needs: 'esp32', boards: 'ESP32 boards' },
+    // parts of the ESP32 core that WiFi.h already brings (HelloServer starts with #include <WiFiClient.h>)
+    'WiFiClient.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
+    'WiFiServer.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
+    'WiFiAP.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
+    'NetworkClient.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
+    'NetworkServer.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
+  };
+  // well-known libraries that aren't simulated, with what to use instead
+  const INSTEAD = {
+    'ESPAsyncWebServer.h': 'The asynchronous web server (ESPAsyncWebServer) isn\'t simulated. Use the ESP32\'s built-in <WebServer.h>: WebServer server(80); server.on("/", handler); server.send(200, "text/html", page); and server.handleClient(); in loop() — see the example "ESP32 DevKit · Wi-Fi web server".',
+    'AsyncTCP.h': 'AsyncTCP (used by ESPAsyncWebServer) isn\'t simulated. Use the built-in <WebServer.h> instead (see the example "ESP32 DevKit · Wi-Fi web server").',
+    'ESP8266WiFi.h': 'This library is for the ESP8266. On the ESP32 boards use #include <WiFi.h> — the functions are the same.',
+    'ESP8266WebServer.h': 'This library is for the ESP8266. On the ESP32 boards use #include <WebServer.h> and WebServer server(80); — the functions are the same.',
+    'ESP8266mDNS.h': 'This library is for the ESP8266. On the ESP32 boards use #include <ESPmDNS.h>.',
   };
   // Standard headers that need nothing extra in the simulator
-  const STD_HEADERS = ['math.h', 'stdlib.h', 'string.h', 'stdint.h', 'stdbool.h', 'stdio.h', 'ctype.h', 'limits.h', 'avr/pgmspace.h', 'avr/io.h', 'avr/interrupt.h', 'cmath', 'cstdint'];
+  const STD_HEADERS = ['math.h', 'stdlib.h', 'string.h', 'stdint.h', 'stdbool.h', 'stdio.h', 'ctype.h', 'limits.h', 'avr/pgmspace.h', 'avr/io.h', 'avr/interrupt.h', 'cmath', 'cstdint', 'functional'];
   const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, WiFi.h + WebServer.h + ESPmDNS.h (ESP32), TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
 
   function checkIncludes(code, lits, board) {
@@ -217,6 +231,7 @@
         included.add(name);
         continue;
       }
+      if (INSTEAD[name]) { err(i + 1, `fatal error: ${name}: No such file or directory`, INSTEAD[name]); continue; }
       // Not available: suggest the closest supported name (case / typo / missing .h)
       let best = null, bd = 4;
       for (const k of Object.keys(LIBRARIES)) {
@@ -246,7 +261,7 @@
     return errs.length ? errs : null;
   }
 
-  const SUPPORTED_LIBS = ['Servo', 'WiFi', 'WebServer', 'ESPmDNS', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
+  const SUPPORTED_LIBS = ['Servo', 'WiFi', 'WebServer', 'ESPmDNS', 'WiFiClient', 'WiFiServer', 'WiFiAP', 'NetworkClient', 'NetworkServer', 'functional', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
   // The sketch runs as JavaScript in the page, so a sketch from a shared project must not reach
   // anything outside the simulator. Names starting with "__" are the simulator's own (and reserved
   // in C++ too), and the JavaScript object internals below lead out of the sandbox — none of them
@@ -262,7 +277,7 @@
     return null;
   }
 
-  function checkIdentifiers(code, known, libs) {
+  function checkIdentifiers(code, known, libs, board) {
     const unsupported = (libs || []).map((l) => (l.match(/[<\u0003"]\s*([\w./-]+?)(?:\.h)?\s*[>"\u0003]?$/) || [])[1]).filter((n) => n && !SUPPORTED_LIBS.includes(n));
     const re = /(?<![\w.$\u0003])[A-Za-z_]\w*/g;
     const errs = [], seen = new Set();
@@ -281,7 +296,8 @@
       const isCall = /^\s*\(/.test(code.slice(re.lastIndex));
       const isType = /^\s+[A-Za-z_]/.test(code.slice(re.lastIndex));
       let hint;
-      if (unsupported.length) hint = `The library ${unsupported.map((u) => '<' + u + '.h>').join(', ')} isn't supported by the simulator. Supported: ${LIB_LIST}.`;
+      if (board && board.noLed && /^(LED_BUILTIN|BUILTIN_LED)$/.test(name)) hint = `The ${board.label} has no user LED, so it has no ${name}. Wire an LED (with a resistor) to a free pin and use that pin's number.`;
+      else if (unsupported.length) hint = `The library ${unsupported.map((u) => '<' + u + '.h>').join(', ')} isn't supported by the simulator. Supported: ${LIB_LIST}.`;
       else if (best) hint = `Did you mean '${best}'?`;
       else if (isType) hint = `'${name}' is not a known type. Supported libraries: ${LIB_LIST}.`;
       else if (isCall) hint = 'This function does not exist (or its library is not supported).';
@@ -301,6 +317,18 @@
     }
     parts.push(cur);
     return parts;
+  }
+
+  // the reference parameters of a parameter list: "int &x", "String &s" (not "&&")
+  function refsOf(params) {
+    const idx = [], names = [];
+    (params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : []).forEach((q, i) => {
+      const decl = q.split('=')[0];
+      if (!/(^|[^&])&(?!&)/.test(decl)) return;
+      const mm = decl.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
+      if (mm) { idx.push(i); names.push(mm[1]); }
+    });
+    return { idx, names };
   }
 
   function convParams(p) {
@@ -384,9 +412,14 @@
   }
 
   function processDecls(code) {
-    let out = '', i = 0, depth = 0;
     const hoisted = [];
     const vars = { ints: new Map(), others: new Set() };
+    const out = run(code, 0);
+    for (const n of vars.others) vars.ints.delete(n);
+    return { code: out, hoisted, ints: vars.ints };
+
+    function run(code, depth) {
+    let out = '', i = 0;
     while (i < code.length) {
       const ch = code[i];
       if (ch === '\u0001') {
@@ -401,7 +434,9 @@
           else if (c === ')' || c === ']' || c === '}') { if (d === 0) break; d--; }
           else if (c === ';' && d === 0) break;
         }
-        const body = code.slice(end + 1, j);
+        let body = code.slice(end + 1, j);
+        // a lambda in the value (auto f = [](…) { int t = …; }) has declarations of its own
+        if (body.includes('\u0001')) body = run(body, depth + 1);
         let decl;
         const colon = splitTop(body, ':');
         if (code[j] === ')' && colon.length === 2) {
@@ -423,8 +458,8 @@
       else if (ch === '}') depth--;
       out += ch; i++;
     }
-    for (const n of vars.others) vars.ints.delete(n);
-    return { code: out, hoisted, ints: vars.ints };
+    return out;
+    }
   }
 
   function matchClose(s, k) {
@@ -567,8 +602,12 @@
   // reads and writes the caller's variable, so changes inside the function reach the caller.
   function refParams(code, ints) {
     for (const [name, info] of REFFNS) {
-      const d = code.indexOf('async function \u0002' + name + '(');
-      if (d < 0) continue;
+      let d = code.indexOf('async function \u0002' + name + '(');
+      if (d < 0) { // a lambda stored in a variable: name = … async (…) => {
+        const lm = new RegExp('(?<![\\w.$])' + name + '\\s*=\\s*[^;]*?async \\(').exec(code);
+        if (!lm) continue;
+        d = lm.index + lm[0].length - 'async ('.length;
+      }
       const k = code.indexOf('{', matchClose(code, code.indexOf('(', d)));
       let depth = 0, e = k;
       for (; e < code.length; e++) { if (code[e] === '{') depth++; else if (code[e] === '}') { depth--; if (depth === 0) break; } }
@@ -826,27 +865,59 @@
     // calls are awaited like user functions. Names captured by value ([x], [x, &y]) are copied
     // when the lambda is made: ((x) => async (…) => { … })(x).
     const lambdaVars = new Set();
+    // std::function<int(int)> f and int (*f)(int): a variable or parameter holding a function
+    // (an auto in JavaScript; its calls are awaited, since a lambda or user function is async)
+    code = code.replace(/\bstd::function\s*<(?:[^<>;{}]|<[^<>;{}]*>)*>\s*(?=([A-Za-z_]\w*))/g, (m, n) => { lambdaVars.add(n); return 'auto '; });
+    code = code.replace(/(?<![\w.])((?:const\s+|unsigned\s+)*)([A-Za-z_]\w*)\s*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^()]*\)/g, (m, q, t, n) => {
+      if (KEYWORDS.has(t)) return m;
+      lambdaVars.add(n);
+      return 'auto ' + n;
+    });
+    code = code.replace(/\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\(/g, (m, n) => (lambdaVars.has(n) ? n + '(' : m)); // (*fn)(x) -> fn(x)
     {
-      const lre = /(?<=[(,=]\s*)\[([\w\s&=,*]*)\]\s*\(([^()]*)\)\s*(?:mutable\s*)?(?:->\s*[\w:<>*&]+\s*)?\{/g;
+      const lre = /(?<=[(,=]\s*)\[([\w\s&=,*]*)\]\s*(?:\(([^()]*)\))?\s*(?:mutable\s*)?(?:->\s*((?:(?:unsigned|signed|const|long|short)\s+)*[\w:<>*&]+)\s*)?\{/g;
+      const typeAlt = BASE_TYPES.concat(CLASSES).join('|');
       const found = [];
       let lm;
-      while ((lm = lre.exec(code))) found.push({ i: lm.index, m: lm[0], caps: lm[1], params: lm[2] });
+      while ((lm = lre.exec(code))) found.push({ i: lm.index, m: lm[0], caps: lm[1], params: lm[2] || '', ret: lm[3] || '' });
       for (let f = found.length - 1; f >= 0; f--) {
-        const { i, m, caps, params } = found[f];
+        const { i, m, caps, params, ret } = found[f];
         const before = code.slice(Math.max(0, i - 80), i).match(/([A-Za-z_]\w*)\s*=\s*$/);
-        if (before && !/^(this)$/.test(before[1])) lambdaVars.add(before[1]);
-        const byVal = caps.split(',').map((c) => c.trim()).filter((c) => /^[A-Za-z_]\w*$/.test(c) && c !== 'this');
-        const head = 'async (' + convParams(params) + ') =>' + '\n'.repeat(countNL(m)) + ' {';
-        if (!byVal.length) { code = code.slice(0, i) + head + code.slice(i + m.length); continue; }
-        // the body's closing brace (strings and comments are already placeholders here)
+        const varName = before && before[1] !== 'this' ? before[1] : null;
+        if (varName) lambdaVars.add(varName);
+        // the body: up to its closing brace (strings and comments are already placeholders here)
         let depth = 0, end = -1;
         for (let k = i + m.length - 1; k < code.length; k++) {
           if (code[k] === '{') depth++;
           else if (code[k] === '}' && --depth === 0) { end = k; break; }
         }
+        const head = 'async (' + convParams(params) + ') =>' + '\n'.repeat(countNL(m)) + ' {';
         if (end < 0) { code = code.slice(0, i) + head + code.slice(i + m.length); continue; }
-        const list = byVal.join(', ');
-        code = code.slice(0, i) + '((' + list + ') => ' + head + code.slice(i + m.length, end + 1) + ')(' + list + ')' + code.slice(end + 1);
+        const body = code.slice(i + m.length, end);
+        // reference parameters (int &x) change the caller's variable, as for user functions
+        const refs = refsOf(params);
+        if (varName && refs.idx.length) REFFNS.set(varName, refs);
+        // captured by value: the names listed ([x, &y] -> x), or with [=] every outer variable used
+        const capList = caps.split(',').map((c) => c.trim()).filter(Boolean);
+        const byRef = new Set(capList.filter((c) => c.startsWith('&')).map((c) => c.slice(1).trim()));
+        const byVal = new Set(capList.filter((c) => /^[A-Za-z_]\w*$/.test(c) && c !== 'this'));
+        if (capList.includes('=')) {
+          const own = new Set(splitTop(params, ',').map((x) => (x.split('=')[0].replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/) || [])[1]).filter(Boolean));
+          for (const d of body.matchAll(new RegExp('\\b(?:' + typeAlt + '|auto)\\b[\\s*&]+([A-Za-z_]\\w*)', 'g'))) own.add(d[1]);
+          const outer = code.slice(0, i);
+          for (const u of body.matchAll(/(?<![\w.$\u0003])([A-Za-z_]\w*)\b(?!\s*\()/g)) {
+            const n = u[1];
+            if (own.has(n) || byRef.has(n) || byVal.has(n) || KEYWORDS.has(n)) continue;
+            if (new RegExp('\\b(?:' + typeAlt + '|auto)\\b[^;(){}=]*?(?<![\\w.])' + n + '\\s*(?:[=;,\\[)]|$)').test(outer)) byVal.add(n);
+          }
+        }
+        let fn = head + body + '}';
+        if (byVal.size) { const list = [...byVal].join(', '); fn = '((' + list + ') => ' + fn + ')(' + list + ')'; }
+        // a declared return type: -> int truncates like C, -> bool gives true / false
+        const rw = ret.split(/\s+/).filter(Boolean), rk = intKind(rw);
+        if (rk) fn = '((__f) => async (...__a) => ' + wrapInt(rk, '(await __f(...__a))') + ')(' + fn + ')';
+        else if (/^(bool|boolean)$/.test(ret)) fn = '((__f) => async (...__a) => !!(await __f(...__a)))(' + fn + ')';
+        code = code.slice(0, i) + fn + code.slice(end + 1);
       }
     }
 
@@ -869,14 +940,8 @@
       }
       userFns.add(name);
       // reference parameters: "int &x", "String &s" (not "&&")
-      const refIdx = [], refNames = [];
-      (params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : []).forEach((q, i) => {
-        const decl = q.split('=')[0];
-        if (!/(^|[^&])&(?!&)/.test(decl)) return;
-        const mm = decl.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
-        if (mm) { refIdx.push(i); refNames.push(mm[1]); }
-      });
-      if (refIdx.length) REFFNS.set(name, { idx: refIdx, names: refNames });
+      const refs = refsOf(params);
+      if (refs.idx.length) REFFNS.set(name, refs);
       return pre + ind + 'async function \u0002' + name + '(' + convParams(params) + ')' + '\n'.repeat(nl) + ' {';
     });
 
@@ -923,7 +988,7 @@
 
     // Every name used must be declared somewhere (sketch, Arduino API or a supported library).
     const known = new Set([...apiNames, ...DECLARED, ...userFns]);
-    const idErrs = checkIdentifiers(code, known, libs.map((l) => l.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]))) || [];
+    const idErrs = checkIdentifiers(code, known, libs.map((l) => l.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k])), opts.board) || [];
 
     // Every sketch needs setup() and loop(), as on the real board (there it is a link error).
     // Skipped only when there is no board and no code at all (a circuit-only project whose

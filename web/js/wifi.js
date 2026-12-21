@@ -64,7 +64,7 @@
         if (!ssid) { rt.warnOnce('wifissid', 'WiFi.begin(): give the name of the network, e.g. WiFi.begin("HomeWiFi", "password").'); return C.WL_NO_SSID_AVAIL; }
         act();
         // a tutorial's placeholder name: a real board never finds that network and keeps waiting
-        const none = /REPLACE|YOUR[_ -]?(NETWORK|SSID|WIFI)|SSID[_ -]?HERE|^(ssid|xxx+|\*+)$/i.test(ssid);
+        const none = /REPLACE|YOUR[_ -]?(NETWORK|SSID|WIFI)|SSID[_ -]?HERE|^(ssid|x{3,}|\*+|\.+|\s+)$/i.test(ssid);
         if (none) rt.warnOnce('wifinone', `WiFi.begin("${ssid}"): no network has that name, so the board keeps trying, as a real one would. Put the name of your network there — in the simulation any name works, e.g. "HomeWiFi".`);
         S.sta = { ssid, at: rt.millis() + 1500, none };
         const t = setTimeout(() => { rt.timers.delete(t); if (rt.running && S.sta) connected(); }, 1520);
@@ -297,10 +297,7 @@
       <div class="web-page"></div><div class="web-status" aria-live="polite"></div>`;
     document.body.appendChild(w);
     B.el = w;
-    // first place: left of the code panel, so the Serial Monitor stays in view
-    const side = document.getElementById('right');
-    const r = side && side.getBoundingClientRect();
-    if (r && r.width && r.left > 420 && window.innerWidth > 700) Object.assign(w.style, { right: Math.round(window.innerWidth - r.left + 12) + 'px' });
+
     B.root = w.querySelector('.web-page').attachShadow({ mode: 'open' });
     B.root.addEventListener('click', (e) => {
       const a = e.target.closest && e.target.closest('a[href]');
@@ -339,6 +336,41 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.hidden && w.contains(document.activeElement)) close(); });
     dragHead(w);
   }
+  // Until the user drags it, the window goes into the free space of the canvas beside, above or
+  // below the circuit (smaller if needed), never over the Serial Monitor; if there is no room, into
+  // the corner where it hides the fewest parts (the breadboard counts little: its holes can be covered).
+  function place() {
+    const w = B.el, cv = document.getElementById('canvas');
+    if (!w || B.moved || window.innerWidth <= 700 || !cv) return;
+    const c = cv.getBoundingClientRect();
+    if (c.width < 200) return;
+    const m = 8, app = WB.app, boxes = [];
+    cv.querySelectorAll('g.part').forEach((g) => {
+      const p = app && app.part && app.part(g.getAttribute('data-id'));
+      boxes.push({ r: g.getBoundingClientRect(), k: p && /breadboard/.test(p.type) ? 0.05 : 1 });
+    });
+    const parts = boxes.filter((b) => b.k === 1 && b.r.width).map((b) => b.r);
+    const set = (x, y, ww, wh) => Object.assign(w.style, { left: Math.round(x) + 'px', top: Math.round(y) + 'px', right: 'auto', bottom: 'auto', width: Math.round(ww) + 'px', height: Math.round(wh) + 'px' });
+    if (parts.length) {
+      const u = { l: Math.min(...parts.map((r) => r.left)), t: Math.min(...parts.map((r) => r.top)), r: Math.max(...parts.map((r) => r.right)), b: Math.max(...parts.map((r) => r.bottom)) };
+      const free = [
+        { x: Math.max(u.r, c.left) + m, y: c.top + m, w: c.right - Math.max(u.r, c.left) - 2 * m, h: c.height - 2 * m, side: 'right' },
+        { x: c.left + m, y: c.top + m, w: Math.min(u.l, c.right) - c.left - 2 * m, h: c.height - 2 * m, side: 'left' },
+        { x: c.left + m, y: c.top + m, w: c.width - 2 * m, h: Math.min(u.t, c.bottom) - c.top - 2 * m, side: 'top' },
+        { x: c.left + m, y: Math.max(u.b, c.top) + m, w: c.width - 2 * m, h: c.bottom - Math.max(u.b, c.top) - 2 * m, side: 'bottom' },
+      ].map((f) => Object.assign(f, { ww: Math.min(400, f.w), wh: Math.min(540, f.h) })).filter((f) => f.ww >= 300 && f.wh >= 240);
+      if (free.length) {
+        const f = free.sort((a, b) => b.ww * b.wh - a.ww * a.wh)[0];
+        set(f.side === 'left' ? f.x : f.x + f.w - f.ww, f.side === 'bottom' ? f.y + f.h - f.wh : f.y, f.ww, f.wh);
+        return;
+      }
+    }
+    const ww = Math.min(400, c.width - 2 * m), wh = Math.min(540, c.height - 2 * m);
+    const cost = (x, y) => boxes.reduce((s, b) => s + b.k * Math.max(0, Math.min(x + ww, b.r.right) - Math.max(x, b.r.left)) * Math.max(0, Math.min(y + wh, b.r.bottom) - Math.max(y, b.r.top)), 0);
+    let best = null;
+    for (const x of [c.right - ww - m, c.left + m]) for (const y of [c.top + m, c.bottom - wh - m]) { const k = cost(x, y); if (!best || k < best.k - 1) best = { x, y, k }; }
+    set(best.x, best.y, ww, wh);
+  }
   function dragHead(w) {
     const head = w.querySelector('.fw-head');
     let d = null;
@@ -351,6 +383,7 @@
     });
     head.addEventListener('pointermove', (e) => {
       if (!d) return;
+      B.moved = true;
       const x = Math.max(80 - w.offsetWidth, Math.min(window.innerWidth - 80, e.clientX - d.dx)), y = Math.max(0, Math.min(window.innerHeight - 36, e.clientY - d.dy));
       Object.assign(w.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
     });
@@ -453,6 +486,7 @@
   function open(path) {
     build();
     const was = B.el.hidden;
+    if (was) place();
     B.el.hidden = false;
     if (was) B.el.focus();
     const h = boardHost();
@@ -488,6 +522,7 @@
     // a new run starts at the home page with an empty history (the sketch may be a different one)
     B.openedRun = rt;
     build();
+    if (B.el.hidden) place();
     B.el.hidden = false;
     B.hist = []; B.url = ''; B.inHist = false;
     waitFor('/');

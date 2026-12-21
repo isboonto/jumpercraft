@@ -485,24 +485,26 @@
     const gpioOf = (p) => { const m = /^D(\d+)$/.exec(rt.need(p)); return m ? +m[1] : -1; };
     const adcRead = api.analogRead;
     const volts = (p) => { const max = Math.pow(2, rt.adcBits) - 1; return (adcRead(p) / max) * rt.spec.vcc; };
-    const adc2Check = (p) => {
+    const adc2Check = (p, fn) => {
       const g = gpioOf(p), a2 = rt.spec.adc2 || [];
       if (!a2.includes(g)) return;
       const lbl = rt.pinLabel('D' + g);
-      if (rt.spec.chip === 'ESP32-C3') { rt.warnOnce('c3adc2', `analogRead(${lbl}): GPIO${g} is on the ESP32-C3's ADC2, which the ESP32 core 3 doesn't read (a hardware erratum) — on a real board use GPIO0–4.`); return; }
+      // the ADC1 pins this board has on its header, named as printed on it
+      const adc1 = (rt.spec.adcPins || []).filter((x) => !a2.includes(x) && WB.worldPin(rt.board, 'D' + x) && !(rt.spec.reserved || {})[x]).map((x) => rt.pinShort(x)).join(', ');
+      if (rt.spec.chip === 'ESP32-C3') { rt.warnOnce('c3adc2', `${fn}(${lbl}): GPIO${g} is on the ESP32-C3's ADC2, which the ESP32 core 3 doesn't read (a hardware erratum) — on a real board use ${adc1}.`); return; }
       const net = WB.WIFI && WB.WIFI.net;
-      if (net && net.rt === rt && (net.sta || net.ap)) rt.warnOnce('adc2wifi', `analogRead(${lbl}): GPIO${g} is an ADC2 pin, and a real ${rt.spec.chip || 'ESP32'} can't use ADC2 while Wi-Fi is on — the reading fails. Use an ADC1 pin (${rt.spec.chip === 'ESP32-S3' ? 'GPIO1–10' : 'GPIO32–39'}) in Wi-Fi sketches.`);
+      if (net && net.rt === rt && (net.sta || net.ap)) rt.warnOnce('adc2wifi', `${fn}(${lbl}): GPIO${g} is an ADC2 pin, and a real ${rt.spec.chip || 'ESP32'} can't use ADC2 while Wi-Fi is on — the reading fails. Use an ADC1 pin (${adc1}) in Wi-Fi sketches.`);
     };
     const attOf = (p) => { const g = gpioOf(p); return atten[g] !== undefined ? atten[g] : attenAll; };
     api.analogRead = (p) => {
       const v = adcRead(p);
-      adc2Check(p);
+      adc2Check(p, 'analogRead');
       const a = attOf(p);
       if (a === 3) return v;
       const max = Math.pow(2, rt.adcBits) - 1;
       return Math.round(WB.clamp(((v / max) * rt.spec.vcc) / FS[a], 0, 1) * max);
     };
-    api.analogReadMilliVolts = (p) => { const v = volts(p); adc2Check(p); return Math.round(Math.min(v, FS[attOf(p)]) * 1000); };
+    api.analogReadMilliVolts = (p) => { const v = volts(p); adc2Check(p, 'analogReadMilliVolts'); return Math.round(Math.min(v, FS[attOf(p)]) * 1000); };
     api.analogReadRaw = (p) => api.analogRead(p);
     api.analogSetAttenuation = (a) => { attenAll = WB.clamp(num(a), 0, 3); };
     api.analogSetPinAttenuation = (p, a) => { atten[gpioOf(p)] = WB.clamp(num(a), 0, 3); };
@@ -518,7 +520,7 @@
     const touchVal = (p, fn) => {
       const n = rt.need(p), g = +n.slice(1);
       if (!touchPins.length) throw new Error(`${fn}(): the ${rt.spec.chip || 'ESP32'} has no touch pins`);
-      if (!touchPins.includes(g)) throw new Error(`${fn}(${p}): ${rt.pinLabel(n)} is not a touch pin (touch pins: ${rt.spec.touchPins ? touchPins.map((x) => 'GPIO' + x).join(', ') : 'T0–T9 = GPIO' + classicTouch.join(', ')})`);
+      if (!touchPins.includes(g)) throw new Error(`${fn}(${p}): ${rt.pinLabel(n)} is not a touch pin (touch pins: ${rt.spec.touchPins ? touchPins.map((x) => rt.pinShort(x)).join(', ') : 'T0–T9 = ' + classicTouch.map((x) => rt.pinLabel('D' + x)).join(', ')})`);
       rt.app.ensureSolved();
       const r = rt.reading(n), touched = !r.floating && r.v < rt.spec.vcc / 2;
       rt.warnOnce('touchsim', 'touchRead(): in the simulation a touch is the pin connected to GND — wire a pushbutton from the touch pin to GND and press it.');
@@ -533,12 +535,66 @@
         if (!rt.running) return;
         let v; try { v = touchVal(p, 'touchAttachInterrupt'); } catch (e) { return; }
         const on = s3 ? v > num(thr) : v < num(thr);
-        if (on && !was) rt.pendingIsr.push(fn);
+        // the ESP32 calls the handler again and again while the pad is touched; the S3 once per touch
+        if (on && (!was || (!s3 && !rt.pendingIsr.includes(fn)))) rt.pendingIsr.push(fn);
         was = on;
       }, 20);
       rt.timers.add(t);
     };
     api.touchSetCycles = () => {}; api.touchInterruptSetThresholdDirection = () => {};
+
+    // ---------------- hardware timers: timerBegin(1000000) + timerAttachInterrupt + timerAlarm (core 3),
+    // or timerBegin(0, 80, true) + timerAlarmWrite + timerAlarmEnable (core 2). Counted on the simulation clock.
+    const hwTimers = [];
+    let timerPoll = null;
+    const tCount = (t) => t.acc + (t.running ? ((rt.millis() - t.t0) * t.freq) / 1000 : 0);
+    const tSet = (t, v) => { t.acc = v; t.t0 = rt.millis(); };
+    const pollTimers = () => {
+      if (!rt.running) return;
+      for (const t of hwTimers) {
+        if (!t.alarmOn || !t.fn || !t.running || !(t.alarm > 0)) continue;
+        for (let k = 0; k < 20 && tCount(t) >= t.alarm; k++) {
+          if (rt.pendingIsr.length < 64) rt.pendingIsr.push(t.fn);
+          if (!t.reload) { t.alarmOn = false; break; }
+          tSet(t, tCount(t) - t.alarm);
+          if (t.reloadCount && ++t.fired >= t.reloadCount) { t.alarmOn = false; break; }
+        }
+      }
+    };
+    const needTimer = (t, fn) => { if (!t || t.kind !== 'hwtimer') throw new Error(`${fn}(): give the timer made by timerBegin(), e.g. timer = timerBegin(1000000);`); return t; };
+    api.hw_timer_t = function () { return null; };
+    api.timerBegin = (a, divider, up) => {
+      if (!rt.running) throw WB.STOP;
+      const freq = divider !== undefined ? 80e6 / Math.max(1, num(divider)) : num(a); // core 2: (number, divider, countUp)
+      if (!(freq > 0)) throw new Error('timerBegin(frequency): give the counting frequency in Hz, e.g. timerBegin(1000000) for 1 MHz (1 tick = 1 µs)');
+      const t = { kind: 'hwtimer', freq, acc: 0, t0: rt.millis(), running: true, fn: null, alarm: 0, reload: false, reloadCount: 0, fired: 0, alarmOn: false };
+      hwTimers.push(t);
+      if (!timerPoll) { timerPoll = setInterval(pollTimers, 2); rt.timers.add(timerPoll); }
+      return t;
+    };
+    api.timerAttachInterrupt = (t, fn) => { needTimer(t, 'timerAttachInterrupt').fn = fn; };
+    api.timerDetachInterrupt = (t) => { needTimer(t, 'timerDetachInterrupt').fn = null; };
+    api.timerAlarm = (t, alarm, reload, count) => { needTimer(t, 'timerAlarm'); Object.assign(t, { alarm: num(alarm), reload: !!reload, reloadCount: num(count), fired: 0, alarmOn: true }); };
+    api.timerAlarmWrite = (t, alarm, reload) => { needTimer(t, 'timerAlarmWrite'); Object.assign(t, { alarm: num(alarm), reload: !!reload, fired: 0 }); };
+    api.timerAlarmEnable = (t) => { needTimer(t, 'timerAlarmEnable').alarmOn = true; };
+    api.timerAlarmDisable = (t) => { needTimer(t, 'timerAlarmDisable').alarmOn = false; };
+    api.timerStart = (t) => { needTimer(t, 'timerStart'); if (!t.running) { t.t0 = rt.millis(); t.running = true; } };
+    api.timerStop = (t) => { needTimer(t, 'timerStop'); if (t.running) { t.acc = tCount(t); t.running = false; } };
+    api.timerRestart = (t) => tSet(needTimer(t, 'timerRestart'), 0);
+    api.timerWrite = (t, v) => tSet(needTimer(t, 'timerWrite'), num(v));
+    api.timerRead = (t) => Math.floor(tCount(needTimer(t, 'timerRead')));
+    api.timerReadMicros = (t) => Math.floor((tCount(needTimer(t, 'timerReadMicros')) * 1e6) / t.freq);
+    api.timerReadMillis = (t) => Math.floor((tCount(needTimer(t, 'timerReadMillis')) * 1e3) / t.freq);
+    api.timerReadSeconds = (t) => tCount(needTimer(t, 'timerReadSeconds')) / t.freq;
+    api.timerGetFrequency = (t) => needTimer(t, 'timerGetFrequency').freq;
+    api.timerEnd = (t) => { const i = hwTimers.indexOf(t); if (i >= 0) hwTimers.splice(i, 1); };
+    // critical sections (one core in the simulation: nothing to lock)
+    api.portMUX_TYPE = function () { return {}; };
+    api.portMUX_INITIALIZER_UNLOCKED = {};
+    api.portENTER_CRITICAL = api.portEXIT_CRITICAL = api.portENTER_CRITICAL_ISR = api.portEXIT_CRITICAL_ISR = () => {};
+    api.noInterrupts = api.noInterrupts || (() => {}); api.interrupts = api.interrupts || (() => {});
+    if (dacPins.includes(25)) Object.assign(api, { DAC1: 25, DAC2: 26 });
+    if (api.LED_BUILTIN !== undefined) api.BUILTIN_LED = api.LED_BUILTIN;
 
     api.esp_random = () => Math.floor(Math.random() * 4294967296);
     api.esp_timer_get_time = () => Math.floor(rt.millis() * 1000);
@@ -575,6 +631,7 @@
   }
 
   WB.defPart('board-cyd', {
+    keywords: 'esp32 wifi wi-fi bluetooth cheap yellow display tft touch screen 2432s028',
     label: spec.label, category: 'Boards', prefix: 'U', dynamic: true, layer: 1, board: spec, interact: 'touch',
     defaults: { light: 60 },
     knob: { key: 'light', min: 0, max: 100, fmt: (v) => 'light ' + Math.round(v) + '%' },
@@ -703,6 +760,7 @@
   [['D0', 'BOOT button (GPIO0)'], ['D2', 'screen backlight (GPIO2)']].forEach(([id, label], i) => PINS7.push({ id, label, x: 623 + i, y: 7, hidden: true }));
 
   WB.defPart('board-cyd7', {
+    keywords: 'esp32 esp32-s3 wifi wi-fi bluetooth cheap yellow display touch screen 8048s070',
     label: spec7.label, category: 'Boards', prefix: 'U', dynamic: true, layer: 1, board: spec7, interact: 'touch',
     pins: () => PINS7,
     groundPins: ['GND', 'GND2'],
