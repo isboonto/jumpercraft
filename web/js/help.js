@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.3.3';
+  WB.VERSION = '1.4.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -321,6 +321,10 @@
     about: () => `
       ${aboutHeader()}
       <h3 class="about-h">What's new</h3>
+      <h3>What's new in 1.4</h3>
+      <ul>
+        <li>1.4.0: four more <b>ESP32 boards</b> — ESP32 DevKitC V4 (38 pins), <b>ESP32-S3-DevKitC-1</b> with its RGB LED (<code>rgbLedWrite</code>, <code>digitalWrite(RGB_BUILTIN, …)</code>, NeoPixel on GPIO48), <b>ESP32-C3 SuperMini</b> and <b>Seeed XIAO ESP32-C3</b>. <b>Simulated Wi-Fi</b> for every ESP32 board: <code>WiFi.h</code>, <code>WebServer.h</code>, <code>WiFiServer</code>/<code>WiFiClient</code> and <code>ESPmDNS.h</code>, with a <b>Web browser</b> window (🌐 Browser) that shows the board's pages — links and forms go to your sketch. Sketches can use lambdas (<code>[]() { … }</code>) and raw strings (<code>R"rawliteral(…)rawliteral"</code>). New examples: Wi-Fi web server, ESP32-S3 colour wheel, C3 SuperMini on a breadboard.</li>
+      </ul>
       <h3>What's new in 1.3</h3>
       <ul>
         <li>1.3.3: <b>device models checked against textbook problems</b> — the 555 monostable times out, an op-amp Schmitt trigger has hysteresis, op-amp oscillators (relaxation, Wien bridge) start, latches built from logic gates hold their state, and a transistor amplifier has the textbook gain (r'e = 25 mV / I<sub>E</sub>). The Bode plotter's phase no longer jumps on a flat response.</li>

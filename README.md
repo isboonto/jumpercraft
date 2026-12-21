@@ -1,4 +1,4 @@
-# JumperCraft 1.3
+# JumperCraft 1.4
 
 *Formerly called Wirebench (renamed in 1.0.0-beta.2, because that name was already in use).*
 
@@ -10,7 +10,7 @@ A free, offline breadboard designer and electronics simulator. Inspired by the b
 
 **In a browser, nothing to install:** open **https://isboonto.github.io/jumpercraft/app/** (the website, **https://isboonto.github.io/jumpercraft/**, has an *Open in your browser* button). The site is rebuilt by `.github/workflows/pages.yml` on every push to `main` that changes it: the landing page from the `site` folder, the app from the `web` folder. Run `node serve.js --site` to preview the same layout at http://localhost:8081.
 
-**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.3.3**. Take `JumperCraft_1.3.3_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
+**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.4.0**. Take `JumperCraft_1.4.0_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
 
 **Desktop app (Windows, native Rust):** run `target\release\jumpercraft.exe`. To build it yourself:
 
@@ -66,6 +66,10 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 | CYD — ESP32 Cheap Yellow Display (ESP32-2432S028R) | 3.3 V | 320×240 touch screen (TFT_eSPI, XPT2046_Touchscreen), RGB LED, light sensor, BOOT button, speaker, ESP32 `ledc` PWM and 12-bit ADC |
 | CYD 7" — ESP32-S3 (ESP32-8048S070C) | 3.3 V | 800×480 capacitive touch screen (Arduino_GFX, TAMC_GT911), backlight on GPIO2, BOOT button |
 | ESP32 DevKit V1 (30 pins) | 3.3 V | blue LED on GPIO2, BOOT button, input-only GPIO34–39, `ledc` PWM, 12-bit ADC; too wide for one breadboard, like the real one |
+| ESP32 DevKitC V4 (38 pins) | 3.3 V | ESP32-WROOM-32 like the V1, no user LED, flash pins GPIO6–11 refused, DAC on GPIO25/26 |
+| ESP32-S3-DevKitC-1 (44 pins) | 3.3 V | RGB LED on GPIO48 (`rgbLedWrite`, `RGB_BUILTIN`, NeoPixel), ADC on GPIO1–20, no DAC |
+| ESP32-C3 SuperMini | 3.3 V | RISC-V, blue LED on GPIO8 (active LOW), BOOT on GPIO9, plugs across the breadboard gap |
+| Seeed XIAO ESP32-C3 | 3.3 V | pins named D0–D10 as on the board, A0–A3, no user LED |
 | Raspberry Pi Pico (RP2040) | 3.3 V | Arduino-Pico core: GP0–GP28, ADC on GP26–28 (A0–A2), LED on GP25, `Serial1` on GP0/GP1, `Wire` on GP4/GP5; plugs across the breadboard gap |
 
 **Instruments**
