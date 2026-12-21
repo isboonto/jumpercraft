@@ -954,7 +954,12 @@
       });
       $('#part-search').addEventListener('input', (e) => {
         const q = e.target.value.trim().toLowerCase();
-        pal.querySelectorAll('.tile').forEach((t) => { t.style.display = !q || t.title.toLowerCase().includes(q) ? '' : 'none'; });
+        // every word must be found, in any order ("esp32 supermini" finds "ESP32-C3 SuperMini")
+        const words = q.split(/\s+/).filter(Boolean);
+        pal.querySelectorAll('.tile').forEach((t) => {
+          const hay = (t.title + ' ' + t.dataset.type).toLowerCase(), hay2 = hay.replace(/[-_]/g, ' ');
+          t.style.display = !q || hay.includes(q) || words.every((w) => hay.includes(w) || hay2.includes(w)) ? '' : 'none';
+        });
         // while searching, General is hidden: its parts are found in their own categories
         pal.querySelectorAll('.cat').forEach((c) => { c.style.display = (q && c.dataset.cat === 'General') || ![...c.querySelectorAll('.tile')].some((t) => t.style.display !== 'none') ? 'none' : ''; });
         pal.classList.toggle('searching', !!q);
@@ -1362,6 +1367,7 @@
       WB.Plotter.newProject(this);
       WB.Logger.reset(this);
       if (WB.WIFI) WB.WIFI.close(true); // the web browser showed the other project's board
+      $('#serial-out').textContent = ''; this.serialBuf = ''; // and the Serial Monitor its output
       this.clearConsole();
       this.clearCodeStatus();
       this.changed();

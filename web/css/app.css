@@ -460,7 +460,7 @@ body.no-board #code-wrap, body.no-board #gutter { opacity: .35; filter: grayscal
 .web-bar { display: flex; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--border); }
 .web-bar button { padding: 2px 8px; cursor: pointer; }
 .web-url { flex: 1 1 auto; min-width: 0; font: 12px ui-monospace, Consolas, monospace; padding: 3px 8px; border-radius: 12px; }
-.web-page { flex: 1 1 auto; overflow: auto; background: #fff; }
+.web-page { flex: 1 1 auto; min-height: 0; overflow: auto; background: #fff; }
 .web-status { font-size: 11px; padding: 3px 9px; color: var(--muted); border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plot-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
 .plot-bar button { padding: 2px 8px; font-size: 12px; }

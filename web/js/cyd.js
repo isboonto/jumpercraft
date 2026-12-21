@@ -19,6 +19,7 @@
     label: 'CYD — ESP32 Cheap Yellow Display (ESP32-2432S028R)', short: 'CYD', layout: 'cyd', vcc: 3.3, esp32: true, cyd: true,
     digitalCount: 40, analogCount: 0, analogBase: 100, adcBits: 12,
     adcPins: [0, 2, 4, 12, 13, 14, 15, 25, 26, 27, 32, 33, 34, 35, 36, 39],
+    adc2: [0, 2, 4, 12, 13, 14, 15, 25, 26, 27],
     inputOnly: [34, 35, 36, 39],
     pwm: [0, 1, 3, 4, 16, 17, 21, 22, 26, 27],
     reserved: { 2: 'the display (DC)', 12: 'the display (MISO)', 13: 'the display (MOSI)', 14: 'the display (SCK)', 15: 'the display (CS)',
@@ -467,12 +468,78 @@
       const pm = api.pinMode, dw = api.digitalWrite;
       api.pinMode = (p, m) => { if (num(p) === rgb.builtin) return; pm(p, m); };
       api.digitalWrite = (p, v) => { if (num(p) === rgb.builtin) { const b = v ? 64 : 0; setRgb(b, b, b); return; } dw(p, v); };
+      const aw = api.analogWrite; // analogWrite(LED_BUILTIN, v): the RGB LED in white, v = brightness
+      api.analogWrite = (p, v) => { if (num(p) === rgb.builtin) { const b = WB.clamp(num(v), 0, 255); setRgb(b, b, b); return; } aw(p, v); };
       api.rgbLedWrite = api.neopixelWrite = (p, r, g, b) => {
         if (!rt.running) throw WB.STOP;
         if (!isRgb(p)) { rt.warnOnce('rgbw' + p, `rgbLedWrite(${p}, …): the board's RGB LED is on GPIO${rgb.pin} (RGB_BUILTIN). For a NeoPixel strip use the Adafruit_NeoPixel library.`); return; }
         setRgb(r, g, b);
       };
     }
+    // ---------------- ADC extras: attenuation, millivolts, the ADC2-and-Wi-Fi rule
+    // full scale of each attenuation (Espressif's figures; 11 dB is taken as the whole 3.3 V, as analogRead does)
+    const FS = [0.95, 1.25, 1.75, 3.3];
+    Object.assign(api, { ADC_0db: 0, ADC_2_5db: 1, ADC_6db: 2, ADC_11db: 3, ADC_12db: 3, ADC_ATTEN_DB_0: 0, ADC_ATTEN_DB_2_5: 1, ADC_ATTEN_DB_6: 2, ADC_ATTEN_DB_11: 3, ADC_ATTEN_DB_12: 3 });
+    const atten = {};
+    let attenAll = 3;
+    const gpioOf = (p) => { const m = /^D(\d+)$/.exec(rt.need(p)); return m ? +m[1] : -1; };
+    const adcRead = api.analogRead;
+    const volts = (p) => { const max = Math.pow(2, rt.adcBits) - 1; return (adcRead(p) / max) * rt.spec.vcc; };
+    const adc2Check = (p) => {
+      const g = gpioOf(p), a2 = rt.spec.adc2 || [];
+      if (!a2.includes(g)) return;
+      const lbl = rt.pinLabel('D' + g);
+      if (rt.spec.chip === 'ESP32-C3') { rt.warnOnce('c3adc2', `analogRead(${lbl}): GPIO${g} is on the ESP32-C3's ADC2, which the ESP32 core 3 doesn't read (a hardware erratum) — on a real board use GPIO0–4.`); return; }
+      const net = WB.WIFI && WB.WIFI.net;
+      if (net && net.rt === rt && (net.sta || net.ap)) rt.warnOnce('adc2wifi', `analogRead(${lbl}): GPIO${g} is an ADC2 pin, and a real ${rt.spec.chip || 'ESP32'} can't use ADC2 while Wi-Fi is on — the reading fails. Use an ADC1 pin (${rt.spec.chip === 'ESP32-S3' ? 'GPIO1–10' : 'GPIO32–39'}) in Wi-Fi sketches.`);
+    };
+    const attOf = (p) => { const g = gpioOf(p); return atten[g] !== undefined ? atten[g] : attenAll; };
+    api.analogRead = (p) => {
+      const v = adcRead(p);
+      adc2Check(p);
+      const a = attOf(p);
+      if (a === 3) return v;
+      const max = Math.pow(2, rt.adcBits) - 1;
+      return Math.round(WB.clamp(((v / max) * rt.spec.vcc) / FS[a], 0, 1) * max);
+    };
+    api.analogReadMilliVolts = (p) => { const v = volts(p); adc2Check(p); return Math.round(Math.min(v, FS[attOf(p)]) * 1000); };
+    api.analogReadRaw = (p) => api.analogRead(p);
+    api.analogSetAttenuation = (a) => { attenAll = WB.clamp(num(a), 0, 3); };
+    api.analogSetPinAttenuation = (p, a) => { atten[gpioOf(p)] = WB.clamp(num(a), 0, 3); };
+    api.analogSetWidth = (b) => { rt.adcBits = WB.clamp(num(b), 9, 12); };
+    api.analogSetClockDiv = () => {}; api.adcAttachPin = () => true; api.analogSetCycles = () => {}; api.analogSetSamples = () => {};
+
+    // ---------------- capacitive touch: touchRead(T0). In the simulation a touch is the pin pulled to GND
+    // (a pushbutton from the pin to GND); an unconnected pin is untouched.
+    const classicTouch = [4, 0, 2, 15, 13, 12, 14, 27, 33, 32]; // T0 … T9 on the ESP32
+    const s3 = rt.spec.chip === 'ESP32-S3' || rt.spec.cyd7;
+    const touchPins = rt.spec.touchPins || classicTouch;
+    if (rt.spec.touchPins) touchPins.forEach((g) => { api['T' + g] = g; }); else classicTouch.forEach((g, i) => { api['T' + i] = g; });
+    const touchVal = (p, fn) => {
+      const n = rt.need(p), g = +n.slice(1);
+      if (!touchPins.length) throw new Error(`${fn}(): the ${rt.spec.chip || 'ESP32'} has no touch pins`);
+      if (!touchPins.includes(g)) throw new Error(`${fn}(${p}): ${rt.pinLabel(n)} is not a touch pin (touch pins: ${rt.spec.touchPins ? touchPins.map((x) => 'GPIO' + x).join(', ') : 'T0–T9 = GPIO' + classicTouch.join(', ')})`);
+      rt.app.ensureSolved();
+      const r = rt.reading(n), touched = !r.floating && r.v < rt.spec.vcc / 2;
+      rt.warnOnce('touchsim', 'touchRead(): in the simulation a touch is the pin connected to GND — wire a pushbutton from the touch pin to GND and press it.');
+      // the ESP32 reads less when touched (about 70 → 15); the S3 reads more (about 25000 → 60000)
+      return s3 ? (touched ? 60000 : 25000) + Math.floor(Math.random() * 600) : (touched ? 14 : 70) + Math.floor(Math.random() * 4);
+    };
+    api.touchRead = (p) => touchVal(p, 'touchRead');
+    api.touchAttachInterrupt = (p, fn, thr) => {
+      touchVal(p, 'touchAttachInterrupt');
+      let was = false;
+      const t = setInterval(() => {
+        if (!rt.running) return;
+        let v; try { v = touchVal(p, 'touchAttachInterrupt'); } catch (e) { return; }
+        const on = s3 ? v > num(thr) : v < num(thr);
+        if (on && !was) rt.pendingIsr.push(fn);
+        was = on;
+      }, 20);
+      rt.timers.add(t);
+    };
+    api.touchSetCycles = () => {}; api.touchInterruptSetThresholdDirection = () => {};
+
     api.esp_random = () => Math.floor(Math.random() * 4294967296);
     api.esp_timer_get_time = () => Math.floor(rt.millis() * 1000);
     api.temperatureRead = () => 45 + Math.random();
@@ -616,7 +683,8 @@
     adcPins: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
     pwm: [0, 2, 11, 12, 13, 17, 18, 19, 20, 43, 44],
     reserved: Object.assign(Object.fromEntries(panelPins.map((g) => [g, 'the display (RGB panel)'])), { 38: 'the touch controller (RST)', 10: 'the SD card (CS)', 35: 'the PSRAM', 36: 'the PSRAM', 37: 'the PSRAM' }),
-    constants: { A0: 1, A1: 2, A2: 3, A3: 4, A4: 5, A5: 6, A6: 7, A7: 8, A8: 9, A9: 10, A10: 11, A11: 12, A12: 13, A13: 14, A14: 15, A15: 16, A16: 17, A17: 18, A18: 19, A19: 20, SDA: 19, SCL: 20, LED_BUILTIN: 2 },
+    constants: { A0: 1, A1: 2, A2: 3, A3: 4, A4: 5, A5: 6, A6: 7, A7: 8, A8: 9, A9: 10, A10: 11, A11: 12, A12: 13, A13: 14, A14: 15, A15: 16, A16: 17, A17: 18, A18: 19, A19: 20, SDA: 19, SCL: 20, LED_BUILTIN: 2, TX: 43, RX: 44 },
+    adc2: [11, 12, 13, 14, 15, 16, 17, 18, 19, 20], touchPins: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
     serialPins: ['D44', 'D43'],
     i2c: { sda: 'D19', scl: 'D20' },
     pcb: '#1b1d22', silk: '#d8dde4',

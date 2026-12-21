@@ -818,10 +818,37 @@
 
     code = convertEnums(code);
     code = code.replace(/\bPROGMEM\b/g, ''); // before the declarations: const char page[] PROGMEM = "…";
+    // ESP32 attributes that only place code or data in memory: void IRAM_ATTR isr() { … }
+    code = code.replace(/\b(?:IRAM_ATTR|ARDUINO_ISR_ATTR|DRAM_ATTR|RTC_DATA_ATTR|RTC_NOINIT_ATTR|ICACHE_RAM_ATTR)\b/g, '');
 
     // Lambdas: [](…) { … } and [&](int x) { … } -> async (…) => { … } (handlers for WebServer.on, attachInterrupt …)
-    code = code.replace(/(?<=[(,=]\s*)\[[\w\s&=,*]*\]\s*\(([^()]*)\)\s*(?:mutable\s*)?(?:->\s*[\w:<>*&]+\s*)?\{/g,
-      (m, params) => 'async (' + convParams(params) + ') =>' + '\n'.repeat(countNL(m)) + ' {');
+    // A lambda stored in a variable (auto add = [](int a, int b) { … };) is async too, so its
+    // calls are awaited like user functions. Names captured by value ([x], [x, &y]) are copied
+    // when the lambda is made: ((x) => async (…) => { … })(x).
+    const lambdaVars = new Set();
+    {
+      const lre = /(?<=[(,=]\s*)\[([\w\s&=,*]*)\]\s*\(([^()]*)\)\s*(?:mutable\s*)?(?:->\s*[\w:<>*&]+\s*)?\{/g;
+      const found = [];
+      let lm;
+      while ((lm = lre.exec(code))) found.push({ i: lm.index, m: lm[0], caps: lm[1], params: lm[2] });
+      for (let f = found.length - 1; f >= 0; f--) {
+        const { i, m, caps, params } = found[f];
+        const before = code.slice(Math.max(0, i - 80), i).match(/([A-Za-z_]\w*)\s*=\s*$/);
+        if (before && !/^(this)$/.test(before[1])) lambdaVars.add(before[1]);
+        const byVal = caps.split(',').map((c) => c.trim()).filter((c) => /^[A-Za-z_]\w*$/.test(c) && c !== 'this');
+        const head = 'async (' + convParams(params) + ') =>' + '\n'.repeat(countNL(m)) + ' {';
+        if (!byVal.length) { code = code.slice(0, i) + head + code.slice(i + m.length); continue; }
+        // the body's closing brace (strings and comments are already placeholders here)
+        let depth = 0, end = -1;
+        for (let k = i + m.length - 1; k < code.length; k++) {
+          if (code[k] === '{') depth++;
+          else if (code[k] === '}' && --depth === 0) { end = k; break; }
+        }
+        if (end < 0) { code = code.slice(0, i) + head + code.slice(i + m.length); continue; }
+        const list = byVal.join(', ');
+        code = code.slice(0, i) + '((' + list + ') => ' + head + code.slice(i + m.length, end + 1) + ')(' + list + ')' + code.slice(end + 1);
+      }
+    }
 
     // Adjacent string literals "a" "b"
     code = code.replace(/(\u0003\d+\u0003)(\s*)(?=\u0003\d+\u0003)/g, '$1+$2');
@@ -890,7 +917,7 @@
     code = injectTicks(code);
 
     // Await sleeping functions and every user function (they are async).
-    const asyncNames = [...userFns, 'delay', 'delayMicroseconds'];
+    const asyncNames = [...userFns, ...lambdaVars, 'delay', 'delayMicroseconds'];
     code = code.replace(new RegExp('(?<![\\w.$\\u0002])(' + asyncNames.join('|') + ')\\s*\\(', 'g'), 'await $1(');
     code = code.replace(/\u0002/g, '');
 
