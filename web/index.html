@@ -20,6 +20,7 @@
   <link rel="preload" href="js/nextion.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/boards.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/cyd.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/wifi.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/boards-more.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/circuit.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/native.js?v=1.1.6-dbcb6696" as="script">
@@ -260,6 +261,7 @@
       <div id="console"></div>
       <div class="panel-head">
         <button class="sec-toggle" data-sec="serial" title="Hide / show the Serial Monitor">▾</button><span>Serial Monitor</span><span class="grow"></span>
+        <button data-cmd="webBrowser" id="btn-web" hidden title="Web browser: open the page served by the ESP32's web server (simulated Wi-Fi)">🌐 Browser</button>
         <label class="small"><input type="checkbox" id="autoscroll" checked> autoscroll</label>
         <button data-cmd="showLogger" title="Record the numbers the sketch prints as a table, and save them as CSV">📋 Data logger</button>
         <button data-cmd="clearSerial">Clear</button>
@@ -317,6 +319,7 @@
   <script src="js/nextion.js?v=1.1.6-dbcb6696"></script>
   <script src="js/boards.js?v=1.1.6-dbcb6696"></script>
   <script src="js/cyd.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/wifi.js?v=1.1.6-dbcb6696"></script>
   <script src="js/boards-more.js?v=1.1.6-dbcb6696"></script>
   <script src="js/circuit.js?v=1.1.6-dbcb6696"></script>
   <script src="js/native.js?v=1.1.6-dbcb6696"></script>

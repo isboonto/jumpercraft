@@ -692,6 +692,167 @@ void loop() {
   });
 
   EX.push({
+    name: 'ESP32 DevKit · Wi-Fi web server: switch an LED, read a potentiometer', build: () => {
+      const p = { parts: [], wires: [], code: `// ESP32 DevKit V1 web server (simulated Wi-Fi): a web page switches the LED on GPIO13
+// and shows the potentiometer on GPIO34. The Web browser window opens by itself — it stands
+// for a phone or laptop on the same Wi-Fi network. Try the ON / OFF buttons and turn the knob.
+#include <WiFi.h>
+#include <WebServer.h>
+
+const char* ssid = "HomeWiFi";
+const char* password = "12345678";
+const int LED = 13;
+const int POT = 34;
+bool ledOn = false;
+WebServer server(80);
+
+// the top of the page; refreshes itself every 2 s so the reading stays current
+const char head[] PROGMEM = R"rawliteral(<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="2">
+<title>ESP32 web server</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; margin-top: 24px; }
+  .btn { display: inline-block; padding: 12px 32px; margin: 6px; font-size: 20px; color: white; text-decoration: none; border-radius: 6px; }
+  .on { background: #2e9e4f; }
+  .off { background: #666; }
+  .meter { width: 80%; height: 22px; margin: 10px auto; background: #ddd; border-radius: 11px; overflow: hidden; }
+  .fill { height: 100%; background: #f2a900; }
+</style></head><body>
+<h2>ESP32 web server</h2>
+)rawliteral";
+
+void handleRoot() {
+  int raw = analogRead(POT);                   // 0..4095 for 0..3.3 V
+  String page = head;
+  page += "<p>The LED is <b>" + String(ledOn ? "ON" : "OFF") + "</b></p>";
+  page += "<a class='btn on' href='/on'>ON</a><a class='btn off' href='/off'>OFF</a>";
+  page += "<p>Potentiometer: " + String(raw * 3.3 / 4095, 2) + " V (" + String(raw) + ")</p>";
+  page += "<div class='meter'><div class='fill' style='width:" + String(raw * 100 / 4095) + "%'></div></div>";
+  page += "</body></html>";
+  server.send(200, "text/html", page);
+}
+
+void setLed(bool on) {
+  ledOn = on;
+  digitalWrite(LED, on);
+  server.sendHeader("Location", "/");          // send the browser back to the main page
+  server.send(303);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED, OUTPUT);
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to Wi-Fi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println();
+  Serial.print("Connected. Open http://");
+  Serial.println(WiFi.localIP());
+  server.on("/", handleRoot);
+  server.on("/on", []() { setLed(true); });
+  server.on("/off", []() { setLed(false); });
+  server.begin();
+}
+
+void loop() {
+  server.handleClient();                       // answers the browser's requests
+}
+` };
+      breadboard(p);
+      // the DevKit is too wide for one breadboard (its rows are 1" apart): it sits beside it
+      add(p, 'board', 'board-esp32-devkit', [BX, BY + 40], 0, {}, 'U1');
+      ledUnit(p, 1, 5, 'green', 220);
+      add(p, 'pot', 'pot', hole('f14'), 0, { ohms: 10000, pos: 0.4 }, 'POT1');
+      wire(p, ['bb', 'j14'], ['bb', rail('BN', 14)], '#1f1f1f');
+      wire(p, ['bb', 'j16'], ['bb', rail('BP', 16)], '#d62828');
+      wire(p, ['board', 'GND'], ['bb', rail('TN', 1)], '#1f1f1f');
+      wire(p, ['board', 'GND2'], ['bb', rail('BN', 1)], '#1f1f1f');
+      wire(p, ['board', '3V3'], ['bb', rail('BP', 2)], '#d62828');
+      wire(p, ['board', 'D13'], ['bb', 'a5'], '#2f7de1');             // GPIO13 → LED
+      wire(p, ['bb', 'j15'], ['board', 'D34'], '#f2c200');             // wiper → GPIO34
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'ESP32-S3 DevKitC · built-in RGB LED: colour wheel', build: () => P('board-esp32s3-devkitc', `// ESP32-S3-DevKitC-1: the RGB LED (a WS2812 on GPIO48) runs through the colours.
+// rgbLedWrite(pin, red, green, blue) sets it, 0..255 each;
+// digitalWrite(RGB_BUILTIN, HIGH) makes it white and LOW switches it off.
+
+void setup() {
+  Serial.begin(115200);
+  Serial.print("Chip: ");
+  Serial.println(ESP.getChipModel());
+}
+
+void loop() {
+  for (int hue = 0; hue < 360; hue += 4) {
+    int r, g, b;
+    hueToRgb(hue, r, g, b);
+    rgbLedWrite(RGB_BUILTIN, r, g, b);
+    delay(40);
+  }
+  Serial.println("one turn of the colour wheel");
+}
+
+// hue 0..359 → red, green and blue at full brightness
+void hueToRgb(int hue, int &r, int &g, int &b) {
+  int f = (hue % 60) * 255 / 60;   // 0..255 inside the sector
+  switch (hue / 60) {
+    case 0: r = 255; g = f; b = 0; break;          // red → yellow
+    case 1: r = 255 - f; g = 255; b = 0; break;    // yellow → green
+    case 2: r = 0; g = 255; b = f; break;          // green → cyan
+    case 3: r = 0; g = 255 - f; b = 255; break;    // cyan → blue
+    case 4: r = f; g = 0; b = 255; break;          // blue → magenta
+    default: r = 255; g = 0; b = 255 - f; break;   // magenta → red
+  }
+}
+`),
+  });
+
+  EX.push({
+    name: 'ESP32-C3 SuperMini · on a breadboard: BOOT button switches an LED', build: () => {
+      const p = { parts: [], wires: [], code: `// ESP32-C3 SuperMini on a breadboard: it plugs across the centre gap.
+// Its blue LED (GPIO8) lights when the pin is LOW — it blinks here.
+// Press the BOOT button (GPIO9) to switch the green LED on GPIO5 on and off.
+const int LED = 5;
+const int BOOT_BUTTON = 9;
+bool on = false;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(LED, OUTPUT);
+  pinMode(LED_BUILTIN, OUTPUT);
+  pinMode(BOOT_BUTTON, INPUT_PULLUP);
+}
+
+void loop() {
+  digitalWrite(LED_BUILTIN, (millis() / 500) % 2);   // LOW = lit (active LOW)
+  if (digitalRead(BOOT_BUTTON) == LOW) {             // pressed
+    on = !on;
+    digitalWrite(LED, on);
+    Serial.println(on ? "green LED on" : "green LED off");
+    while (digitalRead(BOOT_BUTTON) == LOW) delay(10);  // wait until it is released
+  }
+  delay(10);
+}
+` };
+      breadboard(p);
+      // top pins (GPIO5 … GPIO21) in row d, bottom pins (5V … GPIO0) in row h, columns 3–10
+      add(p, 'board', 'board-esp32c3-supermini', [hole('d3')[0] - 20, hole('d3')[1] - 10], 0, {}, 'U1');
+      ledUnit(p, 1, 16, 'green', 220);
+      wire(p, ['bb', 'a3'], ['bb', 'a16'], '#f07a1a', [[hole('a3')[0], BBY + 30], [hole('a16')[0], BBY + 30]]); // GPIO5 → resistor
+      wire(p, ['bb', 'j4'], ['bb', rail('BN', 4)], '#1f1f1f');                                                   // GND → bottom − rail
+      wire(p, ['bb', rail('BN', 1)], ['bb', rail('TN', 1)], '#1f1f1f', [[BBX + 6, railPos('BN', 1)[1]], [BBX + 6, railPos('TN', 1)[1]]]); // − rails joined
+      return p;
+    },
+  });
+
+  EX.push({
     name: 'No code · Battery, switch and LED', build: () => {
       const p = { parts: [], wires: [], code: '// This circuit has no microcontroller.\n// Press "Start simulation" and click the slide switch.\n' };
       breadboard(p);
@@ -2336,9 +2497,10 @@ void loop() {
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
     ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
-    ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
+    ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'ESP32-S3 DevKitC · built-in RGB LED: colour wheel', 'ESP32-C3 SuperMini · on a breadboard: BOOT button switches an LED', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO Q · Data logger: capacitor charging, saved as CSV', 'UNO R3 · Transistor motor driver (PWM speed)']],
     ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · I2C LCD 16×2: only 4 wires', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
+    ['Wi-Fi (ESP32, simulated)', ['ESP32 DevKit · Wi-Fi web server: switch an LED, read a potentiometer']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
     ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Clap switch (sound sensor)', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
   ];
