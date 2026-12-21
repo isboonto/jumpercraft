@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.4.0';
+  WB.VERSION = '1.4.1';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -323,6 +323,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.4</h3>
       <ul>
+        <li>1.4.1: ESP32 fixes from a student-style test. Lambdas stored in a variable work when called (<code>add(2, 3)</code>), and <code>[x]</code> copies <code>x</code>; <code>IRAM_ATTR</code> interrupt handlers compile. New: <code>analogReadMilliVolts</code>, <code>analogSetAttenuation</code> (<code>ADC_0db</code> … <code>ADC_11db</code>), <code>touchRead(T0)</code> and <code>touchAttachInterrupt</code>, <code>TX</code>/<code>RX</code>. Web browser: long pages scroll to the end, Back returns to the first page (from the history, without asking the board again), it opens beside the code panel. A raw <code>WiFiClient</code> without <code>client.stop()</code> answers at the end of <code>loop()</code>. Closer to the real board: a tutorial's placeholder network name doesn't connect, <code>softAP</code> refuses passwords under 8 characters, ADC2 pins warn in Wi-Fi sketches, strapping pins are explained. Warnings use the board's pin names (XIAO: D7 (GPIO20)). Parts search matches every word; opening a project clears the Serial Monitor.</li>
         <li>1.4.0: four more <b>ESP32 boards</b> — ESP32 DevKitC V4 (38 pins), <b>ESP32-S3-DevKitC-1</b> with its RGB LED (<code>rgbLedWrite</code>, <code>digitalWrite(RGB_BUILTIN, …)</code>, NeoPixel on GPIO48), <b>ESP32-C3 SuperMini</b> and <b>Seeed XIAO ESP32-C3</b>. <b>Simulated Wi-Fi</b> for every ESP32 board: <code>WiFi.h</code>, <code>WebServer.h</code>, <code>WiFiServer</code>/<code>WiFiClient</code> and <code>ESPmDNS.h</code>, with a <b>Web browser</b> window (🌐 Browser) that shows the board's pages — links and forms go to your sketch. Sketches can use lambdas (<code>[]() { … }</code>) and raw strings (<code>R"rawliteral(…)rawliteral"</code>). New examples: Wi-Fi web server, ESP32-S3 colour wheel, C3 SuperMini on a breadboard.</li>
       </ul>
       <h3>What's new in 1.3</h3>
