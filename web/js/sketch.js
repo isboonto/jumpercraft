@@ -914,13 +914,15 @@
     // #include lines, then Arduino-style structure checks (brackets, semicolons)
     // Independent problems are all reported (as the Arduino IDE lists several errors); a later
     // stage runs only when the earlier ones found nothing, since it relies on what they check.
+    let preErrs = []; // wrong uses of a #define: reported together with what the later stages find
     const fail = (list) => {
-      const all = list.slice().sort((a, b) => (a.line || 1e9) - (b.line || 1e9)).slice(0, MAX_ERRORS);
+      const all = preErrs.concat(list).sort((a, b) => (a.line || 1e9) - (b.line || 1e9)).slice(0, MAX_ERRORS);
       all[0].all = all;
       return { error: all[0], errors: all };
     };
     const pre = WB.CTypes.preprocess(code, opts.board, lits); // #define, #if … #else … #endif
-    if (pre.errors.length) return fail(pre.errors.map((e) => new CompileError(e.line, e.message, e.hint)));
+    preErrs = pre.errors.map((e) => new CompileError(e.line, e.message, e.hint));
+    if (pre.errors.some((e) => !e.soft)) return fail([]);
     code = pre.code;
     for (const n of pre.names) DECLARED.add(n);
     const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
@@ -1138,7 +1140,7 @@
     const mainErrs = (needMain(opts.board) ? checkSetupLoop(src, userFns) : null) || [];
     // (a sketch with its own classes or structs: only say that these aren't supported)
     const own = /\b(?:struct|class|template|union|namespace)\b/.test(code);
-    if (idErrs.length || mainErrs.length || typeErrs.length || dupErrs.length) return fail(idErrs.concat(mainErrs, dupErrs, own && idErrs.length ? [] : typeErrs));
+    if (idErrs.length || mainErrs.length || typeErrs.length || dupErrs.length || preErrs.length) return fail(idErrs.concat(mainErrs, dupErrs, own && idErrs.length ? [] : typeErrs));
 
     const unlit = (c) => c.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
     // The same program with the debugger's checks (see debug.js), for running it

@@ -114,7 +114,7 @@
   }
 
   // Lines in a part that is switched off become empty. Returns { code, names: [#defined names],
-  // errors: [{ line, message, hint }] }.
+  // errors: [{ line, message, hint, soft }] }; soft: one wrong line, the rest can still be checked.
   function preprocess(code, board, lits) {
     const defs = new Map(), names = [];
     if (!/^[ \t]*#/m.test(code)) return { code, errors: [], names };
@@ -130,9 +130,9 @@
         let text = lines[i], more = 0, open = false;
         const note = (kind, name, a, n) => {
           if (kind === 'open') { open = true; return; }
-          if (kind === 'assign') errors.push({ line: no, message: 'lvalue required as left operand of assignment', hint: `${name} is a #define (a fixed value), so it can't be changed. Use a variable:  int ${name} = …;` });
-          else if (kind === 'semi') errors.push({ line: no, message: "expected ')' before ';' token", hint: `The line  #define ${name} …;  ends with a semicolon, which becomes part of ${name}. Remove that ';'.` });
-          else errors.push({ line: no, message: `macro "${name}" ${a < n ? `requires ${n} arguments, but only ${a} given` : `passed ${a} arguments, but takes just ${n}`}`, hint: `Check the arguments of ${name}(…) against its #define.` });
+          if (kind === 'assign') errors.push({ soft: true, line: no, message: 'lvalue required as left operand of assignment', hint: `${name} is a #define (a fixed value), so it can't be changed. Use a variable:  int ${name} = …;` });
+          else if (kind === 'semi') errors.push({ soft: true, line: no, message: "expected ')' before ';' token", hint: `The line  #define ${name} …;  ends with a semicolon, which becomes part of ${name}. Remove that ';'.` });
+          else errors.push({ soft: true, line: no, message: `macro "${name}" ${a < n ? `requires ${n} arguments, but only ${a} given` : `passed ${a} arguments, but takes just ${n}`}`, hint: `Check the arguments of ${name}(…) against its #define.` });
         };
         const before = errors.length, first = lits.length;
         let res = expand(text, defs, lits, note);
@@ -140,6 +140,10 @@
           text += ' ' + lines[++i]; more++; open = false;
           errors.length = before; lits.length = first;
           res = expand(text, defs, lits, note);
+        }
+        if (errors.length > before) { // a wrong line is left out, except its blocks; what it declares still counts as known
+          names.push(...(text.match(/[A-Za-z_]\w*/g) || []));
+          res = res.replace(/[^{}]+/g, ' ');
         }
         out.push(res);
         for (; more > 0; more--) out.push('');
@@ -266,9 +270,22 @@
     const cname = (d) => { const m = /^(?:A\d|P):(.*)$/.exec(d || ''); return m ? `${CNAME[m[1]] || m[1]} []` : CNAME[d] || (d === 'other' ? 'object' : d); };
     const isText = (k) => !!(k && (k.s || k.c));
     const noVoid = (n, p) => { if (n && n.k && n.k.v) { error(p, 'void value not ignored as it ought to be', `${n.t.trim().replace(/\s*\([\s\S]*$/, '')}() gives nothing back (it is a void function), so its result can't be used here.`); } return n; };
+    // Arduino compiles for the ATmega boards with -fpermissive: these mistakes are only warnings there
+    const lenient = (p, message, hint) => { if (env.avr) env.warn(lineOf(p), `${message}. ${hint}`); else error(p, message, hint); return env.avr; };
+    // n is stored in (or passed as) a number of this kind; gives the node to use
     const intoNumber = (n, kind, p) => {
-      if (n && n.single !== false && isText(n.k)) error(p, n.k.s ? `cannot convert 'String' to '${CNAME[kind] || 'int'}'` : `invalid conversion from 'const char*' to '${CNAME[kind] || 'int'}'`, n.k.s ? 'To get the number in a String, use .toInt() or .toFloat().' : kind === 'char' ? "One character is written with single quotes: 'A'. Text needs a String or a char array." : 'Text in double quotes is not a number. Leave out the quotes, or use a String variable for text.');
+      if (!n || n.single === false || !isText(n.k) || (n.k.c && kind === 'bool')) return n; // (text as a bool: "is there any text", valid C++)
+      const to = CNAME[kind] || 'int';
+      if (n.k.s) error(p, `cannot convert 'String' to '${to}'`, 'To get the number in a String, use .toInt() or .toFloat().');
+      else {
+        const hint = kind === 'char' ? "One character is written with single quotes: 'A'. Text needs a String or a char array." : 'Text in double quotes is not a number. Leave out the quotes, or use a String variable for text.';
+        if (/^(float|double)$/.test(kind)) error(p, `cannot convert 'const char*' to '${to}'`, hint);
+        else if (lenient(p, `invalid conversion from 'const char*' to '${to}'`, env.avr ? hint + ' The sketch still runs, but gets the place of the text in memory as its number.' : hint)) return N(lead(n.t) + '256', I(INT, false, 256, 256), { single: n.single }); // where the ATmega's RAM starts
+      }
+      return n;
     };
+    // text stored in a single char variable (a char pointer may hold text)
+    const oneChar = (n, p) => (n.inner ? N(around('__chr(', intoNumber(n.inner, 'char', p).t, ')'), CHAR) : n);
     const N = (t, k, x) => ({ t, k: k || null, ...x });
     const cc = (n) => (n.k && n.k.ch ? N(around('__cc(', n.t, ')'), I(INT, false, n.k.lo, n.k.hi)) : n);
     const isInt = (n) => !!(n.k && n.k.i);
@@ -449,6 +466,8 @@
             if (!n.k.s) {
               const d = n.id && (scoped(n.id) || [...(env.vars.get(n.id) || [])][0]);
               error(nm.p, `request for member '${nm.t}' in '${n.t.trim().replace(/\u0003\d+\u0003/g, 'text')}', which is of non-class type '${d ? cname(d) : n.k.arr ? 'array' : n.k.f ? 'float' : n.k.c ? 'const char*' : n.k.ch ? 'char' : 'int'}'`, n.k.arr && /^(length|size)$/.test(nm.t) ? `An array has no ${nm.t}(). Its number of elements is  sizeof(${n.t.trim()}) / sizeof(${n.t.trim()}[0]).` : /^length$/.test(nm.t) && n.k.c ? 'Use strlen(…) for this kind of text, or a String variable.' : 'Numbers and arrays have no functions of their own; only objects such as String or Serial have.');
+            } else if (env.avr && nm.t === 'isEmpty') {
+              error(nm.p, "'class String' has no member named 'isEmpty'", `The String of the UNO R3, Nano and Mega doesn't have isEmpty() (newer boards do). Write  ${n.t.trim().replace(/__j$/, '')}.length() == 0  instead.`);
             } else if (!STRING_FN.has(nm.t)) {
               const near = env.closest(nm.t, STRING_FN);
               error(nm.p, `'class String' has no member named '${nm.t}'`, near ? `Did you mean '${near}'?` : `A String has: ${[...STRING_FN].slice(0, 22).join(', ')}.`);
@@ -502,11 +521,11 @@
         if (!list.some((f) => args.length >= f.min && args.length <= f.params.length)) {
           const f = list[0], few = args.length < f.min;
           error(tk.p, `too ${few ? 'few' : 'many'} arguments to function '${cname(f.ret)} ${name}(${f.params.map(cname).join(', ')})'`, `${name}() needs ${f.min === f.params.length ? f.min : f.min + ' to ' + f.params.length} argument${f.params.length === 1 ? '' : 's'}, but gets ${args.length}.`);
-        } else if (list.length === 1) args.forEach((x, j) => { const d = list[0].params[j]; if (x.single && (CODES[d] || /^(float|double|char)$/.test(d))) intoNumber(x, d, tk.p); });
+        } else if (list.length === 1) args.forEach((x, j) => { const d = list[0].params[j]; if (x.single && (CODES[d] || /^(float|double|char)$/.test(d))) parts[j] = intoNumber(x, d, tk.p); });
       } else if (!own && Object.prototype.hasOwnProperty.call(ARGS, name)) {
         const [lo, hi] = ARGS[name];
         if (args.length < lo || args.length > hi) error(tk.p, `too ${args.length < lo ? 'few' : 'many'} arguments to function '${name}'`, `${name}() needs ${lo === hi ? lo : lo + ' to ' + hi} argument${hi === 1 ? '' : 's'}, but gets ${args.length}.${name === 'digitalWrite' && args.length === 1 ? ' Write digitalWrite(pin, HIGH) or digitalWrite(pin, LOW).' : name === 'pinMode' && args.length === 1 ? ' Write pinMode(pin, OUTPUT), INPUT or INPUT_PULLUP.' : ''}`);
-        else for (const x of args) if (x.single) intoNumber(x, 'int', tk.p);
+        else args.forEach((x, j) => { if (!x.single) return; parts[j] = intoNumber(x, /^(sqrt|pow)$/.test(name) ? 'double' : 'int', tk.p); if (parts[j] !== x && j === 0 && /^(pinMode|digital|analog|tone|noTone|pulseIn)/.test(name)) parts[j] = N(lead(x.t) + '0', I(INT, false, 0, 0)); }); // a pin number is one byte: 256 is 0
       }
       if (env.overloads.has(name)) {
         const f = pickOverload(env.overloads.get(name), args);
@@ -515,9 +534,11 @@
       if (env.fnRet.has(name)) return N(text(name), kindT(env.fnRet.get(name)));
       if (env.lambdaRet.has(name)) return N(text(name), kindT(env.lambdaRet.get(name)));
       if (env.vars.has(name)) return N(text(name), null);
+      if (name === '__chr' && parts.length === 1 && parts[0].single && isText(parts[0].k)) return N(text(name), CHAR, { inner: parts[0] }); // (a char, or a char pointer: see oneChar)
       if (name === '__w' && parts.length === 2) {
-        const c = +parts[1].t, a = parts[0];
-        if (a.single) { noVoid(a, tk.p); intoNumber(a, Object.keys(CODES).find((k) => CODES[k] === c), tk.p); }
+        const c = +parts[1].t;
+        if (parts[0].single) { noVoid(parts[0], tk.p); parts[0] = intoNumber(parts[0], Object.keys(CODES).find((k) => CODES[k] === c), tk.p); }
+        const a = parts[0];
         // the same width twice: x = __w(__w(x + 1, 4), 4)
         if (a.single && a.wc && a.wc === norm(c)) return N(text(name, [N(a.raw), parts[1]]), codeT(c));
         return N(text(name), codeT(c), { raw: a.t, wc: norm(c) });
@@ -655,10 +676,12 @@
         else if (n.id && !scoped(n.id) && env.enums.has(n.id)) error(tk.p, 'lvalue required as left operand of assignment', `${n.id} is a constant of an enum, so it can't be changed.`);
         else if (n.id && n.k && n.k.arr && !n.k.ptr) error(tk.p, `incompatible types in assignment to the array '${n.id}'`, n.k.kind === 'char' ? `Text is copied into a char array with strcpy(${n.id}, …), or use a String.` : `Set one element: ${n.id}[0] = …;  (an array can't be changed as a whole).`);
         else if (n.k && n.k.f && r.k && !r.elem) intoNumber(r, 'float', tk.p);
+        if (n.id && n.k && n.k.ch) r = r.inner ? oneChar(r, tk.p) : tk.t === '=' ? intoNumber(r, 'char', tk.p) : r;
         if (n.k && n.k.s && tk.t === '+=') r = joined(r);
         const e = n.elem;
         if (e && !n.k.f && !n.k.s && !n.k.c) {
           const kc = env.kcode(e.kind);
+          if (tk.t === '=' && (kc > 0 || e.kind === 'char')) r = intoNumber(r, e.kind, tk.p);
           if (tk.t === '=') return N(n.t + tk.w + '=' + around(kc ? '__w(' : '__chr(', r.t, kc ? `, ${kc})` : ')'), n.k);
           return N(`${lead(e.base)}__as(${e.base.trim()}, ${e.ix.trim()}, "${tk.t.slice(0, -1)}", ${kc},${tk.w}${r.t})`, n.k);
         }
@@ -736,7 +759,8 @@
           stmt0 = false;
           if (eq && eq.t === '=') {
             i++;
-            const v = expr();
+            let v = expr();
+            if (d === 'char') v = oneChar(v, eq.p);
             noVoid(v, eq.p);
             if (/^(float|double)$/.test(d)) intoNumber(v, d, eq.p);
             text += eq.w + '=' + v.t;
@@ -761,11 +785,12 @@
           i++;
           text += w + t; count += 2;
           if (t === 'const' && /^[A-Za-z_]/.test(peek() || '')) { const nm = toks[i++]; text += nm.w + nm.t; continue; } // a constant of an enum
-          if (t === 'return' && peek() === ';' && fn && env.fnRet.has(fn) && env.fnRet.get(fn) !== 'void') error(tk.p, `return-statement with no value, in function returning '${cname(env.fnRet.get(fn))}'`, `${fn}() has to give a value back:  return …;`);
+          if (t === 'return' && peek() === ';' && fn && env.fnRet.has(fn) && env.fnRet.get(fn) !== 'void' && lenient(tk.p, `return-statement with no value, in function returning '${cname(env.fnRet.get(fn))}'`, `${fn}() has to give a value back:  return …;`) && CODES[env.fnRet.get(fn)]) text += ' 0';
           if (t === 'return' && peek() !== ';' && peek() !== '}') {
             let r = expr();
-            if (fn && env.fnRet.get(fn) === 'void') { if (r.k && !r.k.v) error(tk.p, "return-statement with a value, in function returning 'void'", `${fn}() is a void function, so it can't give a value back. Write its type instead of void, e.g.  int ${fn}() { … }`); } else noVoid(r, tk.p);
+            if (fn && env.fnRet.get(fn) === 'void') { if (r.k && !r.k.v) lenient(tk.p, "return-statement with a value, in function returning 'void'", `${fn}() is a void function, so it can't give a value back. Write its type instead of void, e.g.  int ${fn}() { … }`); } else noVoid(r, tk.p);
             const ret = fn && env.fnRet.has(fn) ? env.fnRet.get(fn) : null, kc = ret ? env.kcode(ret) : 0;
+            if (kc > 0 || /^(float|double|char)$/.test(ret)) r = intoNumber(r, ret, tk.p);
             if (kc > 0) r = N(around('__w(', r.wc && r.wc === norm(kc) ? r.raw : r.t, `, ${kc})`));
             else if (ret === 'char') r = N(around('__chr(', r.t, ')'));
             text += r.t;
