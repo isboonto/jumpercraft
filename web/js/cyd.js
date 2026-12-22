@@ -433,6 +433,7 @@
     // ---------------- ESP32 extras
     const chans = {};            // LEDC channel -> { res, pins:Set }
     const pinRes = {};           // pin -> PWM resolution (ledcAttach, core 3.x)
+    const duties = {};           // pin or channel -> the last ledcWrite value, for ledcRead
     const setDuty = (p, duty, res) => {
       const n = rt.needOutput(p, 'ledcWrite'), st = rt.pinState(n), max = Math.pow(2, res) - 1;
       duty = WB.clamp(num(duty), 0, max);
@@ -440,19 +441,22 @@
       if (duty === 0) { st.duty = null; st.value = 0; } else if (duty >= max) { st.duty = null; st.value = 1; } else { st.duty = duty / max; st.value = 1; }
       rt.dirty();
     };
-    api.ledcSetup = (ch, freq, res) => { chans[num(ch)] = { res: num(res) || 8, pins: new Set() }; return freq; };
-    api.ledcAttachPin = (p, ch) => { rt.needOutput(p, 'ledcAttachPin'); ch = num(ch); (chans[ch] = chans[ch] || { res: 8, pins: new Set() }).pins.add(num(p)); };
-    api.ledcAttach = (p, freq, res) => { rt.needOutput(p, 'ledcAttach'); pinRes[num(p)] = num(res) || 8; return true; };
+    api.ledcSetup = (ch, freq, res) => { chans[num(ch)] = { res: num(res) || 8, freq: num(freq), pins: new Set() }; return freq; };
+    api.ledcAttachPin = (p, ch) => { rt.needOutput(p, 'ledcAttachPin'); ch = num(ch); (chans[ch] = chans[ch] || { res: 8, pins: new Set() }).pins.add(num(p)); rt.pinState(rt.pinName(p)).ledcFreq = chans[ch].freq; };
+    api.ledcAttach = (p, freq, res) => { rt.needOutput(p, 'ledcAttach'); pinRes[num(p)] = num(res) || 8; rt.pinState(rt.pinName(p)).ledcFreq = num(freq); duties[num(p)] = 0; return true; };
     api.ledcAttachChannel = (p, freq, res, ch) => { api.ledcSetup(ch, freq, res); api.ledcAttachPin(p, ch); return true; };
     api.ledcDetach = (p) => { delete pinRes[num(p)]; return true; };
     api.ledcDetachPin = (p) => { for (const c of Object.values(chans)) c.pins.delete(num(p)); };
     api.ledcWrite = (x, duty) => {
       x = num(x);
+      duties[x] = num(duty);
       if (pinRes[x] !== undefined) return setDuty(x, duty, pinRes[x]);
       const c = chans[x];
       if (c && c.pins.size) { for (const p of c.pins) setDuty(p, duty, c.res); return; }
       rt.warnOnce('ledc' + x, `ledcWrite(${x}, …): attach the pin first — ledcAttach(pin, freq, bits) (ESP32 core 3) or ledcSetup + ledcAttachPin (core 2).`);
     };
+    api.ledcRead = (x) => duties[num(x)] || 0;
+    api.ledcReadFreq = (x) => { x = num(x); const p = pinRes[x] !== undefined ? x : chans[x] && [...chans[x].pins][0]; return p === undefined ? 0 : rt.pinState(rt.pinName(p)).ledcFreq || 0; };
     api.ledcWriteTone = (x, f) => { x = num(x); const pins = pinRes[x] !== undefined ? [x] : chans[x] ? [...chans[x].pins] : []; for (const p of pins) (f ? api.tone(p, f) : api.noTone(p)); return f; };
     const dacPins = rt.spec.dacPins || (rt.spec.cyd7 ? [] : [25, 26]);
     api.dacWrite = (p, v) => {
@@ -595,6 +599,55 @@
     api.noInterrupts = api.noInterrupts || (() => {}); api.interrupts = api.interrupts || (() => {});
     if (dacPins.includes(25)) Object.assign(api, { DAC1: 25, DAC2: 26 });
     if (api.LED_BUILTIN !== undefined) api.BUILTIN_LED = api.LED_BUILTIN;
+
+    // ---------------- FreeRTOS tasks: each runs beside loop(), giving way in vTaskDelay() / delay()
+    const TASK_END = { wbTaskEnd: true };
+    api.portTICK_PERIOD_MS = 1; api.portTICK_RATE_MS = 1; api.configTICK_RATE_HZ = 1000; api.portMAX_DELAY = 4294967295; api.tskIDLE_PRIORITY = 0;
+    api.pdTRUE = api.pdPASS = 1; api.pdFALSE = api.pdFAIL = 0;
+    api.pdMS_TO_TICKS = (ms) => Math.trunc(num(ms));
+    api.vTaskDelay = (ticks) => rt.delay(num(ticks));
+    api.xTaskGetTickCount = () => Math.floor(rt.millis());
+    api.xPortGetCoreID = () => 1;
+    api.taskYIELD = () => rt.delay(0);
+    // xTaskCreate(function, "name", stack, parameter, priority, &handle); the translator passes the handle as a setter
+    api.xTaskCreate = (fn, name, stack, param, prio, handle) => {
+      if (typeof fn !== 'function') throw new Error('xTaskCreate(): the first argument is the name of the task function, e.g. xTaskCreate(blinkTask, "blink", 2048, NULL, 1, NULL)');
+      const task = { name: String(name) };
+      if (typeof handle === 'function') handle(task);
+      Promise.resolve().then(() => fn(param)).then(
+        () => { if (rt.running) rt.app.onRuntimeError(new Error(`The task "${task.name}" returned. A FreeRTOS task never ends by itself: use for (;;) { … } or finish with vTaskDelete(NULL);`)); },
+        (e) => { if (e !== TASK_END && e !== WB.STOP && rt.running) rt.app.onRuntimeError(e); });
+      return 1;
+    };
+    api.xTaskCreatePinnedToCore = api.xTaskCreate;
+    api.vTaskDelete = (h) => {
+      if (h) throw new Error('vTaskDelete(handle): stopping another task is not simulated. Let the task check a variable and end itself with vTaskDelete(NULL).');
+      throw TASK_END;
+    };
+
+    // ---------------- Preferences: values kept in flash, so they survive a restart of the sketch
+    api.Preferences = class {
+      begin(ns, ro) { const all = rt.app.nvs || (rt.app.nvs = {}), key = rt.board.id + '/' + ns; this.m = all[key] || (all[key] = new Map()); this.ro = !!ro; return true; }
+      end() { this.m = null; }
+      _put(k, v, n) {
+        if (!this.m) { rt.warnOnce('prefs', 'Preferences: call begin("name", false) before reading or writing values.'); return 0; }
+        if (this.ro) { rt.warnOnce('prefsro', 'Preferences: opened read-only (begin("name", true)), so nothing is saved.'); return 0; }
+        if (String(k).length > 15) { rt.warnOnce('prefskey', `Preferences: the key "${k}" is longer than 15 characters, so the ESP32 doesn't save it.`); return 0; }
+        this.m.set(String(k), v);
+        return n;
+      }
+      _get(k, d) { if (!this.m) { rt.warnOnce('prefs', 'Preferences: call begin("name", false) before reading or writing values.'); return d; } return this.m.has(String(k)) ? this.m.get(String(k)) : d; }
+      isKey(k) { return !!this.m && this.m.has(String(k)); }
+      remove(k) { return !!this.m && !this.ro && this.m.delete(String(k)); }
+      clear() { if (!this.m || this.ro) return false; this.m.clear(); return true; }
+      freeEntries() { return 500; }
+      getString(k, d) { return this._get(k, d === undefined ? '' : d); }
+      putString(k, v) { return this._put(k, WB.rtFmt.fmtNum(v), String(v).length); }
+    };
+    for (const [t, kind, size] of [['Char', 2, 1], ['UChar', 1, 1], ['Short', 4, 2], ['UShort', 3, 2], ['Int', 8, 4], ['UInt', 7, 4], ['Long', 8, 4], ['ULong', 7, 4], ['Long64', 9, 8], ['ULong64', 9, 8], ['Float', 0, 4], ['Double', 0, 8], ['Bool', 10, 1]]) {
+      api.Preferences.prototype['put' + t] = function (k, v) { return this._put(k, kind ? api.__w(v, kind) : Number(v), size); };
+      api.Preferences.prototype['get' + t] = function (k, d) { return this._get(k, d === undefined ? 0 : d); };
+    }
 
     api.esp_random = () => Math.floor(Math.random() * 4294967296);
     api.esp_timer_get_time = () => Math.floor(rt.millis() * 1000);
