@@ -2522,10 +2522,12 @@
       this.clearConsole();
       const b = this.boardPart();
       const spec = b ? PARTS[b.type].board : WB.BOARDS['board-uno-q'];
+      let warnings = [];
       try {
         if (this.engineFor(spec) === 'cli') await this.buildAvr(spec);
-        else await this.compile(this.apiNamesFor());
+        else warnings = (await this.compile(this.apiNamesFor())).tr.warnings || [];
         this.log(`✓ Sketch compiled for ${spec.label} — no errors.`, 'ok');
+        for (const w of warnings) this.log(`⚠ Line ${w.line}: ${w.message}`, 'warn');
         const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors';
         this.toast('✓ No errors');
       } catch (err) { if (!err.cancelled) this.reportCompileError(err); }
@@ -2593,6 +2595,7 @@
       if (!this.sim || this.runtime !== rt) return;
       this.sketchUrl = compiled.url;
       this.log(`✓ Sketch compiled for the ${spec.label} — no errors.`, 'ok');
+      for (const w of compiled.tr.warnings || []) this.log(`⚠ Line ${w.line}: ${w.message}`, 'warn');
       { const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors'; st.title = ''; }
       if (!(await this.uploadProgress(spec, this.sketchBytes(this.code.value))) || this.runtime !== rt) return;
       this.log(`▶ Running on ${spec.label} (${spec.vcc} V logic) · circuit solver: ${WB.Native.kind}.`, 'ok');

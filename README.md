@@ -121,7 +121,7 @@ The function generator's COM and the scope's GND are earthed like real bench ins
 Your sketch is **translated from Arduino C++ into JavaScript** and runs in the browser against a virtual board (the *Quick simulation*, the default). It is not compiled by the real Arduino toolchain, which has these consequences:
 
 - Only the common Arduino subset is supported. User-defined `class`/`struct`, pointers, templates and libraries not listed above won't work, and you get a clear error when you use one.
-- Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and integer variables truncate when assigned, but integer overflow and unsigned wrap-around are not emulated.
+- Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and values truncate and wrap to the size of their type, in calculations as well: `int` is 16-bit on the UNO R3, Nano and Mega (`300 * 200` overflows; write `300L * 200`) and 32-bit on the other boards, and unsigned numbers never go below 0. A constant calculation that overflows gives a warning.
 - Timing runs in real time with millisecond accuracy, not cycle accuracy.
 - On the UNO Q only the microcontroller (STM32) side runs. The Linux/Python side of App Lab isn't simulated, so `Bridge` calls are logged instead.
 - The editor is a breadboard view; the schematic is generated from it as an export (File → Export → Schematic diagram), not edited directly. No PCB view.
@@ -158,6 +158,7 @@ web/js/boards-more.js ESP32 DevKit V1, DevKitC, ESP32-S3-DevKitC-1, ESP32-C3 Sup
 web/js/circuit.js     netlist builder + JavaScript fallback solver
 web/js/native.js      loads the Rust solver; desktop bridge
 web/js/sketch.js      Arduino C++ → JavaScript translator
+web/js/ctypes.js      its #if / #else handling and C's number types in expressions
 web/js/debug.js       sketch debugger: breakpoints, stepping, variables
 web/js/runtime.js     Arduino API (pins, Serial, Servo, LED matrix, …)
 web/js/avr.js         Real ATmega mode: Intel HEX loader, ATmega328P / 2560 set-up, firmware ↔ circuit pins
