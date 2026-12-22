@@ -113,7 +113,7 @@
       const m = /^async function ([\w$]+)\(/.exec(code.slice(k, k + 200));
       if (m) {
         const p = k + m[0].length - 1, q = closing(p), b = ws(q);
-        fn = m[1];
+        fn = m[1].replace(/__o\d+$/, ''); // (an overloaded function: its name in the sketch)
         ins.push({ pos: b + 1, text: `__dbg.enter("${fn}");try{` });
         const e = block(b, declared(code.slice(p + 1, q - 1)));
         ins.push({ pos: e - 1, text: '}finally{__dbg.leave();}' });

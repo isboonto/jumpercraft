@@ -14,7 +14,8 @@
   const NUMTYPE = '(?:' + BASE_TYPES.filter((t) => t !== 'String' && t !== 'auto').join('|') + ')\\b';
   const MORE = '(?:\\s+(?:long|int|char|short|double)\\b)*';
   const KEYWORDS = new Set(['if', 'else', 'while', 'for', 'do', 'switch', 'case', 'return', 'break', 'continue', 'sizeof', 'new', 'delete', 'default', 'goto']);
-  const SIZES = { char: 1, byte: 1, bool: 1, boolean: 1, int8_t: 1, uint8_t: 1, short: 2, int: 2, word: 2, int16_t: 2, uint16_t: 2, long: 4, float: 4, double: 4, int32_t: 4, uint32_t: 4, size_t: 2, int64_t: 8, uint64_t: 8 };
+  // sizeof(type); 0: depends on the board (int is 2 bytes on AVR boards, 4 on the others)
+  const SIZES = { char: 1, byte: 1, bool: 1, boolean: 1, int8_t: 1, uint8_t: 1, short: 2, int: 0, word: 2, int16_t: 2, uint16_t: 2, long: 4, float: 4, double: 0, int32_t: 4, uint32_t: 4, size_t: 0, int64_t: 8, uint64_t: 8, unsigned: 0, signed: 0, String: 0 };
 
   const countNL = WB.countNL;
 
@@ -68,12 +69,15 @@
   let CHARS = new Set();   // char variables (stored as 1-character strings; arithmetic uses their code)
   let STRINGS = new Set(); // String variables and String arrays (for String methods that change the string)
   let TYPES = {};          // variable name -> its C++ type, for the debugger's list of variables
+  let VARS = new Map();    // variable name -> Set of its types in the sketch, for ctypes.js ("int", "A1:u8" = array, "P:int" = array parameter)
+  let ENUMS = new Set();   // enum constants
+  let DYN = new Set();     // names that are a char in one place and an integer in another
   let REFFNS = new Map();  // user functions with reference parameters (int &x): name -> { idx, names }
 
   // Integer kinds, so stored values wrap like on the board (int is 16-bit on AVR boards such as the UNO R3).
   // Passed to the runtime's __w(value, code) as a number.
-  const KCODE = { u8: 1, s8: 2, u16: 3, s16: 4, uint: 5, int: 6, u32: 7, s32: 8, i64: 9 };
-  const KIND_OF = { byte: 'u8', uint8_t: 'u8', int8_t: 's8', int16_t: 's16', uint16_t: 'u16', word: 'u16', int32_t: 's32', uint32_t: 'u32', size_t: 'uint', int64_t: 'i64', uint64_t: 'i64' };
+  const KCODE = { u8: 1, s8: 2, u16: 3, s16: 4, uint: 5, int: 6, u32: 7, s32: 8, i64: 9, bool: 10 };
+  const KIND_OF = { byte: 'u8', uint8_t: 'u8', int8_t: 's8', int16_t: 's16', uint16_t: 'u16', word: 'u16', int32_t: 's32', uint32_t: 'u32', size_t: 'uint', int64_t: 'i64', uint64_t: 'i64', bool: 'bool', boolean: 'bool' };
   function intKind(words) {
     const has = (x) => words.includes(x), un = has('unsigned');
     for (const k in KIND_OF) if (has(k)) return KIND_OF[k];
@@ -84,8 +88,17 @@
     if (has('int') || has('unsigned') || has('signed')) return un ? 'uint' : 'int';
     return '';
   }
+  const noteVar = (name, desc) => { if (!VARS.has(name)) VARS.set(name, new Set()); VARS.get(name).add(desc); };
+  // the type of a declaration (its words) as ctypes.js writes it
+  const typeDesc = (words, dims, ptr) => {
+    const k = intKind(words), one = k || (words.includes('char') ? 'char' : words.includes('float') ? 'float' : words.includes('double') ? 'double' : words.includes('String') ? 'str' : 'other');
+    if (dims) return `A${dims}:${ptr ? (one === 'char' ? 'text' : 'other') : one}`;
+    return ptr ? (one === 'char' ? 'text' : 'P:' + one) : one;
+  };
   // the runtime call that stores value E into integer variable `name` (or char variable)
   const wrapInt = (kind, e) => (kind === 'mixed' ? `__i(${e})` : `__w(${e}, ${KCODE[kind]})`);
+
+  const chrInto = (name, e) => (DYN.has(name) ? `__lk(${name}, ${e})` : `__chr(${e})`);
 
   const MAX_ERRORS = 20; // a sketch full of mistakes still gives a readable list
   class CompileError {
@@ -334,21 +347,39 @@
   function convParams(p) {
     p = p.trim();
     if (!p || p === 'void') return '';
-    return splitTop(p, ',').map((x) => {
+    const conv = [];
+    const list = splitTop(p, ',').map((x) => {
       let def = '';
       const eq = x.indexOf('=');
       if (eq >= 0) { def = ' = ' + x.slice(eq + 1).trim(); x = x.slice(0, eq); }
+      const raw = x;
+      let mark = '';
       x = x.replace(/\[[^\]]*\]/g, '');
       const m = x.match(/([A-Za-z_]\w*)\s*$/);
+      if (m && raw.trim() !== m[1]) {
+        const words = x.slice(0, m.index).replace(/[&*]/g, ' ').split(/\s+/).filter(Boolean), arr = /[[*]/.test(raw);
+        const desc = typeDesc(words, 0, arr);
+        const own = /\[/.test(raw) && desc === 'text' ? 'P:char' : desc;
+        noteVar(m[1], own);
+        mark = `\u0004${own}\u0004`;
+        // an argument is converted to the parameter's type: f(2.9) on an int gives 2
+        if (!arr && !/&/.test(raw)) {
+          if (KCODE[desc]) conv.push(`${m[1]} = ${wrapInt(desc, m[1])}`);
+          else if (desc === 'char') conv.push(`${m[1]} = __chr(${m[1]})`);
+        }
+      }
       if (m) { DECLARED.add(m[1]); TYPES[m[1]] = x.slice(0, m.index).replace(/&/g, ' ').replace(/\s+/g, ' ').trim(); }
       if (m && /\b(float|double)\b/.test(x)) FLOATS.add(m[1]);
-      return (m ? m[1] : '_') + def;
-    }).join(', ');
+      return (m ? mark + m[1] : '_') + def;
+    });
+    // in an extra parameter with a default value, so it isn't a statement the debugger stops at
+    if (conv.length) list.push('__conv = (' + conv.join(', ') + ')');
+    return list.join(', ');
   }
 
   const INT_TYPES = new Set(['short', 'int', 'long', 'byte', 'word', 'size_t', 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed']);
 
-  function convertDeclarators(body, type, vars, kind, full) {
+  function convertDeclarators(body, type, vars, kind, full, ptr) {
     const isClass = CLASSES.includes(type);
     const isInt = !!kind;
     return splitTop(body, ',').map((raw) => {
@@ -359,6 +390,7 @@
       if (type === 'float' || type === 'double') FLOATS.add(name);
       TYPES[name] = (full || type) + dimsRaw.replace(/\s+/g, '');
       const dims = [...dimsRaw.matchAll(/\[([^\]]*)\]/g)].map((x) => x[1].trim() || '0');
+      noteVar(name, typeDesc((full || type).split(' '), dims.length, ptr));
       if (type === 'String') STRINGS.add(name);
       if (type === 'char' && !isInt && !dims.length) CHARS.add(name);
       if (vars && !dims.length) {
@@ -370,15 +402,15 @@
         let v = init.trim();
         if (v.startsWith('{')) v = v.replace(/\{/g, '[').replace(/\}/g, ']');
         const isLit = /^\d+$/.test(v);
-        val = dims.length && (v.startsWith('[') || (type === 'char' && isLit)) ? `__arr([${dims.join(',')}], ${v}${type === 'char' ? ', 1' : ''})`
+        val = dims.length && (v.startsWith('[') || (type === 'char' && isLit)) ? `__arr([${dims.join(',')}], ${v}${type === 'char' && !ptr ? ', 1' : isInt && !ptr ? ', 0, ' + KCODE[kind] : ''})`
           : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})`
           : type === 'String' && !dims.length && !isLit ? `String(${v})` : v;
       } else if (ctor !== undefined) val = isClass ? `new ${type}(${ctor})` : `(${ctor})`;
-      else if (dims.length) val = `__arr([${dims.join(',')}], null${type === 'char' ? ', 1' : ''})`;
+      else if (dims.length) val = `__arr([${dims.join(',')}], null${type === 'char' && !ptr ? ', 1' : ''})`;
       else if (isClass) val = `new ${type}()`;
       else if (type === 'String') val = '""';
       else val = '0';
-      return `${name} = ${val}`;
+      return `\u0004${typeDesc((full || type).split(' '), dims.length, ptr)}\u0004${name} = ${val}`; // (its type, for ctypes.js)
     }).join(', ');
   }
 
@@ -403,7 +435,7 @@
       const name = m[1], op = m[2], bin = op.slice(0, -1);
       let val;
       if (ints.has(name)) val = wrapInt(ints.get(name), op === '=' ? expr : name + ' ' + bin + ' (' + expr + ')');
-      else val = '__chr(' + (op === '=' ? expr : '__cc(' + name + ') ' + bin + ' (' + expr + ')') + ')';
+      else val = chrInto(name, op === '=' ? expr : '__cc(' + name + ') ' + bin + ' (' + expr + ')');
       out += code.slice(last, m.index) + name + ' = ' + val;
       last = j;
       re.lastIndex = j;
@@ -416,6 +448,16 @@
     const vars = { ints: new Map(), others: new Set() };
     const out = run(code, 0);
     for (const n of vars.others) vars.ints.delete(n);
+    // parameters count too: an int parameter wraps like a variable; the same name with another type elsewhere doesn't
+    for (const [n, set] of VARS) {
+      const kinds = [...set].filter((d) => !/^A\d:/.test(d));
+      if (!kinds.length) continue;
+      if (kinds.every((d) => KCODE[d])) vars.ints.set(n, kinds.length === 1 ? kinds[0] : 'mixed');
+      else {
+        vars.ints.delete(n);
+        if (kinds.every((d) => KCODE[d] || d === 'char')) { CHARS.add(n); if (kinds.length > 1) DYN.add(n); }
+      }
+    }
     return { code: out, hoisted, ints: vars.ints };
 
     function run(code, depth) {
@@ -426,7 +468,7 @@
         const end = code.indexOf('\u0001', i + 1);
         const tag = code.slice(i + 1, end);
         const isStatic = tag[1] === 'S';
-        const [type, kind, full] = tag.slice(3).split('#');
+        const [type, kind, full, ptr] = tag.slice(3).split('#');
         let j = end + 1, d = 0;
         for (; j < code.length; j++) {
           const c = code[j];
@@ -440,12 +482,12 @@
         let decl;
         const colon = splitTop(body, ':');
         if (code[j] === ')' && colon.length === 2) {
-          decl = 'let ' + colon[0].trim() + ' of ' + colon[1].trim(); // range-based for
-          DECLARED.add(colon[0].trim()); TYPES[colon[0].trim()] = full || type;
-        } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind, full);
+          decl = 'let \u0004' + typeDesc((full || type).split(' ')) + '\u0004' + colon[0].trim() + ' of ' + colon[1].trim(); // range-based for
+          DECLARED.add(colon[0].trim()); TYPES[colon[0].trim()] = full || type; noteVar(colon[0].trim(), typeDesc((full || type).split(' ')));
+        } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind, full, ptr);
         const pad = '\n'.repeat(Math.max(0, countNL(body) - countNL(decl)));
         if (isStatic && depth > 0) {
-          hoisted.push(decl.replace(/\n/g, ' ') + ';');
+          hoisted.push(decl.replace(/\n/g, ' ')+ ';');
           out += '\n'.repeat(countNL(body));
           i = code[j] === ';' ? j + 1 : j;
           continue;
@@ -488,7 +530,9 @@
         while (k < code.length && /[\w.\u0003]/.test(code[k])) k++;
         while (code[k] === '(' || code[k] === '[') k = matchClose(code, k);
       }
-      const fn = /^(float|double)$/.test(t) ? 'float' : t === 'char' ? 'char' : /^(byte|uint8_t)$/.test(t) ? 'byte' : /^(bool|boolean)$/.test(t) ? 'bool' : 'int';
+      const kind = intKind(m[0].replace(/[()*]/g, ' ').split(/\s+/));
+      if (kind && kind !== 'bool') { out += wrapInt(kind, code.slice(j, k)); last = k; re.lastIndex = k; continue; } // (int)x, (unsigned long)y: wraps to the type
+      const fn = /^(float|double)$/.test(t) ? 'float' : t === 'char' ? 'char' : 'bool';
       out += fn + '(' + code.slice(j, k) + ')';
       last = k;
       re.lastIndex = k;
@@ -510,7 +554,7 @@
       const nx = (src.slice(off + m.length).match(/^\s*(\S)/) || [])[1] || '';
       const pv = prevNonSpace(src, off);
       const stmt = (/[;{})\n]/.test(pv) || /\belse\s*$/.test(src.slice(Math.max(0, off - 8), off))) && /[;)]/.test(nx);
-      const val = ints.has(name) ? wrapInt(ints.get(name), name + ' ' + d) : `__chr(__cc(${name}) ${d})`;
+      const val = ints.has(name) ? wrapInt(ints.get(name), name + ' ' + d) : chrInto(name, `__cc(${name}) ${d}`);
       if (stmt) return `${name} = ${val}`;
       if (op2) return `(${name} = ${val})`;
       return `((__o) => (${name} = ${val}, __o))(${name})`;
@@ -627,7 +671,7 @@
           changed = true;
           const t = a.trim();
           const lv = /^[A-Za-z_$][\w$]*(?:\s*\[[^\]]*\]|\.[A-Za-z_$][\w$]*)*$/.test(t);
-          const set = !lv ? 'void 0' : ints.has(t) ? `${t} = ${wrapInt(ints.get(t), '__v')}` : CHARS.has(t) ? `${t} = __chr(__v)` : `${t} = __v`;
+          const set = !lv ? 'void 0' : ints.has(t) ? `${t} = ${wrapInt(ints.get(t), '__v')}` : CHARS.has(t) ? `${t} = ${chrInto(t, '__v')}` : `${t} = __v`;
           return a.match(/^\s*/)[0] + `__ref(() => (${t}), (__v) => (${set}))`;
         });
         if (changed && !edits.some(([a, b]) => open + 1 < b && close - 1 > a)) edits.push([open + 1, close - 1, out.join(',')]);
@@ -658,7 +702,7 @@
         // values may refer to earlier ones: build the object step by step
         out = `const ${name} = {}; ` + vals.map(([n, v]) => `${name}.${n} = ${v.replace(new RegExp('(?<![\\w.$])(' + vals.map((x) => x[0]).join('|') + ')(?![\\w$])', 'g'), name + '.$1')};`).join(' ');
       } else {
-        vals.forEach(([n]) => DECLARED.add(n));
+        vals.forEach(([n]) => { DECLARED.add(n); ENUMS.add(n); });
         out = vals.map(([n, v]) => `const ${n} = ${v};`).join(' ');
       }
       if (name) types.push(name);
@@ -815,6 +859,9 @@
     CHARS = new Set();
     STRINGS = new Set();
     REFFNS = new Map();
+    VARS = new Map();
+    ENUMS = new Set();
+    DYN = new Set();
     TYPES = {};
     let { code, lits } = protect(src.replace(/\r\n?/g, '\n'));
 
@@ -826,6 +873,9 @@
       all[0].all = all;
       return { error: all[0], errors: all };
     };
+    const pre = WB.CTypes.preprocess(code, opts.board); // #if … #else … #endif
+    if (pre.errors.length) return fail(pre.errors.map((e) => new CompileError(e.line, e.message, e.hint)));
+    code = pre.code;
     const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
     // a missing setup() / loop() is reported along with them (found from the function headers;
     // the full translation that collects user functions only runs on code without these errors)
@@ -841,7 +891,8 @@
     const safeErr = checkSafety(code);
     if (safeErr) return fail([safeErr]);
 
-    // Preprocessor
+    // #include and #define
+    const defs = new Map(); // #define NAME value, for the type of the value
     code = code.split('\n').map((line) => {
       const t = line.trim();
       if (!t.startsWith('#')) return line;
@@ -850,6 +901,7 @@
       if ((m = t.match(/^#\s*define\s+([A-Za-z_]\w*)(?:\s+(.*))?$/))) {
         DECLARED.add(m[1]);
         const v = (m[2] || '').trim().replace(/;+\s*$/, '');
+        if (v) defs.set(m[1], v);
         return v ? `const ${m[1]} = (${v});` : '';
       }
       return '';
@@ -864,7 +916,7 @@
     // A lambda stored in a variable (auto add = [](int a, int b) { … };) is async too, so its
     // calls are awaited like user functions. Names captured by value ([x], [x, &y]) are copied
     // when the lambda is made: ((x) => async (…) => { … })(x).
-    const lambdaVars = new Set();
+    const lambdaVars = new Set(), lambdaRet = new Map();
     // std::function<int(int)> f and int (*f)(int): a variable or parameter holding a function
     // (an auto in JavaScript; its calls are awaited, since a lambda or user function is async)
     code = code.replace(/\bstd::function\s*<(?:[^<>;{}]|<[^<>;{}]*>)*>\s*(?=([A-Za-z_]\w*))/g, (m, n) => { lambdaVars.add(n); return 'auto '; });
@@ -915,8 +967,8 @@
         if (byVal.size) { const list = [...byVal].join(', '); fn = '((' + list + ') => ' + fn + ')(' + list + ')'; }
         // a declared return type: -> int truncates like C, -> bool gives true / false
         const rw = ret.split(/\s+/).filter(Boolean), rk = intKind(rw);
+        if (rk && varName) lambdaRet.set(varName, rk);
         if (rk) fn = '((__f) => async (...__a) => ' + wrapInt(rk, '(await __f(...__a))') + ')(' + fn + ')';
-        else if (/^(bool|boolean)$/.test(ret)) fn = '((__f) => async (...__a) => !!(await __f(...__a)))(' + fn + ')';
         code = code.slice(0, i) + fn + code.slice(end + 1);
       }
     }
@@ -924,11 +976,20 @@
     // Adjacent string literals "a" "b"
     code = code.replace(/(\u0003\d+\u0003)(\s*)(?=\u0003\d+\u0003)/g, '$1+$2');
 
-    // sizeof(type)
-    code = code.replace(new RegExp('sizeof\\s*\\(\\s*' + QUAL + '(' + Object.keys(SIZES).join('|') + ')\\b' + MORE + '\\s*\\)', 'g'), (m, t) => String(SIZES[t] || 2));
+    // sizeof(type), sizeof(type *)
+    code = code.replace(new RegExp('sizeof\\s*\\(\\s*' + QUAL + TYPE_ALT + MORE + '\\s*\\*+\\s*\\)', 'g'), opts.board && opts.board.avr ? '2' : '4');
+    code = code.replace(new RegExp('sizeof\\s*\\(\\s*' + QUAL + '(' + Object.keys(SIZES).join('|') + ')\\b' + MORE + '\\s*\\)', 'g'), (m, t) => {
+      const avr = !!(opts.board && opts.board.avr);
+      if (/\blong\s+long\b/.test(m)) return '8';
+      if (/\bshort\b/.test(m)) return '2';
+      if (/\blong\b/.test(m) && t !== 'double') return '4';
+      return String(SIZES[t] || (t === 'double' ? (avr ? 4 : 8) : t === 'String' ? (avr ? 6 : 16) : avr ? 2 : 4));
+    });
 
     // Function definitions and prototypes
     const userFns = new Set();
+    const fnRet = new Map();     // user function -> the type it returns
+    const fnParams = new Map();  // user function -> its definitions [{ js, params, min, ret }] (more than one: overloaded)
     const fnRe = new RegExp('(^|[;{}\\n])([ \\t]*)' + QUAL + TYPE_ALT + MORE + '(?:\\s*[*&]+\\s*|\\s+)([A-Za-z_]\\w*)\\s*\\(([^()]*)\\)(\\s*)([{;])', 'g');
     code = code.replace(fnRe, (m, pre, ind, name, params, ws, end) => {
       if (KEYWORDS.has(name)) return m;
@@ -938,6 +999,22 @@
         const proto = p === '' || p === 'void' || new RegExp('^' + QUAL + TYPE_ALT).test(p);
         return proto ? pre + ind + '\n'.repeat(nl) + ';' : m;
       }
+      const plist = params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : [];
+      const pdesc = plist.map((q) => {
+        const d = q.split('=')[0], nm = d.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
+        const words = (nm ? d.slice(0, nm.index) : d).replace(/[&*]/g, ' ').split(/\s+/).filter(Boolean);
+        return typeDesc(words, 0, /[[*]/.test(d));
+      });
+      const head = m.slice(pre.length + ind.length, m.indexOf('(', pre.length + ind.length));
+      const rwords = head.slice(0, head.lastIndexOf(name)).replace(/[&*]/g, ' ').split(/\s+/).filter(Boolean);
+      const ret = typeDesc(rwords, 0, /\*/.test(head));
+      // the same name with other parameters (overloading): each definition gets a name of its own
+      const same = fnParams.get(name) || [], sig = pdesc.join(',');
+      const cname = name;
+      if (same.length && !same.some((o) => o.params.join(',') === sig)) name = cname + '__o' + (same.length + 1);
+      if (!same.some((o) => o.js === name)) same.push({ js: name, params: pdesc, min: plist.filter((q) => !q.includes('=')).length, ret });
+      fnParams.set(cname, same);
+      fnRet.set(name, ret);
       userFns.add(name);
       // reference parameters: "int &x", "String &s" (not "&&")
       const refs = refsOf(params);
@@ -952,14 +1029,28 @@
       const isStatic = /\bstatic\b/.test(quals);
       const words = m.slice(pre.length + ind.length, m.length - sep.length).split(/\s+/).filter(Boolean);
       const kind = intKind(words);
-      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '\u0001';
+      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '#' + (sep.includes('*') ? '1' : '') + '\u0001';
     });
     const pd = processDecls(code);
-    code = intAssignments(pd.code, pd.ints);
+    // static locals live outside their function; at the end, where every #define and global they use exists
+    code = intAssignments(pd.code + ' ' + pd.hoisted.join(' '), pd.ints);
     code = incDec(code, pd.ints);
 
     // C-style casts: (int)x, (float)(a+b), (unsigned long)y
     code = convertCasts(code);
+    // C's types in expressions: overflow, unsigned, int division, sizeof, overloaded functions
+    const warnings = [];
+    try {
+      code = WB.CTypes.arith(code, {
+        vars: VARS, enums: ENUMS, defs, lits, fnRet, lambdaRet,
+        overloads: new Map([...fnParams].filter(([, list]) => list.length > 1)),
+        avr: !!(opts.board && opts.board.avr),
+        isFloatText: isFloatOperand,
+        kcode: (k) => KCODE[k] || (k === 'char' ? 0 : -1),
+        warn: (line, message) => { if (!warnings.some((w) => w.line === line)) warnings.push({ line, message }); },
+      });
+    } catch (e) { if (WB.debugTypes) throw e; } // code it can't follow: the simpler steps below still apply
+    code = code.replace(/\u0004[^\u0004]*\u0004/g, '');
     code = intDivisions(code);
     code = charArith(code, lits, pd.ints);
     code = stringInPlace(code);
@@ -1004,15 +1095,14 @@
     }
     code = unlit(code);
 
-    const header = `window.__wbFactory = function(__api){ const {${apiNames.join(',')}} = __api; return (async function(){ ${pd.hoisted.join(' ')}`;
-    const wrap = (body, extra) => header + '\n' + body + `\n;return { setup: (typeof setup === 'function') ? setup : null, loop: (typeof loop === 'function') ? loop : null${extra || ''} };\n})(); };`;
+    const header = `window.__wbFactory = function(__api){ const {${apiNames.join(',')}} = __api; return (async function(){ `;
+    const wrap = (body, extra) => header + '\n' + body + `\n;return { setup: (typeof setup === 'function') ? setup : null, loop: (typeof loop === 'function') ? loop : null, serialEvent: (typeof serialEvent === 'function') ? serialEvent : null${extra || ''} };\n})(); };`;
     const js = wrap(code);
     if (debug) {
-      const st = pd.hoisted.map((h) => (h.match(/^(?:let|const)\s+([A-Za-z_]\w*)/) || [])[1]).filter(Boolean); // static locals
-      const names = [...new Set(debug.globals.concat(st))];
+      const names = debug.globals; // (static locals too)
       debug.js = wrap(unlit(debug.code), `, globals: () => ({${names.map((n) => n + ':()=>' + n).join(',')}})`);
     }
-    return { js, debug, libs, userFns: [...userFns], lineOffset: 1 };
+    return { js, debug, libs, warnings, userFns: [...userFns], lineOffset: 1 };
   }
 
   // Load the generated JS through a blob <script> so syntax errors report a line number.
