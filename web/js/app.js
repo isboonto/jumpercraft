@@ -1327,6 +1327,7 @@
       this.undoStack = [];
       this.redoStack = [];
       this.transient = {};
+      this.nvs = null; // values saved with Preferences (ESP32)
       this.code.value = this.project.code;
       this.syncSimTimeUI();
       WB.Plotter.newProject(this);
@@ -2490,19 +2491,20 @@
       }
       this.flushSerial();
     }
-    compile(apiNames, debug) {
+    // api: the board's functions and objects (Runtime.makeApi)
+    compile(api, debug) {
       const b = this.boardPart();
-      const tr = WB.Sketch.transpile(this.code.value, apiNames, { board: b ? PARTS[b.type].board : null, debug: !!debug });
+      const tr = WB.Sketch.transpile(this.code.value, Object.keys(api), { api, board: b ? PARTS[b.type].board : null, debug: !!debug });
       if (tr.error) return Promise.reject(tr.error);
       const load = (js, dbg) => WB.Sketch.load(js).then((r) => Object.assign(r, { tr, debug: dbg }));
       // with the debugger's checks; if that version does not load, the plain one runs (and reports errors)
       return debug && tr.debug ? load(tr.debug.js, tr.debug).catch(() => load(tr.js, null)) : load(tr.js, null);
     }
-    // API names for the current board (used by Verify and the live checker)
-    apiNamesFor() {
+    // the API of the current board (used by Verify)
+    apiFor() {
       const b = this.boardPart();
       const spec = b ? PARTS[b.type].board : WB.BOARDS['board-uno-q'];
-      return Object.keys(new WB.Runtime(this, b || { type: 'board-uno-q', x: 0, y: 0, rot: 0, props: {} }, spec).makeApi());
+      return new WB.Runtime(this, b || { type: 'board-uno-q', x: 0, y: 0, rot: 0, props: {} }, spec).makeApi();
     }
     // "✗ Line 5: message (+2 more)" for the badge above the code
     errorBadge(err) {
@@ -2525,7 +2527,7 @@
       let warnings = [];
       try {
         if (this.engineFor(spec) === 'cli') await this.buildAvr(spec);
-        else warnings = (await this.compile(this.apiNamesFor())).tr.warnings || [];
+        else warnings = (await this.compile(this.apiFor())).tr.warnings || [];
         this.log(`✓ Sketch compiled for ${spec.label} — no errors.`, 'ok');
         for (const w of warnings) this.log(`⚠ Line ${w.line}: ${w.message}`, 'warn');
         const st = $('#code-status'); st.className = 'ok'; st.textContent = '✓ No errors';
@@ -2538,7 +2540,7 @@
       if (!this.boardPart()) { this.toast('Add an Arduino board to the circuit first'); return; }
       const engine = this.engineFor(PARTS[this.boardPart().type].board);
       if (engine === 'hex') { if (await this.chooseHex()) this.rerun(); return; }
-      try { if (engine === 'cli') { this.clearConsole(); await this.buildAvr(PARTS[this.boardPart().type].board); } else await this.compile(this.apiNamesFor()); }
+      try { if (engine === 'cli') { this.clearConsole(); await this.buildAvr(PARTS[this.boardPart().type].board); } else await this.compile(this.apiFor()); }
       catch (err) { if (!err.cancelled) this.reportCompileError(err); return; }
       this.rerun(); // compiles again, shows the upload progress, then the board restarts with the new code
     }
@@ -2590,7 +2592,7 @@
       this.runCode = this.code.value; // the sketch this run uses (for the "code changed" notice)
       const api = rt.makeApi();
       let compiled;
-      try { compiled = await this.compile(Object.keys(api), true); }
+      try { compiled = await this.compile(api, true); }
       catch (err) { this.reportCompileError(err); this.stopSim(); return; }
       if (!this.sim || this.runtime !== rt) return;
       this.sketchUrl = compiled.url;

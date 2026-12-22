@@ -7,7 +7,7 @@
   const BASE_TYPES = ['bool', 'boolean', 'char', 'short', 'int', 'long', 'float', 'double', 'byte', 'word', 'String', 'size_t',
     'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed', 'auto'];
   const CLASSES = ['Servo', 'WebServer', 'WiFiServer', 'WiFiClient', 'IPAddress', 'Arduino_LED_Matrix', 'ArduinoLEDMatrix', 'ModulinoButtons', 'ModulinoBuzzer', 'ModulinoPixels', 'ModulinoKnob',
-    'ModulinoDistance', 'ModulinoMovement', 'ModulinoThermo', 'ModulinoColor', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Keypad', 'IRrecv', 'decode_results', 'SoftwareSerial', 'TFT_eSPI', 'XPT2046_Touchscreen', 'TS_Point', 'SPIClass', 'Arduino_ESP32RGBPanel', 'Arduino_RGB_Display', 'Arduino_GFX', 'Arduino_DataBus', 'TAMC_GT911', 'hw_timer_t', 'portMUX_TYPE'];
+    'ModulinoDistance', 'ModulinoMovement', 'ModulinoThermo', 'ModulinoColor', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Adafruit_NeoPixel', 'Keypad', 'IRrecv', 'decode_results', 'SoftwareSerial', 'TFT_eSPI', 'XPT2046_Touchscreen', 'TS_Point', 'SPIClass', 'Arduino_ESP32RGBPanel', 'Arduino_RGB_Display', 'Arduino_GFX', 'Arduino_DataBus', 'TAMC_GT911', 'hw_timer_t', 'portMUX_TYPE', 'Preferences'];
   const QUAL = '(?:(?:const|static|volatile|unsigned|signed|inline|constexpr)\\s+)*';
   const TYPE_ALT = '(?:' + ['void'].concat(BASE_TYPES, CLASSES).join('|') + ')\\b';
   const VTYPE = '(' + BASE_TYPES.concat(CLASSES).join('|') + ')\\b';
@@ -91,7 +91,7 @@
   const noteVar = (name, desc) => { if (!VARS.has(name)) VARS.set(name, new Set()); VARS.get(name).add(desc); };
   // the type of a declaration (its words) as ctypes.js writes it
   const typeDesc = (words, dims, ptr) => {
-    const k = intKind(words), one = k || (words.includes('char') ? 'char' : words.includes('float') ? 'float' : words.includes('double') ? 'double' : words.includes('String') ? 'str' : 'other');
+    const k = intKind(words), one = k || (words.includes('char') ? 'char' : words.includes('float') ? 'float' : words.includes('double') ? 'double' : words.includes('String') ? 'str' : words.includes('void') && !ptr ? 'void' : 'other');
     if (dims) return `A${dims}:${ptr ? (one === 'char' ? 'text' : 'other') : one}`;
     return ptr ? (one === 'char' ? 'text' : 'P:' + one) : one;
   };
@@ -203,6 +203,7 @@
     'WiFi.h': { provides: ['WiFi', 'IPAddress', 'WiFiServer', 'WiFiClient'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
     'WebServer.h': { provides: ['WebServer'], needs: 'esp32', boards: 'ESP32 boards (simulated Wi-Fi: the Web browser window shows the pages)' },
     'ESPmDNS.h': { provides: ['MDNS'], needs: 'esp32', boards: 'ESP32 boards' },
+    'Preferences.h': { provides: ['Preferences'], needs: 'esp32', boards: 'ESP32 boards' },
     // parts of the ESP32 core that WiFi.h already brings (HelloServer starts with #include <WiFiClient.h>)
     'WiFiClient.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
     'WiFiServer.h': { provides: [], needs: 'esp32', boards: 'ESP32 boards' },
@@ -219,8 +220,8 @@
     'ESP8266mDNS.h': 'This library is for the ESP8266. On the ESP32 boards use #include <ESPmDNS.h>.',
   };
   // Standard headers that need nothing extra in the simulator
-  const STD_HEADERS = ['math.h', 'stdlib.h', 'string.h', 'stdint.h', 'stdbool.h', 'stdio.h', 'ctype.h', 'limits.h', 'avr/pgmspace.h', 'avr/io.h', 'avr/interrupt.h', 'cmath', 'cstdint', 'functional'];
-  const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, WiFi.h + WebServer.h + ESPmDNS.h (ESP32), TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
+  const STD_HEADERS = ['math.h', 'stdlib.h', 'string.h', 'stdint.h', 'stdbool.h', 'stdio.h', 'ctype.h', 'limits.h', 'avr/pgmspace.h', 'avr/io.h', 'avr/interrupt.h', 'avr/power.h', 'cmath', 'cstdint', 'cstring', 'cstdlib', 'cstdio', 'functional', 'freertos/FreeRTOS.h', 'freertos/task.h'];
+  const LIB_LIST = 'Servo.h, LiquidCrystal.h, LiquidCrystal_I2C.h, Wire.h, Adafruit_NeoPixel.h, Keypad.h, IRremote.h, SoftwareSerial.h, SPI.h, WiFi.h + WebServer.h + ESPmDNS.h + Preferences.h (ESP32), TFT_eSPI.h + XPT2046_Touchscreen.h (CYD), Arduino_GFX_Library.h + TAMC_GT911.h (CYD 7"), Arduino_LED_Matrix.h, Modulino.h, Arduino_RouterBridge.h (UNO Q)';
 
   function checkIncludes(code, lits, board) {
     const errs = [];
@@ -274,7 +275,7 @@
     return errs.length ? errs : null;
   }
 
-  const SUPPORTED_LIBS = ['Servo', 'WiFi', 'WebServer', 'ESPmDNS', 'WiFiClient', 'WiFiServer', 'WiFiAP', 'NetworkClient', 'NetworkServer', 'functional', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911'];
+  const SUPPORTED_LIBS = ['Servo', 'WiFi', 'WebServer', 'ESPmDNS', 'WiFiClient', 'WiFiServer', 'WiFiAP', 'NetworkClient', 'NetworkServer', 'functional', 'Arduino_LED_Matrix', 'Modulino', 'Arduino_RouterBridge', 'Arduino', 'LiquidCrystal', 'LiquidCrystal_I2C', 'Wire', 'Adafruit_NeoPixel', 'Keypad', 'IRremote', 'SoftwareSerial', 'SPI', 'TFT_eSPI', 'XPT2046_Touchscreen', 'Arduino_GFX_Library', 'TAMC_GT911', 'Preferences', 'freertos/FreeRTOS', 'freertos/task'];
   // The sketch runs as JavaScript in the page, so a sketch from a shared project must not reach
   // anything outside the simulator. Names starting with "__" are the simulator's own (and reserved
   // in C++ too), and the JavaScript object internals below lead out of the sandbox — none of them
@@ -315,7 +316,7 @@
       else if (isType) hint = `'${name}' is not a known type. Supported libraries: ${LIB_LIST}.`;
       else if (isCall) hint = 'This function does not exist (or its library is not supported).';
       else hint = 'Declare the variable first, e.g. int ' + name + ' = 0;';
-      errs.push(new CompileError(line, `'${name}' was not declared in this scope`, hint));
+      errs.push(new CompileError(line, `'${name.replace(/__j$/, '')}' was not declared in this scope`, hint));
     }
     return errs.length ? errs : null;
   }
@@ -446,6 +447,8 @@
   function processDecls(code) {
     const hoisted = [];
     const vars = { ints: new Map(), others: new Set() };
+    const code0 = code;
+    let statics = 0;
     const out = run(code, 0);
     for (const n of vars.others) vars.ints.delete(n);
     // parameters count too: an int parameter wraps like a variable; the same name with another type elsewhere doesn't
@@ -468,6 +471,17 @@
         const end = code.indexOf('\u0001', i + 1);
         const tag = code.slice(i + 1, end);
         const isStatic = tag[1] === 'S';
+        // a static local is stored outside its function, so its name must be free there: two
+        // functions with "static int n" (or a global n) get one of their own each
+        if (isStatic && depth > 0) {
+          const nm = (/^\s*([A-Za-z_]\w*)/.exec(code.slice(end + 1)) || [])[1];
+          if (nm && (code0.match(new RegExp('\\u0001[^\\u0001]*\\u0001\\s*' + nm + '(?![\\w$])', 'g')) || []).length > 1) {
+            let d = 0, z = end + 1;
+            for (; z < code.length; z++) { if (code[z] === '{') d++; else if (code[z] === '}' && --d < 0) break; }
+            const nn = nm + '__s' + ++statics;
+            code = code.slice(0, end + 1) + code.slice(end + 1, z).replace(new RegExp('(?<![\\w.$])' + nm + '(?![\\w$])', 'g'), nn) + code.slice(z);
+          }
+        }
         const [type, kind, full, ptr] = tag.slice(3).split('#');
         let j = end + 1, d = 0;
         for (; j < code.length; j++) {
@@ -681,6 +695,30 @@
     return code;
   }
 
+  // typedef unsigned long ulong;  /  using u8 = uint8_t;  the new name is replaced by the type
+  // typedef void (*Handler)(int);  becomes std::function<void(int)>, which is known further on
+  function convertTypedefs(code) {
+    const put = (rest, name, type) => rest.replace(new RegExp('(?<![\\w.$])' + name + '(?![\\w$])', 'g'), type);
+    const re = /\btypedef\s+(?!enum\b|struct\b|class\b|union\b)([^;{}]+);|\busing\s+([A-Za-z_]\w*)\s*=\s*([^;{}]+);/;
+    for (let guard = 0, from = 0; guard < 200; guard++) {
+      const m = re.exec(code.slice(from));
+      if (!m) break;
+      const at = from + m.index, rest = code.slice(at + m[0].length);
+      let name = m[2], type = m[3];
+      if (m[1] !== undefined) {
+        const fp = /^([\s\S]*?)\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\(([\s\S]*)\)\s*$/.exec(m[1]);
+        const plain = /^([\s\S]*[\s*&>])([A-Za-z_]\w*)\s*$/.exec(m[1]);
+        if (fp) { name = fp[2]; type = `std::function<${fp[1].trim()}(${fp[3].trim()})>`; } else if (plain) { name = plain[2]; type = plain[1]; } else { from = at + 7; continue; } // (an array type: not supported)
+      } else {
+        const fp = /^([\s\S]*?)\(\s*\*\s*\)\s*\(([\s\S]*)\)\s*$/.exec(type);
+        if (fp) type = `std::function<${fp[1].trim()}(${fp[2].trim()})>`;
+      }
+      code = code.slice(0, at) + '\n'.repeat(countNL(m[0])) + put(rest, name, type.trim().replace(/\s+/g, ' '));
+      from = at;
+    }
+    return code;
+  }
+
   // enum Color { RED, GREEN = 5, BLUE };   -> const RED = 0; const GREEN = (5); const BLUE = (GREEN) + 1;
   // enum class Mode : uint8_t { OFF, ON };   -> const Mode = { OFF: 0, ON: 1 };  (Mode::ON -> Mode.ON)
   // typedef enum { ... } Name;  /  enum T { ... } var;   The enum's name then works as a type (an int).
@@ -698,7 +736,7 @@
       });
       let out;
       if (cls && name) {
-        DECLARED.add(name);
+        DECLARED.add(name); ENUMS.add('class ' + name);
         // values may refer to earlier ones: build the object step by step
         out = `const ${name} = {}; ` + vals.map(([n, v]) => `${name}.${n} = ${v.replace(new RegExp('(?<![\\w.$])(' + vals.map((x) => x[0]).join('|') + ')(?![\\w$])', 'g'), name + '.$1')};`).join(' ');
       } else {
@@ -722,7 +760,7 @@
   // (a float literal, a float/double variable or parameter, a float cast or a maths function).
   // __div truncates when both values are whole numbers at run time.
   // ------------------------------------------------------------------
-  const FLOAT_FNS = ['sqrt', 'pow', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'log', 'log10', 'fmod', 'fabs', 'float', 'double', 'toFloat', 'toDouble', 'parseFloat'];
+  const FLOAT_FNS = ['sqrt', 'pow', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'log', 'log10', 'fmod', 'fabs', 'degrees', 'radians', 'float', 'double', 'toFloat', 'toDouble', 'parseFloat'];
   const FLOAT_CONSTS = ['PI', 'HALF_PI', 'TWO_PI', 'DEG_TO_RAD', 'RAD_TO_DEG', 'EULER'];
   function isFloatOperand(s) {
     if (/(^|[^\w.$])(\d+\.\d*|\.\d+|\d+[eE][-+]?\d+)/.test(s)) return true;
@@ -791,6 +829,22 @@
 
   function prevNonSpace(s, i) { i--; while (i >= 0 && /\s/.test(s[i])) i--; return i >= 0 ? s[i] : ''; }
 
+  // index after the statement at k (if … else …, a loop, a block, or up to its ';')
+  function statementEnd(s, k) {
+    const ws = (j) => { while (j < s.length && /\s/.test(s[j])) j++; return j; };
+    const skip = (j) => { let d = 0; for (; j < s.length; j++) { if ('([{'.includes(s[j])) d++; else if (')]}'.includes(s[j]) && --d <= 0) return j + 1; } return j; };
+    k = ws(k);
+    if (s[k] === '{') return skip(k);
+    const w = (/^(?:if|for|while|switch|do)\b/.exec(s.slice(k, k + 7)) || [''])[0];
+    if (w === 'do') { const e = ws(statementEnd(s, k + 2)); return s.indexOf(';', skip(ws(e + 5))) + 1; }
+    if (w) {
+      const e = statementEnd(s, skip(ws(k + w.length))), n = ws(e);
+      return w === 'if' && /^else\b/.test(s.slice(n, n + 5)) ? statementEnd(s, n + 4) : e;
+    }
+    for (; k < s.length; k++) { if (s[k] === ';') return k + 1; if ('([{'.includes(s[k])) k = skip(k) - 1; }
+    return k;
+  }
+
   function injectTicks(s) {
     const ins = [];
     const re = /\b(while|for)\s*\(|\bdo\s*\{/g;
@@ -805,16 +859,8 @@
       else if (s[k] === ';') {
         if (!(m[1] === 'while' && prevNonSpace(s, m.index) === '}')) ins.push({ pos: k, text: '{ await __tick(); }', del: 1 });
       } else {
-        let d = 0, e = k;
-        while (e < s.length) {
-          const ch = s[e];
-          if (ch === '(' || ch === '[' || ch === '{') d++;
-          else if (ch === ')' || ch === ']' || ch === '}') d--;
-          else if (ch === ';' && d === 0) break;
-          e++;
-        }
         ins.push({ pos: k, text: '{ await __tick(); ' });
-        ins.push({ pos: e + 1, text: ' }' });
+        ins.push({ pos: statementEnd(s, k), text: ' }' });
       }
     }
     ins.sort((a, b) => b.pos - a.pos);
@@ -873,9 +919,10 @@
       all[0].all = all;
       return { error: all[0], errors: all };
     };
-    const pre = WB.CTypes.preprocess(code, opts.board); // #if … #else … #endif
+    const pre = WB.CTypes.preprocess(code, opts.board, lits); // #define, #if … #else … #endif
     if (pre.errors.length) return fail(pre.errors.map((e) => new CompileError(e.line, e.message, e.hint)));
     code = pre.code;
+    for (const n of pre.names) DECLARED.add(n);
     const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
     // a missing setup() / loop() is reported along with them (found from the function headers;
     // the full translation that collects user functions only runs on code without these errors)
@@ -891,21 +938,12 @@
     const safeErr = checkSafety(code);
     if (safeErr) return fail([safeErr]);
 
-    // #include and #define
-    const defs = new Map(); // #define NAME value, for the type of the value
-    code = code.split('\n').map((line) => {
-      const t = line.trim();
-      if (!t.startsWith('#')) return line;
-      let m;
-      if (/^#\s*include/.test(t)) { libs.push(t); return ''; }
-      if ((m = t.match(/^#\s*define\s+([A-Za-z_]\w*)(?:\s+(.*))?$/))) {
-        DECLARED.add(m[1]);
-        const v = (m[2] || '').trim().replace(/;+\s*$/, '');
-        if (v) defs.set(m[1], v);
-        return v ? `const ${m[1]} = (${v});` : '';
-      }
-      return '';
-    }).join('\n');
+    // names that are ordinary in C++ but reserved in JavaScript: String in;  int var;
+    code = code.replace(/(?<![\w.$\u0003])(?:in|let|var|of|function|typeof|instanceof|export|super|with|yield|await|async|debugger|arguments|null|undefined|extends)(?![\w$])/g, '$&__j');
+    code = code.replace(/^[ \t]*#[^\n]*/gm, (t) => { libs.push(t.trim()); return ''; }); // only #include lines are left
+    code = convertTypedefs(code);
+    // FreeRTOS (ESP32): xTaskCreate(…, &handle) stores the new task in the handle
+    code = code.replace(/\b(?:TaskHandle_t|SemaphoreHandle_t|QueueHandle_t)\b(?=\s+[A-Za-z_])/g, 'auto').replace(/\b(?:TickType_t|BaseType_t|UBaseType_t)\b/g, (t) => (t === 'BaseType_t' ? 'int' : 'uint32_t'));
 
     code = convertEnums(code);
     code = code.replace(/\bPROGMEM\b/g, ''); // before the declarations: const char page[] PROGMEM = "…";
@@ -991,14 +1029,19 @@
     const fnRet = new Map();     // user function -> the type it returns
     const fnParams = new Map();  // user function -> its definitions [{ js, params, min, ret }] (more than one: overloaded)
     const fnRe = new RegExp('(^|[;{}\\n])([ \\t]*)' + QUAL + TYPE_ALT + MORE + '(?:\\s*[*&]+\\s*|\\s+)([A-Za-z_]\\w*)\\s*\\(([^()]*)\\)(\\s*)([{;])', 'g');
-    code = code.replace(fnRe, (m, pre, ind, name, params, ws, end) => {
+    const dupErrs = [], code0 = code, protoDefs = new Map();
+    code = code.replace(fnRe, (m, pre, ind, name, params, ws, end, off) => {
       if (KEYWORDS.has(name)) return m;
       const nl = countNL(m) - countNL(pre);
       if (end === ';') {
         const p = params.trim();
         const proto = p === '' || p === 'void' || new RegExp('^' + QUAL + TYPE_ALT).test(p);
+        if (proto && p.includes('=')) protoDefs.set(name, splitTop(p, ',').map((q) => (/=([\s\S]*)$/.exec(q) || [])[1]));
         return proto ? pre + ind + '\n'.repeat(nl) + ';' : m;
       }
+      // default values given in the prototype: void beep(int ms = 100);
+      const pdef = protoDefs.get(name);
+      if (pdef && pdef.length === splitTop(params, ',').length) params = splitTop(params, ',').map((q, i) => (pdef[i] !== undefined && !q.includes('=') ? q + ' =' + pdef[i] : q)).join(',');
       const plist = params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : [];
       const pdesc = plist.map((q) => {
         const d = q.split('=')[0], nm = d.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
@@ -1012,7 +1055,8 @@
       const same = fnParams.get(name) || [], sig = pdesc.join(',');
       const cname = name;
       if (same.length && !same.some((o) => o.params.join(',') === sig)) name = cname + '__o' + (same.length + 1);
-      if (!same.some((o) => o.js === name)) same.push({ js: name, params: pdesc, min: plist.filter((q) => !q.includes('=')).length, ret });
+      if (same.some((o) => o.js === name && o.params.join(',') === sig)) dupErrs.push(new CompileError(countNL(code0.slice(0, off + pre.length)) + 1, `redefinition of '${head.trim().replace(/\s+/g, ' ')}(${params.trim()})'`, `The function ${cname}() is written twice in the sketch. Remove one, or give it another name.`));
+      else same.push({ js: name, params: pdesc, min: plist.filter((q) => !q.includes('=')).length, ret });
       fnParams.set(cname, same);
       fnRet.set(name, ret);
       userFns.add(name);
@@ -1025,32 +1069,38 @@
     // Variable declarations -> marked, then converted
     const declRe = new RegExp('(^|[;{}(\\n:])([ \\t]*)((?:(?:const|static|volatile|unsigned|signed|constexpr)\\s+)*)' + VTYPE + MORE + '(\\s*[*&]+\\s*|\\s+)(?=[A-Za-z_])(?!(?:long|int|char|short|double)\\b)', 'g');
     code = code.replace(declRe, (m, pre, ind, quals, type, sep) => {
-      const isConst = /\bconst\b|\bconstexpr\b/.test(quals);
+      const isPtr = sep.includes('*');
+      const isConst = /\bconst\b|\bconstexpr\b/.test(quals) && !isPtr; // const char *p: p itself can change
       const isStatic = /\bstatic\b/.test(quals);
       const words = m.slice(pre.length + ind.length, m.length - sep.length).split(/\s+/).filter(Boolean);
       const kind = intKind(words);
-      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '#' + (sep.includes('*') ? '1' : '') + '\u0001';
+      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '#' + (isPtr ? '1' : '') + '\u0001';
     });
     const pd = processDecls(code);
     // static locals live outside their function; at the end, where every #define and global they use exists
-    code = intAssignments(pd.code + ' ' + pd.hoisted.join(' '), pd.ints);
+    code = intAssignments(pd.code + ' \u0005' + pd.hoisted.join(' '), pd.ints);
     code = incDec(code, pd.ints);
 
     // C-style casts: (int)x, (float)(a+b), (unsigned long)y
+    code = code.replace(new RegExp('\\(\\s*' + QUAL + TYPE_ALT + MORE + '\\s*\\*+\\s*\\)(?=\\s*[\\w(&\\u0003])', 'g'), ''); // pointer casts: (void *)x
     code = convertCasts(code);
     // C's types in expressions: overflow, unsigned, int division, sizeof, overloaded functions
-    const warnings = [];
+    const warnings = [], typeErrs = [];
     try {
       code = WB.CTypes.arith(code, {
-        vars: VARS, enums: ENUMS, defs, lits, fnRet, lambdaRet,
+        vars: VARS, enums: ENUMS, lits, fnRet, lambdaRet,
+        fns: fnParams,
         overloads: new Map([...fnParams].filter(([, list]) => list.length > 1)),
+        api: opts.api || null, apiNames: new Set(apiNames),
+        error: (line, message, hint) => { if (!typeErrs.some((e) => e.line === line && e.message === message)) typeErrs.push(new CompileError(line, message.replace(/__(?:[so]\d+|j)\b/g, ''), (hint || '').replace(/__(?:[so]\d+|j)\b/g, ''))); },
+        closest: (name, list) => { let best = null, bd = 3; for (const k of list) { const dd = editDistance(name, k); if (dd < bd) { bd = dd; best = k; } } return best; },
         avr: !!(opts.board && opts.board.avr),
         isFloatText: isFloatOperand,
         kcode: (k) => KCODE[k] || (k === 'char' ? 0 : -1),
         warn: (line, message) => { if (!warnings.some((w) => w.line === line)) warnings.push({ line, message }); },
       });
-    } catch (e) { if (WB.debugTypes) throw e; } // code it can't follow: the simpler steps below still apply
-    code = code.replace(/\u0004[^\u0004]*\u0004/g, '');
+    } catch (e) { typeErrs.length = 0; if (WB.debugTypes) throw e; } // code it can't follow: the simpler steps below still apply
+    code = code.replace(/\u0004[^\u0004]*\u0004|\u0005/g, '');
     code = intDivisions(code);
     code = charArith(code, lits, pd.ints);
     code = stringInPlace(code);
@@ -1068,12 +1118,13 @@
       .replace(/\b(0[xX][0-9a-fA-F]+|\d+)(?:[uU][lL]{0,2}|[lL]{1,2}[uU]?)\b/g, '$1')
       .replace(/\b(\d+\.\d*|\.\d+)[fF]\b/g, '$1')
       .replace(/\bB([01]{1,8})\b/g, '0b$1')
+      .replace(/(\bxTaskCreate(?:PinnedToCore)?\s*\([^;]*?,\s*)&\s*([A-Za-z_]\w*)(?=\s*[,)])/g, '$1(__v) => { $2 = __v; }')
       .replace(/([(,=]\s*)&(?=[A-Za-z_])/g, '$1');
 
     code = injectTicks(code);
 
     // Await sleeping functions and every user function (they are async).
-    const asyncNames = [...userFns, ...lambdaVars, 'delay', 'delayMicroseconds'];
+    const asyncNames = [...userFns, ...lambdaVars, 'delay', 'delayMicroseconds', 'vTaskDelay', 'taskYIELD'];
     code = code.replace(new RegExp('(?<![\\w.$\\u0002])(' + asyncNames.join('|') + ')\\s*\\(', 'g'), 'await $1(');
     code = code.replace(/\u0002/g, '');
 
@@ -1085,7 +1136,9 @@
     // Skipped only when there is no board and no code at all (a circuit-only project whose
     // sketch is empty or just comments); any real code must have both, board or not.
     const mainErrs = (needMain(opts.board) ? checkSetupLoop(src, userFns) : null) || [];
-    if (idErrs.length || mainErrs.length) return fail(idErrs.concat(mainErrs));
+    // (a sketch with its own classes or structs: only say that these aren't supported)
+    const own = /\b(?:struct|class|template|union|namespace)\b/.test(code);
+    if (idErrs.length || mainErrs.length || typeErrs.length || dupErrs.length) return fail(idErrs.concat(mainErrs, dupErrs, own && idErrs.length ? [] : typeErrs));
 
     const unlit = (c) => c.replace(/\u0003(\d+)\u0003/g, (m, k) => lits[+k]);
     // The same program with the debugger's checks (see debug.js), for running it
@@ -1148,7 +1201,10 @@
       .replace(/^SyntaxError:\s*Unexpected token '(.+)'$/, "expected an expression before '$1'")
       .replace(/^SyntaxError:\s*Unexpected identifier '(.+)'$/, "unexpected '$1' — check the line above for a missing ';', ')' or operator")
       .replace(/^SyntaxError:\s*Unexpected end of input$/, "expected '}' at end of input")
-      .replace(/^SyntaxError:\s*/, '');
+      .replace(/^SyntaxError:\s*/, '')
+      .replace(/__(?:[so]\d+|j)\b/g, '')
+      .replace(/^(?:TypeError:\s*)?([\w.]+)\.(\w+) is not a function$/, "'$1' has no function '$2()' — check its spelling and capital letters")
+      .replace(/^(?:TypeError:\s*)?Assignment to constant variable\.$/, 'assignment of a read-only (const) variable');
   }
 
   WB.Sketch = { transpile, load, errorLine, friendlyMessage };

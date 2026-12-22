@@ -204,7 +204,7 @@
           const text = show(v, type);
           if (text === null) continue;
           seen.add(n);
-          out.push({ name: n, type, text, local });
+          out.push({ name: plainName(n), type, text, local });
         }
       };
       add(this.scope && this.scope(), true);
@@ -214,6 +214,7 @@
   }
 
   // a value as C++ would write it; null: not shown (Servo, LiquidCrystal and other objects)
+  const plainName = (n) => n.replace(/__(?:s\d+|j)$/, ''); // a static local's name in the sketch
   function show(v, type) {
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       const d = Object.getOwnPropertyDescriptor(v, 'v');

@@ -62,17 +62,89 @@
     return v;
   }
 
-  // Lines in a part that is switched off become empty. Returns { code, errors: [{ line, message, hint }] }.
-  function preprocess(code, board) {
-    if (!/^[ \t]*#/m.test(code)) return { code, errors: [] };
+  // ---- #define: the name is replaced by its text, as C does it
+  // macros: Map name -> { body, params: [names] or null, va: takes '...' }
+  function argsAt(s, k) { // s[k] is '(' -> { args, end }, or null when the ')' isn't in s
+    const args = [];
+    let d = 0, cur = '';
+    for (; k < s.length; k++) {
+      const c = s[k];
+      if ('([{'.includes(c)) { if (d++) cur += c; } else if (')]}'.includes(c)) { if (--d === 0) { args.push(cur); return { args, end: k + 1 }; } cur += c; } else if (c === ',' && d === 1) { args.push(cur); cur = ''; } else cur += c;
+    }
+    return null;
+  }
+  function expand(text, macros, lits, note, hide) {
+    if (!macros.size) return text;
+    const re = /[A-Za-z_]\w*|\u0003\d+\u0003|\d[\w.]*/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(text))) {
+      const name = m[0], def = macros.get(name);
+      if (!def || (hide && hide.has(name)) || text[m.index - 1] === '.') continue;
+      let end = re.lastIndex, body = def.body;
+      if (def.params) {
+        const gap = /^\s*/.exec(text.slice(end))[0].length;
+        if (text[end + gap] !== '(') continue; // a macro with parameters is only used with ( )
+        const call = argsAt(text, end + gap);
+        if (!call) { note('open', name); continue; }
+        let args = call.args.map((a) => a.trim());
+        if (!def.params.length && args.length === 1 && !args[0]) args = [];
+        const n = def.params.length;
+        if (args.length < n || (args.length > n && !def.va)) { note('args', name, args.length, n); continue; }
+        const val = (p) => (p === '__VA_ARGS__' ? args.slice(n).join(', ') : args[def.params.indexOf(p)]);
+        const known = (p) => p === '__VA_ARGS__' || def.params.includes(p);
+        body = body.replace(/(^|[^#])#\s*([A-Za-z_]\w*)/g, (x, pre, p) => { // #x: the argument as text
+          if (!known(p)) return x;
+          lits.push(JSON.stringify(val(p).replace(/\u0003(\d+)\u0003/g, (y, k) => lits[+k])));
+          return pre + '\u0003' + (lits.length - 1) + '\u0003';
+        });
+        body = body.replace(/\s*##\s*(?=__VA_ARGS__)/g, ' ').replace(/([A-Za-z_]\w*)?\s*##\s*([A-Za-z_]\w*)?/g, (x, a, b) => (a ? (known(a) ? val(a) : a) : '') + (b ? (known(b) ? val(b) : b) : ''));
+        if (def.va && args.length === n) body = body.replace(/,\s*__VA_ARGS__/g, '');
+        body = body.replace(/[A-Za-z_]\w*/g, (p) => (known(p) ? expand(val(p), macros, lits, note, hide) : p));
+        end = call.end;
+      } else if (/^\s*=(?!=)/.test(text.slice(end))) note('assign', name);
+      if (/;\s*$/.test(body)) { // #define LED 13;  … pinMode(LED, OUTPUT)
+        const before = text.slice(0, m.index);
+        if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) { note('semi', name); body = body.replace(/;\s*$/, ''); }
+      }
+      out += text.slice(last, m.index) + expand(body, macros, lits, note, new Set([...(hide || []), name]));
+      last = end;
+      re.lastIndex = end;
+    }
+    return out + text.slice(last);
+  }
+
+  // Lines in a part that is switched off become empty. Returns { code, names: [#defined names],
+  // errors: [{ line, message, hint }] }.
+  function preprocess(code, board, lits) {
+    const defs = new Map(), names = [];
+    if (!/^[ \t]*#/m.test(code)) return { code, errors: [], names };
     const macros = new Map(Object.entries(boardMacros(board)));
     const errors = [], stack = [], out = [];
     const lines = code.split('\n');
     const live = () => stack.every((s) => s.on);
     for (let i = 0; i < lines.length; i++) {
       let t = lines[i].trim();
-      if (!t.startsWith('#')) { out.push(live() ? lines[i] : ''); continue; }
       const no = i + 1;
+      if (!t.startsWith('#')) {
+        if (!live()) { out.push(''); continue; }
+        let text = lines[i], more = 0, open = false;
+        const note = (kind, name, a, n) => {
+          if (kind === 'open') { open = true; return; }
+          if (kind === 'assign') errors.push({ line: no, message: 'lvalue required as left operand of assignment', hint: `${name} is a #define (a fixed value), so it can't be changed. Use a variable:  int ${name} = …;` });
+          else if (kind === 'semi') errors.push({ line: no, message: "expected ')' before ';' token", hint: `The line  #define ${name} …;  ends with a semicolon, which becomes part of ${name}. Remove that ';'.` });
+          else errors.push({ line: no, message: `macro "${name}" ${a < n ? `requires ${n} arguments, but only ${a} given` : `passed ${a} arguments, but takes just ${n}`}`, hint: `Check the arguments of ${name}(…) against its #define.` });
+        };
+        const before = errors.length, first = lits.length;
+        let res = expand(text, defs, lits, note);
+        while (open && i + 1 < lines.length && !lines[i + 1].trim().startsWith('#')) { // the arguments go on in the next line
+          text += ' ' + lines[++i]; more++; open = false;
+          errors.length = before; lits.length = first;
+          res = expand(text, defs, lits, note);
+        }
+        out.push(res);
+        for (; more > 0; more--) out.push('');
+        continue;
+      }
       let blank = 0;
       while (t.endsWith('\\') && i + 1 < lines.length) { t = t.slice(0, -1).trimEnd() + ' ' + lines[++i].trim(); blank++; } // continued on the next line
       const m = /^#\s*([a-z]*)\s*([\s\S]*)$/.exec(t), dir = m ? m[1] : '', arg = m ? m[2].trim() : '';
@@ -101,16 +173,22 @@
         if (!stack.pop()) err('#endif without #if', 'Remove it, or add the missing #if / #ifdef above.');
       } else if (live()) {
         const d = dir === 'define' && /^([A-Za-z_]\w*)(\([^)]*\))?\s*([\s\S]*)$/.exec(arg);
-        if (d) macros.set(d[1], d[2] ? '' : d[3].replace(/;+\s*$/, ''));
-        if (dir === 'undef') macros.delete(name);
+        if (d) {
+          const ps = d[2] ? d[2].slice(1, -1).split(',').map((x) => x.trim()).filter(Boolean) : null, va = !!ps && ps[ps.length - 1] === '...';
+          if (va) ps.pop();
+          macros.set(d[1], d[2] ? '' : d[3].replace(/;+\s*$/, ''));
+          defs.set(d[1], { body: d[3].trim(), params: ps, va });
+          names.push(d[1]);
+        } else if (dir === 'define') err('macro names must be identifiers', 'Write  #define NAME value  — the name starts with a letter and has no spaces.');
+        if (dir === 'undef') { macros.delete(name); defs.delete(name); }
         else if (dir === 'error') err(`#error ${arg}`, 'The sketch itself stops the compilation here (#error).');
-        else keep = blank ? t : lines[i];
+        else if (dir === 'include') keep = blank ? t : lines[i];
       }
       out.push(keep);
       for (; blank > 0; blank--) out.push('');
     }
     for (const s of stack) errors.push({ line: s.line, message: `unterminated #${s.dir}`, hint: 'Add the missing #endif.' });
-    return { code: out.join('\n'), errors };
+    return { code: out.join('\n'), errors, names };
   }
 
   // ------------------------------------------------------------------ types
@@ -119,16 +197,24 @@
   // String, { c: 1 } text (const char *), { arr: element type, n: dimensions, ptr } an array.
   // null: not known. Then nothing is changed.
   const I = (i, u, lo, hi, x) => ({ i, u: !!u, lo: lo === undefined ? (u ? 0 : -(2 ** (i - 1))) : lo, hi: hi === undefined ? (u ? 2 ** i - 1 : 2 ** (i - 1) - 1) : hi, ...x });
+  const CODES = { u8: 1, s8: 2, u16: 3, s16: 4, uint: 5, int: 6, u32: 7, s32: 8, i64: 9, bool: 10 };
   const FLOAT = { f: 1 }, STR = { s: 1 }, TEXT = { c: 1 }, BOOL = I(8, false, 0, 1, { bl: 1 }), CHAR = I(8, false, -128, 255, { ch: 1 });
+  // the Arduino functions checked for their number of arguments [least, most]; all of them are numbers
+  const ARGS = { pinMode: [2, 2], digitalWrite: [2, 2], digitalRead: [1, 1], analogRead: [1, 1], analogWrite: [2, 2], delay: [1, 1], delayMicroseconds: [1, 1], millis: [0, 0], micros: [0, 0], tone: [2, 3], noTone: [1, 1], map: [5, 5],
+    constrain: [3, 3], min: [2, 2], max: [2, 2], abs: [1, 1], sq: [1, 1], sqrt: [1, 1], pow: [2, 2], random: [0, 2], randomSeed: [1, 1], attachInterrupt: [3, 3], detachInterrupt: [1, 1], digitalPinToInterrupt: [1, 1], pulseIn: [2, 3], shiftOut: [4, 4], shiftIn: [3, 3],
+    bitRead: [2, 2], interrupts: [0, 0], noInterrupts: [0, 0] };
+  const VOID_FN = new Set('pinMode digitalWrite analogWrite delay delayMicroseconds noTone randomSeed attachInterrupt detachInterrupt shiftOut interrupts noInterrupts'.split(' '));
+  const STRING_FN = new Set(('length indexOf lastIndexOf compareTo toInt toFloat toDouble substring charAt c_str equals equalsIgnoreCase startsWith endsWith isEmpty replace remove setCharAt concat trim toUpperCase toLowerCase toCharArray getBytes reserve').split(' '));
+  const CNAME = { u8: 'byte', s8: 'int8_t', u16: 'uint16_t', s16: 'int16_t', uint: 'unsigned int', int: 'int', u32: 'unsigned long', s32: 'long', i64: 'int64_t', bool: 'bool', char: 'char', float: 'float', double: 'double', str: 'String', text: 'const char*', void: 'void' };
   const KEYWORD = new Set('return let const async function if while for switch case default else do break continue new of in typeof await'.split(' '));
   const PREC = { '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10 };
   const ASSIGN = new Set(['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=']);
-  const TOKEN = /0[xX][0-9a-fA-F]+[uUlL]*|0[bB][01]+[uUlL]*|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[fFuUlL]*|[A-Za-z_$][\w$]*|\u0003\d+\u0003|\u0004[^\u0004]*\u0004|\.\.\.|<<=|>>=|=>|->|::|\+\+|--|&&|\|\||[=!<>]=|[-+*/%&|^]=|<<|>>|[\s\S]/y;
+  const TOKEN = /0[xX][0-9a-fA-F]+[uUlL]*|0[bB][01]+[uUlL]*|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[fFuUlL]*|[A-Za-z_$][\w$]*|\u0003\d+\u0003|\u0004[^\u0004]*\u0004|""|\.\.\.|<<=|>>=|=>|->|::|\+\+|--|&&|\|\||[=!<>]=|[-+*/%&|^]=|<<|>>|[\s\S]/y;
   const FLOAT_FN = new Set('sqrt pow sin cos tan asin acos atan atan2 exp log log10 fmod fabs floor ceil trunc atof float double degrees radians'.split(' '));
   const METHOD = { length: 'len', indexOf: 'int', lastIndexOf: 'int', available: 'int', compareTo: 'int', toInt: 's32', parseInt: 's32', toFloat: 'f', toDouble: 'f', parseFloat: 'f', substring: 's', readString: 's', readStringUntil: 's', charAt: 'char', c_str: 'c',
     equals: 'bool', equalsIgnoreCase: 'bool', startsWith: 'bool', endsWith: 'bool', isEmpty: 'bool' };
 
-  // env: { vars: Map name -> Set of type descriptions, fnRet, overloads, defs, enums, lits, avr,
+  // env: { vars: Map name -> Set of type descriptions, fnRet, overloads, enums, lits, avr,
   //        isFloatText(text), warn(line, message) }
   function arith(code, env) {
     const INT = env.avr ? 16 : 32;
@@ -137,6 +223,7 @@
         case 'u8': return I(8, 1); case 's8': return I(8); case 'u16': return I(16, 1); case 's16': return I(16);
         case 'uint': return I(INT, 1); case 'int': return I(INT); case 'u32': return I(32, 1); case 's32': return I(32); case 'i64': return I(64);
         case 'bool': return BOOL; case 'char': return CHAR; case 'float': return FLOAT; case 'double': return { f: 1, dbl: 1 }; case 'str': return STR; case 'text': return TEXT;
+        case 'void': return { v: 1 };
         default: return null;
       }
     };
@@ -173,6 +260,15 @@
     const lineOf = (p) => WB.countNL(code.slice(0, p)) + 1;
     const lead = (s) => /^\s*/.exec(s)[0];
     const around = (pre, s, post) => { const l = lead(s); return l + pre + s.slice(l.length) + post; };
+    // ---- mistakes C++ refuses and JavaScript doesn't
+    let tail = Infinity; // from here on: static locals, moved to the end of the sketch
+    const error = (p, message, hint) => { const l = lineOf(p); env.error(p >= tail ? null : l, message, hint); };
+    const cname = (d) => { const m = /^(?:A\d|P):(.*)$/.exec(d || ''); return m ? `${CNAME[m[1]] || m[1]} []` : CNAME[d] || (d === 'other' ? 'object' : d); };
+    const isText = (k) => !!(k && (k.s || k.c));
+    const noVoid = (n, p) => { if (n && n.k && n.k.v) { error(p, 'void value not ignored as it ought to be', `${n.t.trim().replace(/\s*\([\s\S]*$/, '')}() gives nothing back (it is a void function), so its result can't be used here.`); } return n; };
+    const intoNumber = (n, kind, p) => {
+      if (n && n.single !== false && isText(n.k)) error(p, n.k.s ? `cannot convert 'String' to '${CNAME[kind] || 'int'}'` : `invalid conversion from 'const char*' to '${CNAME[kind] || 'int'}'`, n.k.s ? 'To get the number in a String, use .toInt() or .toFloat().' : kind === 'char' ? "One character is written with single quotes: 'A'. Text needs a String or a char array." : 'Text in double quotes is not a number. Leave out the quotes, or use a String variable for text.');
+    };
     const N = (t, k, x) => ({ t, k: k || null, ...x });
     const cc = (n) => (n.k && n.k.ch ? N(around('__cc(', n.t, ')'), I(INT, false, n.k.lo, n.k.hi)) : n);
     const isInt = (n) => !!(n.k && n.k.i);
@@ -189,20 +285,16 @@
     // the variables declared so far, block by block; a declaration is marked \u0004type\u0004name
     let scopes = [new Map()];
     const scoped = (name) => { for (let k = scopes.length - 1; k >= 0; k--) if (scopes[k].has(name)) return scopes[k].get(name); return null; };
+    const isConst = (name) => { for (let k = scopes.length - 1; k >= 0; k--) if (scopes[k].has(name)) return !!scopes[k].cs && scopes[k].cs.has(name); return false; };
+    // the variables declared outside every function
+    const globals = new Set();
+    { let d = 0; for (let k = 0; k < toks.length; k++) { const t = toks[k].t; if ('([{'.includes(t) && t) d++; else if (')]}'.includes(t) && t) d--; else if (t === '\u0005') tail = toks[k].p; else if (t[0] === '\u0004' && d === 0) globals.add(toks[k + 1].t); } }
     function varT(name) {
       const own = scoped(name);
       if (own) return descT(own);
       const d = env.vars.get(name);
       if (d) { if (d.size !== 1) return null; return descT([...d][0]); }
       if (env.enums.has(name)) return I(INT);
-      if (env.defs.has(name)) {
-        const text = env.defs.get(name);
-        env.defs.set(name, ''); // (a macro that uses itself)
-        let k = null;
-        if (text) { try { const r = arith('(' + text + ')', { ...env, warn() {}, one: true }); k = r; } catch (e) { k = null; } }
-        env.defs.set(name, text);
-        return k;
-      }
       if (/^(true|false)$/.test(name)) return BOOL;
       if (/^(HIGH|LOW)$/.test(name)) return I(INT, false, 0, 1);
       if (/^(A\d+|LED_BUILTIN|SDA|SCL|INPUT|OUTPUT|INPUT_PULLUP|INPUT_PULLDOWN|RISING|FALLING|CHANGE)$/.test(name)) return I(INT, false, 0, 255);
@@ -225,6 +317,7 @@
     }
     const apiT = (name, args) => {
       const a = args.map((x) => x.k);
+      if (VOID_FN.has(name)) return { v: 1 };
       if (FLOAT_FN.has(name)) return FLOAT;
       switch (name) {
         case 'millis': case 'micros': case 'pulseIn': case 'pulseInLong': case 'bit': case 'analogReadMilliVolts': return I(32, 1);
@@ -232,13 +325,14 @@
         case 'digitalRead': case 'bitRead': return I(INT, false, 0, 1);
         case 'map': case 'random': case 'atol': case 'long': case '__i': return I(32);
         case 'round': return env.avr ? I(32) : FLOAT;
-        case 'int': case 'atoi': case 'strcmp': case 'strncmp': case '__cc': case '__div': return I(INT);
+        case 'int': case 'atoi': case 'strcmp': case 'strncmp': case 'strcasecmp': case 'toupper': case 'tolower': case '__cc': case '__div': return I(INT);
         case 'strlen': return I(INT, true, 0, 32767);
         case 'lowByte': case 'highByte': case 'byte': return I(8, 1);
         case 'word': return I(16, 1);
         case 'char': case '__chr': return CHAR;
-        case 'bool': case 'boolean': case 'isDigit': case 'isAlpha': case 'isAlphaNumeric': case 'isSpace': case 'isUpperCase': case 'isLowerCase': return BOOL;
+        case 'bool': case 'boolean': case 'isDigit': case 'isAlpha': case 'isAlphaNumeric': case 'isSpace': case 'isUpperCase': case 'isPunct': case 'isHexadecimalDigit': case 'isAscii': case 'isPrintable': case 'isLowerCase': return BOOL;
         case 'String': return STR;
+        case 'strtok': case 'strstr': case 'strchr': case 'strrchr': case 'strcpy': case 'strcat': return TEXT;
         case 'min': case 'max': case 'constrain': case 'abs': {
           if (!a.length || a.some((k) => !k || !(k.i || k.f) || k.ch)) return null;
           if (a.some((k) => k.f)) return FLOAT;
@@ -299,9 +393,22 @@
       if (!tk) return fail();
       const { t, w } = tk;
       let n;
+      if (t === '""') return N(w + t, STR); // String s;  (its start value)
+      if (t === 'new') return N(w + t + unary().t);
       if (/^[\d.]/.test(t) && t !== '.') n = N(w + t, numT(t));
       else if (t[0] === '\u0003') {
         const lit = env.lits[+t.slice(1, -1)];
+        if (lit[0] === "'") {
+          const chars = lit.slice(1, -1).match(/\\x[0-9a-fA-F]+|\\[0-7]{1,3}|\\[\s\S]|[\s\S]/gu) || [];
+          if (!chars.length) error(tk.p, 'empty character constant', "Write one character between the single quotes, e.g. ' '.");
+          else if (chars.length > 1) { // 'hello' is a number in C++ (its last characters), a well-known puzzle
+            let v = 0;
+            for (const c of chars.slice(-(INT / 8))) v = v * 256 + ((c.length > 1 && c[0] === '\\' ? { n: 10, r: 13, t: 9, 0: 0 }[c[1]] || c.charCodeAt(1) : c.charCodeAt(0)) & 255);
+            if (v >= 2 ** (INT - 1)) v -= 2 ** INT;
+            env.warn(lineOf(tk.p), `multi-character character constant ${lit}: single quotes are for one character, so this is the number ${v}. Text needs double quotes: "${lit.slice(1, -1)}".`);
+            return postfix(N(w + v, I(INT, false, v, v)));
+          }
+        }
         n = N(w + t, lit[0] === "'" ? CHAR : TEXT, { lit: true, zero: lit === "'\\0'" });
       } else if (t === '(' || t === '[') {
         const parts = group(t === '(' ? ')' : ']');
@@ -311,9 +418,17 @@
         n = N(w + '{' + group('}').map((x) => x.t).join(',') + '}');
       } else if (/^[A-Za-z_$]/.test(t)) {
         if (peek() === '(' && !KEYWORD.has(t)) n = call(tk);
-        else n = N(w + t, varT(t), { id: t });
+        else {
+          if (env.vars.has(t) && !globals.has(t) && !scoped(t) && !env.apiNames.has(t) && !env.fns.has(t) && !env.enums.has(t)) {
+            error(tk.p, `'${t}' was not declared in this scope`, `${t} is declared inside other curly braces { } (or in a for), and exists only there. Declare it before them, or outside the functions, to use it here.`);
+          }
+          n = N(w + t, varT(t), { id: t });
+        }
       } else return fail();
-      // postfix: [i]  .name  .name(…)  ++ --
+      return postfix(n, tk);
+    }
+    // [i]  .name  .name(…)  ++ --
+    function postfix(n, tk) {
       for (;;) {
         const q = toks[i];
         if (!q) break;
@@ -328,11 +443,29 @@
           } else if (a && (a.s || a.c)) k = CHAR;
           n = N(n.t + q.w + '[' + ix + ']', k && k.ch ? { ...k, el: 1 } : k, { elem });
         } else if ((q.t === '.' || q.t === '->' || q.t === '::') && toks[i + 1]) {
-          const nm = toks[i + 1];
+          const nm = toks[i + 1], isCall = (toks[i + 2] || {}).t === '(';
           i += 2;
+          if (q.t === '.' && n.k && !n.k.v) {
+            if (!n.k.s) {
+              const d = n.id && (scoped(n.id) || [...(env.vars.get(n.id) || [])][0]);
+              error(nm.p, `request for member '${nm.t}' in '${n.t.trim().replace(/\u0003\d+\u0003/g, 'text')}', which is of non-class type '${d ? cname(d) : n.k.arr ? 'array' : n.k.f ? 'float' : n.k.c ? 'const char*' : n.k.ch ? 'char' : 'int'}'`, n.k.arr && /^(length|size)$/.test(nm.t) ? `An array has no ${nm.t}(). Its number of elements is  sizeof(${n.t.trim()}) / sizeof(${n.t.trim()}[0]).` : /^length$/.test(nm.t) && n.k.c ? 'Use strlen(…) for this kind of text, or a String variable.' : 'Numbers and arrays have no functions of their own; only objects such as String or Serial have.');
+            } else if (!STRING_FN.has(nm.t)) {
+              const near = env.closest(nm.t, STRING_FN);
+              error(nm.p, `'class String' has no member named '${nm.t}'`, near ? `Did you mean '${near}'?` : `A String has: ${[...STRING_FN].slice(0, 22).join(', ')}.`);
+            } else if (!isCall) error(nm.p, `invalid use of member function 'String::${nm.t}' (did you forget the '()' ?)`, `Write .${nm.t}() with its parentheses.`);
+          } else if (q.t === '.' && n.id && env.api && !env.vars.has(n.id) && isCall) {
+            const o = env.api[n.id];
+            if (o && typeof o === 'object' && !(nm.t in o)) {
+              const list = new Set();
+              for (let c = o; c && c !== Object.prototype; c = Object.getPrototypeOf(c)) for (const k of Object.getOwnPropertyNames(c)) if (!/^_|^constructor$/.test(k)) list.add(k);
+              const near = env.closest(nm.t, list);
+              error(nm.p, `'${n.id}' has no member named '${nm.t}'`, near ? `Did you mean '${n.id}.${near}'? (Capital and small letters count.)` : 'This function does not exist, or the simulator does not have it.');
+            }
+          }
           let text = n.t + q.w + q.t + nm.w + nm.t, k = null;
           if (peek() === '(') {
             const o = toks[i++], parts = group(')');
+            for (const x of parts) if (x.single) noVoid(x, nm.p);
             if (/^print(ln)?$/.test(nm.t) && parts.length && parts[0].single) parts[0] = shown(parts[0]);
             text += o.w + '(' + parts.map((x) => x.t).join(',') + ')';
             const r = Object.prototype.hasOwnProperty.call(METHOD, nm.t) ? METHOD[nm.t] : '';
@@ -355,8 +488,26 @@
       const name = tk.t, o = toks[i++];
       const parts = group(')');
       const args = parts.length === 1 && !parts[0].t.trim() ? [] : parts;
+      if (/^mem(set|cpy|move)$/.test(name) && parts.length === 3 && parts[0].k && parts[0].k.arr) { // sizes are in bytes
+        const a = parts[0].k, sz = sizeOf(a.arr);
+        if (sz) parts.push(N(` ${sz}`), N(` ${env.kcode(a.kind)}`));
+      }
       const text = (nm, ps) => tk.w + nm + o.w + '(' + (ps || parts).map((x) => x.t).join(',') + ')';
       if (name === 'sizeof') return sizeofExpr(tk.w, parts);
+      if (!/^__/.test(name)) for (const x of args) if (x.single) noVoid(x, tk.p);
+      const own = scoped(name);
+      if (own && !env.lambdaRet.has(name) && descT(own)) error(tk.p, `'${name}' cannot be used as a function`, `${name} is a variable (${cname(own)}), so it can't be followed by ( ). Is an operator missing, or does a function have the same name?`);
+      if (!own && env.fns.has(name)) {
+        const list = env.fns.get(name);
+        if (!list.some((f) => args.length >= f.min && args.length <= f.params.length)) {
+          const f = list[0], few = args.length < f.min;
+          error(tk.p, `too ${few ? 'few' : 'many'} arguments to function '${cname(f.ret)} ${name}(${f.params.map(cname).join(', ')})'`, `${name}() needs ${f.min === f.params.length ? f.min : f.min + ' to ' + f.params.length} argument${f.params.length === 1 ? '' : 's'}, but gets ${args.length}.`);
+        } else if (list.length === 1) args.forEach((x, j) => { const d = list[0].params[j]; if (x.single && (CODES[d] || /^(float|double|char)$/.test(d))) intoNumber(x, d, tk.p); });
+      } else if (!own && Object.prototype.hasOwnProperty.call(ARGS, name)) {
+        const [lo, hi] = ARGS[name];
+        if (args.length < lo || args.length > hi) error(tk.p, `too ${args.length < lo ? 'few' : 'many'} arguments to function '${name}'`, `${name}() needs ${lo === hi ? lo : lo + ' to ' + hi} argument${hi === 1 ? '' : 's'}, but gets ${args.length}.${name === 'digitalWrite' && args.length === 1 ? ' Write digitalWrite(pin, HIGH) or digitalWrite(pin, LOW).' : name === 'pinMode' && args.length === 1 ? ' Write pinMode(pin, OUTPUT), INPUT or INPUT_PULLUP.' : ''}`);
+        else for (const x of args) if (x.single) intoNumber(x, 'int', tk.p);
+      }
       if (env.overloads.has(name)) {
         const f = pickOverload(env.overloads.get(name), args);
         return N(text(f.js), kindT(f.ret));
@@ -366,6 +517,7 @@
       if (env.vars.has(name)) return N(text(name), null);
       if (name === '__w' && parts.length === 2) {
         const c = +parts[1].t, a = parts[0];
+        if (a.single) { noVoid(a, tk.p); intoNumber(a, Object.keys(CODES).find((k) => CODES[k] === c), tk.p); }
         // the same width twice: x = __w(__w(x + 1, 4), 4)
         if (a.single && a.wc && a.wc === norm(c)) return N(text(name, [N(a.raw), parts[1]]), codeT(c));
         return N(text(name), codeT(c), { raw: a.t, wc: norm(c) });
@@ -409,6 +561,7 @@
     }
     function combine(L, tk, R) {
       const op = tk.t, sep = tk.w + op;
+      noVoid(L, tk.p); noVoid(R, tk.p);
       const plain = (k) => N(L.t + sep + R.t, k);
       if (op === '&&' || op === '||') {
         L = cc(L); R = cc(R);
@@ -496,6 +649,12 @@
       if (ASSIGN.has(tk.t)) {
         i++;
         let r = expr();
+        noVoid(r, tk.p);
+        const base = n.id || (n.elem && n.elem.base.trim().replace(/\[[\s\S]*$/, ''));
+        if (base && isConst(base)) error(tk.p, n.id ? `assignment of read-only variable '${base}'` : `assignment of read-only location '${base}[…]'`, `${base} is const, so its value is fixed. Remove const if the sketch has to change it.`);
+        else if (n.id && !scoped(n.id) && env.enums.has(n.id)) error(tk.p, 'lvalue required as left operand of assignment', `${n.id} is a constant of an enum, so it can't be changed.`);
+        else if (n.id && n.k && n.k.arr && !n.k.ptr) error(tk.p, `incompatible types in assignment to the array '${n.id}'`, n.k.kind === 'char' ? `Text is copied into a char array with strcpy(${n.id}, …), or use a String.` : `Set one element: ${n.id}[0] = …;  (an array can't be changed as a whole).`);
+        else if (n.k && n.k.f && r.k && !r.elem) intoNumber(r, 'float', tk.p);
         if (n.k && n.k.s && tk.t === '+=') r = joined(r);
         const e = n.elem;
         if (e && !n.k.f && !n.k.s && !n.k.c) {
@@ -515,14 +674,32 @@
 
     // ---- everything between brackets (or the whole sketch): expressions and what is around them.
     // Returns the comma-separated parts; single: the part is one expression (then k is its type).
-    let fn = null, sw = null;
+    let fn = null, sw = null, depth = 0;
+    // index of the token after the statement that starts at token k (for the variable of a for)
+    function stmtEnd(k) {
+      const skip = (j) => { let d = 0; for (; j < toks.length; j++) { const t = toks[j].t; if (t && '([{'.includes(t)) d++; else if (t && ')]}'.includes(t) && --d <= 0) return j + 1; } return j; };
+      const t = toks[k] && toks[k].t;
+      if (t === '{') return skip(k);
+      if (t === 'if' || t === 'while' || t === 'for' || t === 'switch') {
+        let e = stmtEnd(skip(k + 1));
+        if (t === 'if' && toks[e] && toks[e].t === 'else') e = stmtEnd(e + 1);
+        return e;
+      }
+      if (t === 'do') { const e = stmtEnd(k + 1); return skip(e + 1) + 1; }
+      for (; k < toks.length; k++) { const x = toks[k].t; if (x === ';') return k + 1; if (x && '([{'.includes(x)) k = skip(k) - 1; else if (x === '}') return k; }
+      return k;
+    }
     function group(close) {
       const parts = [];
       let text = '', count = 0, last = null;
       const flush = () => { parts.push(count === 1 && last ? { ...last, t: text, single: true } : N(text)); text = ''; count = 0; last = null; };
       let nextFn, nextSw = null, params = null;
+      const fors = []; // where the scopes of the for loops in this block end
+      let isDecl = '', stmt0 = false; // stmt0: a statement starts here
       for (;;) {
+        while (fors.length && i >= fors[fors.length - 1]) { fors.pop(); scopes.pop(); }
         const tk = toks[i];
+        if (tk && tk.t === '\u0005') { i++; continue; }
         if (!tk) { if (close) fail(); flush(); return parts; }
         const { t, w } = tk;
         if (t === close) { i++; text += w; flush(); return parts; }
@@ -534,15 +711,16 @@
           const oldFn = fn, oldSw = sw;
           if (nextFn !== undefined) fn = nextFn;
           sw = nextSw; nextFn = undefined; nextSw = null;
-          scopes.push(params || new Map()); params = null;
+          scopes.push(params || new Map()); params = null; depth++;
           text += w + '{' + group('}').map((x) => x.t).join(',') + '}';
-          fn = oldFn; sw = oldSw; count += 2;
+          fn = oldFn; sw = oldSw; count += 2; depth--; stmt0 = true;
           scopes.pop();
           continue;
         }
         if (t === '\u0002') { // async function \u0002name(…) {
           const nm = toks[i + 1], o = toks[i + 2];
           i += 3;
+          if (depth > 0) error(nm.p, "a function-definition is not allowed here before '{' token", `${nm.t}() starts inside another function. Is a closing } missing above it?`);
           scopes.push(new Map());
           text += w + t + nm.w + nm.t + o.w + '(' + group(')').map((x) => x.t).join(',') + ')';
           params = scopes.pop();
@@ -554,8 +732,18 @@
           const nm = toks[i + 1], eq = toks[i + 2];
           i += 2;
           text += w + nm.w + nm.t; count += 2; // (int x = …: its value was already converted)
-          if (eq && eq.t === '=') { i++; text += eq.w + '=' + expr().t; }
-          scopes[scopes.length - 1].set(nm.t, t.slice(1, -1));
+          const d = t.slice(1, -1), sc = scopes[scopes.length - 1];
+          stmt0 = false;
+          if (eq && eq.t === '=') {
+            i++;
+            const v = expr();
+            noVoid(v, eq.p);
+            if (/^(float|double)$/.test(d)) intoNumber(v, d, eq.p);
+            text += eq.w + '=' + v.t;
+          }
+          if (sc.has(nm.t) && tk.p < tail) error(nm.p, `redeclaration of '${cname(d)} ${nm.t}'`, `${nm.t} is already declared in this block. To change its value, leave out the type:  ${nm.t} = …;`);
+          sc.set(nm.t, d);
+          if (isDecl === 'const') (sc.cs || (sc.cs = new Set())).add(nm.t);
           continue;
         }
         if (t === 'async' && peek2() === '(') { // a lambda: async (…) => {
@@ -567,17 +755,26 @@
           continue;
         }
         if (KEYWORD.has(t)) {
+          if (!close && depth === 0 && /^(if|for|while|do|switch|return|else)$/.test(t)) error(tk.p, `expected unqualified-id before '${t}'`, `${t} must be inside a function, such as setup() or loop(). Is there an extra } above it?`);
+          if (t === 'let' || t === 'const') isDecl = t;
+          stmt0 = false;
           i++;
           text += w + t; count += 2;
+          if (t === 'const' && /^[A-Za-z_]/.test(peek() || '')) { const nm = toks[i++]; text += nm.w + nm.t; continue; } // a constant of an enum
+          if (t === 'return' && peek() === ';' && fn && env.fnRet.has(fn) && env.fnRet.get(fn) !== 'void') error(tk.p, `return-statement with no value, in function returning '${cname(env.fnRet.get(fn))}'`, `${fn}() has to give a value back:  return …;`);
           if (t === 'return' && peek() !== ';' && peek() !== '}') {
             let r = expr();
+            if (fn && env.fnRet.get(fn) === 'void') { if (r.k && !r.k.v) error(tk.p, "return-statement with a value, in function returning 'void'", `${fn}() is a void function, so it can't give a value back. Write its type instead of void, e.g.  int ${fn}() { … }`); } else noVoid(r, tk.p);
             const ret = fn && env.fnRet.has(fn) ? env.fnRet.get(fn) : null, kc = ret ? env.kcode(ret) : 0;
             if (kc > 0) r = N(around('__w(', r.wc && r.wc === norm(kc) ? r.raw : r.t, `, ${kc})`));
             else if (ret === 'char') r = N(around('__chr(', r.t, ')'));
             text += r.t;
           } else if (t === 'if' || t === 'while' || t === 'switch' || t === 'for') {
             if (peek() !== '(') continue;
-            const o = toks[i++], ps = group(')');
+            const o = toks[i++];
+            if (t === 'for') scopes.push(new Map());
+            const ps = group(')');
+            if (t === 'for') fors.push(stmtEnd(i));
             if (t !== 'for' && ps.length === 1 && ps[0].single) {
               if (t === 'switch') nextSw = ps[0].k; else ps[0] = cc(ps[0]);
             }
@@ -589,12 +786,21 @@
           }
           continue;
         }
-        if (/^[\w$\u0003([]/.test(t) || (t[0] === '.' && t.length > 1 && t !== '...') || /^(-|\+|!|~|\*|&|\+\+|--)$/.test(t)) { last = expr(); text += last.t; count++; continue; }
+        if (/^[\w$\u0003([]/.test(t) || (t[0] === '.' && t.length > 1 && t !== '...') || /^(-|\+|!|~|\*|&|\+\+|--)$/.test(t)) {
+          const first = !close && depth === 0 && tk.p < tail && count === 0;
+          last = expr(); text += last.t; count++;
+          if (first || (!close && depth === 0 && tk.p < tail && stmt0)) {
+            const id = /^[A-Za-z_]/.test(t) ? t : '';
+            if (id && !env.enums.has('class ' + id)) error(tk.p, `'${id}' does not name a type`, 'Only declarations can be outside the functions. Put this statement inside setup() or loop().');
+          }
+          stmt0 = false;
+          continue;
+        }
         i++; text += w + t; count += 2; // ; : … and the rest
+        stmt0 = t === ';';
       }
     }
     const parts = group(null);
-    if (env.one) return parts.length === 1 && parts[0].single ? parts[0].k : null;
     return parts.map((x) => x.t).join(',');
   }
 
