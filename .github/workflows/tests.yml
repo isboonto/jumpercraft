@@ -1,0 +1,31 @@
+# Runs the automatic tests on every push and pull request (see tests/README.md):
+# the sketch simulator and all examples (Node.js, nothing to install) and the circuit solver (Rust).
+name: Tests
+
+on:
+  push:
+    branches: [main, 2.x]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sketches:
+    name: Sketches and examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test "tests/*.test.mjs"
+  solver:
+    name: Circuit solver
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test -p wb-core --locked

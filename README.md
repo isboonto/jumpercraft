@@ -144,6 +144,7 @@ crates/wb-core/       Rust circuit solver (+ tests, C ABI for WebAssembly)
 src-tauri/            Rust desktop app (Tauri): window, file dialogs, icons; avr.rs installs and runs arduino-cli
 tools/make-icons.js   generates the app icons
 serve.js              optional local web server for the browser version
+tests/                automatic tests: sketches, mistakes, examples (see tests/README.md)
 web/index.html        app shell
 web/wasm/             compiled solver (wb_core.wasm)
 web/css/app.css       styles
