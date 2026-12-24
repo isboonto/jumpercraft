@@ -2455,7 +2455,9 @@
         // N/X number and time of the rising edges so far. So a signal too fast for the time base shows
         // as a band with the right size, average and frequency, not as a slower signal that isn't there.
         const spacing = sc.fine ? 0 : sc.W / 500 * 0.999;
-        const chs = (buf.chs = buf.chs || sc.chans.map(() => ({ n: 0, x: null, armed: false })));
+        const chs = (buf.chs = buf.chs || sc.chans.map((id, j) => ({ n: 0, x: null, armed: false, key: [...'vLHMQNX'].map((q) => q + (j + 1)) })));
+        // rounded to 10 µV; toFixed() is far too slow for the thousands of points in a frame
+        const r5 = (x) => Math.round(x * 1e5) / 1e5;
         chs.forEach((c, j) => {
           let lo = Infinity, hi = -Infinity;
           const k = j + 1;
@@ -2483,10 +2485,10 @@
           if (buf.length && t - buf[buf.length - 1].t < spacing) continue;
           const smp = { t, lin: true };
           chs.forEach((c, j) => {
-            const k = j + 1;
-            if (!okc[j]) { smp['v' + k] = null; return; }
-            smp['v' + k] = +c.v.toFixed(5); smp['L' + k] = +c.lo.toFixed(5); smp['H' + k] = +c.hi.toFixed(5);
-            smp['M' + k] = c.s / c.t; smp['Q' + k] = c.q / c.t; smp['N' + k] = c.n; smp['X' + k] = c.x;
+            const k = c.key;
+            if (!okc[j]) { smp[k[0]] = null; return; }
+            smp[k[0]] = r5(c.v); smp[k[1]] = r5(c.lo); smp[k[2]] = r5(c.hi);
+            smp[k[3]] = c.s / c.t; smp[k[4]] = c.q / c.t; smp[k[5]] = c.n; smp[k[6]] = c.x;
             c.t = 0;
           });
           buf.push(smp);
