@@ -546,18 +546,18 @@
       // whole steps only (at least one): what they run ahead is taken off the next time
       const due = elapsed - (an.ahead || 0);
       const steps = Math.max(1, Math.ceil(due / dt - 1e-9));
-      // A long frame (slow computer) is caught up in full, so the circuit keeps the sketch's time —
-      // unless computing it would itself hold the page up for more than ~40 ms.
-      const long = steps > Math.ceil(0.05 / dt);
+      // With a sketch, a long frame (slow computer) is caught up in full, so the circuit keeps the sketch's
+      // time — unless computing it would itself hold the page up for more than ~40 ms. Without one, the
+      // page stays smooth (~14 ms a frame).
       let budget = N <= 12 ? 4000 : N <= 25 ? 2000 : 800;
-      if (an.solveMs) budget = Math.min(16000, long ? Math.max(Math.ceil(0.05 / dt), Math.floor(40 / an.solveMs)) : Math.max(budget, Math.floor(8 / an.solveMs)));
+      if (an.solveMs) budget = WB.clamp(Math.floor((an.reads ? 40 : 14) / an.solveMs), 200, 16000);
       const began = performance.now();
       const decim = an.fine ? 1 : Math.max(1, Math.round((an.res || dt) / dt));
       const probes = (an.probes || []).map((node) => (node === 0 ? 0 : map.get(node) || 0));
       const o = an.step || (an.step = {});
       if (o.dt !== dt) { o.dt = dt; o.rem = 0; o.phase = 0; }
       // instruments show every detail; without one, only what the sketch reads and the LEDs show matters
-      o.tol = an.watched ? 2e-5 : 2e-4; o.hmin = Math.min(dt, an.watched ? 2e-9 : 1e-6); o.all = !!an.watched;
+      o.tol = an.watched ? 6e-5 : 2e-4; o.hmin = Math.min(dt, an.watched ? 2e-9 : 1e-6); o.all = !!an.watched;
       for (const e of els) {
         const st = e.st || {};
         if (e.t === 'C') { e.vc = st.vc || 0; e.vc1 = st.vc1 ?? e.vc; e.vc2 = st.vc2 ?? e.vc1; e.ypk = st.ypk || 0; }
