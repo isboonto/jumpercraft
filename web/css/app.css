@@ -259,6 +259,8 @@ circle.pin:hover { fill: rgba(53, 185, 168, .45); stroke: #6ff0dd; stroke-width:
 .hole.occ { fill: #2f9e5a; }
 .pin.net-hl { fill: rgba(80, 170, 255, .75) !important; stroke: #9fd0ff; stroke-width: .8; }
 .wire { cursor: pointer; }
+.w-end { fill: transparent; cursor: crosshair; }
+.w-end:hover { fill: rgba(53, 185, 168, .45); stroke: #6ff0dd; stroke-width: 1; }
 .wire:hover .w-glow, .wire.selected .w-glow { stroke: var(--wire-glow); stroke-width: 8; }
 .wire.selected .w-glow { stroke: var(--wire-glow-sel); }
 .handle { fill: #fff; stroke: #1b8f80; stroke-width: 1.2; cursor: move; }

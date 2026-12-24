@@ -18,6 +18,7 @@
     reset(app) {
       this.app = app;
       this.series = [];
+      this.lastPoint = {};
       this.tEnd = 0;
       this.limit = app.simTimeSec();
       for (const p of app.project.parts) {
@@ -45,6 +46,37 @@
         if (s.t.length > MAX_POINTS) thin(s);
       }
       if (t > this.tEnd) this.tEnd = t;
+    },
+    // A point (t, vals) of a time-domain run and the points solved since the one before it: those that
+    // lie off the straight line between the two are recorded too, so a fast signal keeps its shape.
+    pushDetail(pid, between, t, vals) {
+      const last = this.lastPoint || (this.lastPoint = {});
+      const from = last[pid], mine = this.series.filter((s) => s.pid === pid);
+      if (from && between.length) {
+        const tol = vals.map((v, j) => {
+          const s = mine[j];
+          if (v == null || !s || !s.t.length) return Infinity;
+          for (const [, w] of between) if (w[j] != null) { s.lo = Math.min(s.lo ?? w[j], w[j]); s.hi = Math.max(s.hi ?? w[j], w[j]); }
+          return Math.max(0.005 * (s.hi - s.lo), 1e-5 * Math.max(Math.abs(s.lo), Math.abs(s.hi)), 1e-6);
+        });
+        const pts = [from, ...between, [t, vals]], keep = [], todo = [[0, pts.length - 1]];
+        while (todo.length) {
+          const [a, b] = todo.pop(), [ta, va] = pts[a], [tb, vb] = pts[b];
+          let worst = 1, at = -1;
+          for (let i = a + 1; i < b; i++) {
+            const k = (pts[i][0] - ta) / (tb - ta);
+            for (let j = 0; j < 4; j++) {
+              const d = Math.abs(pts[i][1][j] - va[j] - k * (vb[j] - va[j])) / tol[j];
+              if (d > worst) { worst = d; at = i; }
+            }
+          }
+          if (at > 0) { keep.push(at); todo.push([a, at], [at, b]); }
+        }
+        if (keep.length) for (const s of mine) s.dense = true;
+        for (const i of keep.sort((x, y) => x - y)) if (!this.limit || pts[i][0] < this.limit) this.push(pid, pts[i][0], pts[i][1]);
+      }
+      this.push(pid, t, vals);
+      last[pid] = [t, vals];
     },
     clear() {
       for (const s of this.series) { s.t = []; s.v = []; }
@@ -204,7 +236,14 @@
         i0 = Math.max(0, i0); i1 = Math.min(s.t.length - 1, i1);
         const step = Math.max(1, Math.floor((i1 - i0) / (pw * 2)));
         g.strokeStyle = col(s); g.lineWidth = o.interactive ? 1.6 : 2; g.beginPath();
-        for (let i = i0; i <= i1; i += step) { const x = X(s.t[i]), y = Y(s.v[i]); if (i === i0) g.moveTo(x, y); else g.lineTo(x, y); }
+        g.moveTo(X(s.t[i0]), Y(s.v[i0]));
+        // many points per pixel: the lowest and the highest of each group, so no peak is lost
+        for (let i = i0; i <= i1; i += 2 * step) {
+          let a = i, b = i;
+          for (let k = i; k <= i1 && k < i + 2 * step; k++) { if (s.v[k] < s.v[a]) a = k; if (s.v[k] > s.v[b]) b = k; }
+          if (a === b || step === 1) { a = i; b = Math.min(i1, i + 2 * step - 1); } // (a level, or all points)
+          for (const k of a < b ? [a, b] : [b, a]) g.lineTo(X(s.t[k]), Y(s.v[k]));
+        }
         g.lineTo(X(s.t[i1]), Y(s.v[i1]));
         g.stroke();
       }
@@ -451,6 +490,16 @@
   // always kept, so digital edges stay sharp steps; if that is not enough, every other point goes.
   function thin(s) {
     const n = s.t.length, keep = [];
+    if (s.dense) { // a fast signal: the lowest and the highest of every four points, so its peaks stay
+      for (let i = 0; i < n; i += 4) {
+        let a = i, b = i;
+        for (let k = i; k < Math.min(n, i + 4); k++) { if (s.v[k] < s.v[a]) a = k; if (s.v[k] > s.v[b]) b = k; }
+        if (i + 4 >= n) { for (let k = i; k < n; k++) keep.push(k); break; }
+        keep.push(Math.min(a, b)); if (a !== b) keep.push(Math.max(a, b));
+      }
+      s.t = keep.map((i) => s.t[i]); s.v = keep.map((i) => s.v[i]);
+      return;
+    }
     for (let i = 0; i < n; i++) if (i % 2 === 0 || i === n - 1 || s.v[i] !== s.v[i - 1] || (i + 1 < n && s.v[i + 1] !== s.v[i])) keep.push(i);
     const idx = keep.length > n * 0.75 ? keep.filter((_, j) => j % 2 === 0) : keep;
     s.t = idx.map((i) => s.t[i]); s.v = idx.map((i) => s.v[i]);

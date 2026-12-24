@@ -16,6 +16,10 @@ The tests start the real app (every script of `web/index.html`) with a small sta
 | `debugger.test.mjs` | Breakpoints, stepping, variables |
 | `power-supply.test.mjs` | The current limit of a power supply protects LEDs and bulbs |
 | `serial-plot.test.mjs` | The Serial Monitor's graph reads the printed numbers correctly |
+| `slow-computer.test.mjs` | Circuits with capacitors keep the time of the sketch, also at 1.7 frames per second; warnings are logged once |
+| `typing.test.mjs` | Typing a part name over the workspace: "res" searches, R alone turns the part |
+| `wiring.test.mjs` | Automatic wires keep off the pins of parts; Delete while drawing |
+| `measurements.test.mjs` | Scope, Data plotter, power meter and SPICE export against theory, at slow and fast settings |
 
 ## Add a test
 

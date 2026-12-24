@@ -236,6 +236,8 @@
           <path d="${d}" stroke="${dark}" stroke-width="4.4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
           <path d="${d}" stroke="${w.color}" stroke-width="2.8" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
           <circle cx="${A[0]}" cy="${A[1]}" r="2.6" fill="${dark}"/><circle cx="${B[0]}" cy="${B[1]}" r="2.6" fill="${dark}"/>`;
+        // the ends lie on top of their pins: a click there starts another wire from that pin
+        if (!isSel) html += [['a', A], ['b', B]].map(([k, q]) => `<circle class="w-end" data-end="${k}" cx="${q[0]}" cy="${q[1]}" r="3.2"/>`).join('');
         if (isSel) {
           // while the simulation runs, wires can't be changed: show only the two ends, not the joints
           if (!this.app.locked()) (w.pts || []).forEach((p, i) => { html += `<circle class="handle bend" data-wire="${w.id}" data-idx="${i}" cx="${p[0]}" cy="${p[1]}" r="3.6"/>`; });
@@ -481,6 +483,7 @@
         handle: t.closest && t.closest('.handle'),
         pin: t.closest && t.closest('.pin'),
         wire: t.closest && t.closest('.wire'),
+        wireEnd: t.closest && t.closest('.w-end'),
         part: t.closest && t.closest('.part'),
       };
     }
@@ -533,6 +536,13 @@
       }
       if (ti.wire) {
         const wire = app.wire(ti.wire.getAttribute('data-id'));
+        if (ti.wireEnd && !e.shiftKey) {
+          app.clearSelection(); // (Delete must not remove something selected before)
+          this.drawing = { from: { ...wire[ti.wireEnd.getAttribute('data-end')] }, pts: [], dragStart: { x: e.clientX, y: e.clientY }, dragging: true };
+          this.updateRubber(w);
+          e.preventDefault();
+          return;
+        }
         app.select(wire.id, e.shiftKey);
         // dragging anywhere along a wire moves that piece of it (see 'seg' in onMove)
         const full = this.wirePoints(wire);
@@ -746,6 +756,7 @@
         m.moved = true;
         this.renderWires();
       } else if (m.kind === 'end') {
+        if (!m.moved && Math.hypot(e.clientX - this.downClient.x, e.clientY - this.downClient.y) < 4) return;
         const w = this.toWorld(e);
         m.moved = true;
         const pts = this.wirePoints(m.wire);
@@ -809,7 +820,11 @@
       else if (m.kind === 'bend' && m.orig) { m.wire.pts = m.orig; this.renderWires(); } // only clicked: no new joint
       else if (m.kind === 'end') {
         this.layerOver.innerHTML = '';
-        if (!m.moved) return;
+        if (!m.moved) { // a click on the selected wire's end: another wire from the same pin
+          this.drawing = { from: { ...m.wire[m.end] }, pts: [], dragging: false };
+          this.updateRubber(this.toWorld(e));
+          return;
+        }
         const el = document.elementFromPoint(e.clientX, e.clientY);
         const ref = this.pinRefAt(e, el ? this.targetInfo(el) : {});
         if (ref) {
@@ -877,7 +892,7 @@
         });
         return;
       }
-      if (ti.wire && !ti.handle) this.insertBend(app.wire(ti.wire.getAttribute('data-id')), this.toWorld(e));
+      if (ti.wire && !ti.handle && !ti.wireEnd) this.insertBend(app.wire(ti.wire.getAttribute('data-id')), this.toWorld(e));
     }
 
     // Add a joint (bend point) to a wire at world point w, on the segment closest to it.
@@ -935,7 +950,12 @@
     // ------------------------------------------------------------ hover / tooltip
     onOver(e) {
       if (this.mode && this.mode.kind !== 'pan') return;
-      const pin = e.target.closest ? e.target.closest('.pin') : null;
+      let pin = e.target.closest ? e.target.closest('.pin') : null;
+      const end = !pin && e.target.closest ? e.target.closest('.w-end, .handle.end') : null; // a wire's end shows the pin under it
+      if (end) {
+        const wire = this.app.wire(end.closest('.wire').getAttribute('data-id')), ref = wire && wire[end.getAttribute('data-end')];
+        pin = (ref && this.pinEls.get(ref.part + ':' + ref.pin)) || null;
+      }
       this.setHover(pin, e);
     }
     setHover(pin, e) {

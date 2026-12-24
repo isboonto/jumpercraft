@@ -140,7 +140,7 @@
       } catch (e) { els = null; }
       const behavioural = !els || els.some((e) => e.upd || e.commit || e.off !== undefined || e.t === 'G' && e.p === undefined);
       if (behavioural || (def.board && false)) { describe(p, def); continue; }
-      els = els.filter((e) => e.a >= 0 && e.b >= 0 && !(e.t === 'G' && (!(e.p >= 0) || !(e.q >= 0))));
+      els = els.filter((e) => e.a >= 0 && e.b >= 0 && e.tag !== 'spark' && !(e.t === 'G' && (!(e.p >= 0) || !(e.q >= 0))));
       // a board's supplies and on-board LED only matter where something is connected to them
       if (def.board) {
         const dangling = (n) => n !== 0 && n < topo.nodeCount && !A.names.has(n);
@@ -185,7 +185,7 @@
         timeDomain = true;
         const T = 1 / e.freq, lo = e.v - e.amp, hi = e.v + e.amp, edge = T / 1000;
         tStop = Math.max(tStop, 5 * T);
-        if (shape === 1) return `SINE(${num(e.v)} ${num(e.amp)} ${num(e.freq)})`;
+        if (shape === 1) return `SINE(${num(e.v)} ${num(e.amp)} ${num(e.freq)}${e.ph ? ` 0 0 ${num(e.ph)}` : ''})`;
         if (shape === 2) return `PULSE(${num(hi)} ${num(lo)} ${num(T / 2)} ${num(edge)} ${num(edge)} ${num(T / 2 - edge)} ${num(T)})`;
         if (shape === 3) { srcNote = 'triangle'; return `PULSE(${num(lo)} ${num(hi)} 0 ${num(T / 2)} ${num(T / 2)} 0 ${num(T)})`; }
         if (shape === 4) { srcNote = 'sawtooth'; return `PULSE(${num(lo)} ${num(hi)} 0 ${num(T - edge)} ${num(edge)} 0 ${num(T)})`; }

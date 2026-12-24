@@ -35,6 +35,14 @@
   WB.fmtAC = fmt;
 
   // ---------------------------------------------------------------- sources
+  // A mains source shorted out: more than a fifth of its short-circuit current (and over 20 A) flows.
+  function mainsShort(c) {
+    for (const e of c.els) {
+      const I = Math.sqrt(e.i2 || 0), isc = e.amp / SQ2 / e.r;
+      if (I > 20 && I > isc / 5) { c.warn(`${c.name}: short circuit (about ${+I.toPrecision(2)} A)! A real installation's fuse or circuit breaker would switch off at once.`); break; }
+    }
+    return {};
+  }
   WB.defPart('acsource', {
     label: 'AC source (single-phase)', category: 'AC power', prefix: 'V',
     groundPins: ['N'],
@@ -48,6 +56,7 @@
       { key: 'phase', label: 'Phase angle (°)', type: 'number', step: 'any', allowZero: true },
     ],
     elements: (c) => [{ t: 'V', a: c.n('L'), b: c.n('N'), v: 0, r: 0.05, shape: 1, freq: num(c.props.freq, 50), amp: num(c.props.vrms, 230) * SQ2, ph: num(c.props.phase, 0) }],
+    visualize: mainsShort,
     render(p) {
       return `${legs([0, 30], 0, -10)}<rect x="-12" y="-56" width="54" height="46" rx="5" fill="#2b3442" stroke="#151a22"/>
         <circle cx="15" cy="-38" r="12" fill="#fff" stroke="#151a22" stroke-width="1.2"/><path d="M6,-38 q4.5,-9 9,0 t9,0" fill="none" stroke="#151a22" stroke-width="1.6"/>
@@ -72,6 +81,7 @@
       const ph = rev ? [0, 120, 240] : [0, 240, 120];
       return ['L1', 'L2', 'L3'].map((L, i) => ({ t: 'V', a: c.n(L), b: c.n('N'), v: 0, r: 0.05, shape: 1, freq: f, amp: vph * SQ2, ph: ph[i] }));
     },
+    visualize: mainsShort,
     render(p) {
       const cols = ['#c97b2a', '#2b2b2b', '#8a8f96'];
       return `${legs([0, 40, 80, 120], 0, -12)}<rect x="-16" y="-104" width="152" height="92" rx="7" fill="#2b3442" stroke="#151a22" stroke-width="1.4"/>
@@ -322,7 +332,8 @@
     const V = rms(v), I = rms(i), P = mean(v.map((x, k) => x * i[k])), S = V * I;
     const pv = phasor(t, v, f), pi = phasor(t, i, f);
     const phi = wrap180(pv.deg - pi.deg); // > 0: current lags (inductive)
-    let Q = S * Math.sin(phi * Math.PI / 180); // from the fundamental's phase (√(S²−P²) amplifies tiny errors near PF 1)
+    // reactive power of the fundamental; with a distorted current S² = P² + Q² + D² (D: distortion)
+    let Q = pv.rms * pi.rms * Math.sin(phi * Math.PI / 180); // (√(S²−P²) amplifies tiny errors near PF 1)
     if (Math.abs(Q) < 1e-3 * S) Q = 0;
     return { V, I, P, Q, S, pf: S > 1e-12 ? Math.abs(P) / S : 1, phi };
   }
@@ -391,7 +402,8 @@
       // phase voltages: to N, or to the virtual star point of the three lines (3-wire system)
       const ref = nOpen ? out(1).map((x, j) => (x + out(2)[j] + out(3)[j]) / 3) : w.v.N;
       const ph = [1, 2, 3].map((k) => power(w.t, out(k).map((x, j) => x - ref[j]), cur(k), w.f));
-      const P = ph.reduce((s, r) => s + r.P, 0), Q = ph.reduce((s, r) => s + r.Q, 0), S = Math.hypot(P, Q);
+      const P = ph.reduce((s, r) => s + r.P, 0), Q = ph.reduce((s, r) => s + r.Q, 0), D2 = ph.reduce((s, r) => s + Math.sqrt(Math.max(0, r.S * r.S - r.P * r.P - r.Q * r.Q)), 0), D = D2 > 0.03 * Math.hypot(P, Q) ? D2 : 0;
+      const S = Math.hypot(P, Q, D); // D: distortion (currents that are not sine waves)
       const vl = (a, b) => rms(out(a).map((x, j) => x - out(b)[j]));
       const iN = rms(cur(1).map((x, j) => x + cur(2)[j] + cur(3)[j]));
       // two-wattmeter method (L3 common): W1 = mean(v13·i1), W2 = mean(v23·i2)
