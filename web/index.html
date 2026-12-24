@@ -41,6 +41,7 @@
   <link rel="preload" href="js/help.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/python.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/plotter.js?v=1.1.6-dbcb6696" as="script">
+  <link rel="preload" href="js/serialplot.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/logger.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/flow.js?v=1.1.6-dbcb6696" as="script">
   <link rel="preload" href="js/sound.js?v=1.1.6-dbcb6696" as="script">
@@ -58,6 +59,7 @@
           <button data-cmd="new"><i data-ico="new"></i><span>New project</span></button>
           <button data-cmd="open"><i data-ico="open"></i><span>Open…</span><kbd>Ctrl+O</kbd></button>
           <button data-cmd="save" id="mi-save"><i data-ico="save"></i><span>Save…</span><kbd>Ctrl+S</kbd></button>
+          <button data-cmd="rename"><i data-ico="note"></i><span>Rename…</span></button>
           <button data-cmd="print"><i data-ico="print"></i><span>Print…</span><kbd>Ctrl+P</kbd></button>
           <button data-cmd="share"><i data-ico="link"></i><span>Share as a link…</span></button>
           <hr><div class="menu-head">Export</div>
@@ -85,6 +87,7 @@
           </div>
         </div>
       </div>
+      <button data-cmd="rename" id="doc-name" title="Project name — click to change it">Untitled</button>
       <button data-cmd="note" title="Add a note to the canvas (N)"><i data-ico="note"></i><span class="lbl"> Note</span></button>
       <select id="examples" title="Load an example"><option value="">Examples…</option></select>
       <div class="dropdown">
@@ -260,13 +263,16 @@
       </div>
       <div id="dbg-vars" hidden aria-label="Variables"></div>
       <div id="console"></div>
-      <div class="panel-head">
+      <div class="panel-head wrap">
         <button class="sec-toggle" data-sec="serial" title="Hide / show the Serial Monitor">▾</button><span>Serial Monitor</span><span class="grow"></span>
         <button data-cmd="webBrowser" id="btn-web" hidden title="Web browser: open the page served by the ESP32's web server (simulated Wi-Fi)">🌐 Browser</button>
+        <button data-cmd="serialPlot" id="btn-serial-plot" class="toggle" aria-pressed="false" title="Graph: draw the numbers your sketch prints, like the Arduino IDE's Serial Plotter"><i data-ico="wave"></i> Graph</button>
         <label class="small"><input type="checkbox" id="autoscroll" checked> autoscroll</label>
         <button data-cmd="showLogger" title="Record the numbers the sketch prints as a table, and save them as CSV">📋 Data logger</button>
         <button data-cmd="clearSerial">Clear</button>
       </div>
+      <div id="serial-legend"></div>
+      <canvas id="serial-plot" role="img" aria-label="Graph of the numbers printed by the sketch; the same numbers are in the text below"></canvas>
       <pre id="serial-out"></pre>
       <form id="serial-form" autocomplete="off">
         <input id="serial-input" placeholder="Send to the board (Enter)…">
@@ -341,6 +347,7 @@
   <script src="js/help.js?v=1.1.6-dbcb6696"></script>
   <script src="js/python.js?v=1.1.6-dbcb6696"></script>
   <script src="js/plotter.js?v=1.1.6-dbcb6696"></script>
+  <script src="js/serialplot.js?v=1.1.6-dbcb6696"></script>
   <script src="js/logger.js?v=1.1.6-dbcb6696"></script>
   <script src="js/flow.js?v=1.1.6-dbcb6696"></script>
   <script src="js/sound.js?v=1.1.6-dbcb6696"></script>

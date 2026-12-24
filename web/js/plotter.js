@@ -260,7 +260,7 @@
       cv.width = w * k; cv.height = h * k;
       const g = cv.getContext('2d');
       g.setTransform(k, 0, 0, k, 0, 0);
-      const PRINT = ['#b38600', '#0b7285', '#c92a2a', '#2b8a3e'];
+      const PRINT = ['#b38600', '#1098ad', '#c92a2a', '#3b2fc9']; // darker, for paper
       this.paint(g, { W: w, H: h, L: 54, R: 12, T: 24, B: 24, pw: w - 66, ph: h - 48 }, { bg: '#ffffff', grid: '#dfe3e8', fg: '#333a44', color: (x) => PRINT[x.ch - 1], font: 12, pid });
       return cv.toDataURL('image/png');
     },
@@ -479,6 +479,7 @@
     for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) ticks.push(Math.abs(v) < step * 1e-9 ? 0 : v);
     return { ticks, step };
   }
+  WB.niceTicks = niceTicks;
   function fmtNum(v, step) {
     const d = Math.max(0, Math.min(6, -Math.floor(Math.log10(step || 1) + 1e-9)));
     return v.toFixed(d);

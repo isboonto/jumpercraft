@@ -2,7 +2,14 @@
 (function (WB) {
   const PARTS = WB.PARTS;
   const WIRE_COLORS = ['#2f7de1', '#f2c200', '#22a34a', '#f07a1a', '#9b51e0', '#e8e8e8', '#00b3b3', '#d6336c'];
-  WB.WIRE_COLORS = ['#d62828', '#1f1f1f'].concat(WIRE_COLORS);
+  WB.WIRE_COLORS = ['#d62828', '#1f1f1f'].concat(WIRE_COLORS, ['#8a5a2b', '#8c939c']);
+  // Number keys colour the selected wires with the resistor colour code: 0 black, 1 brown, 2 red …
+  WB.WIRE_KEYS = [['#1f1f1f', 'Black'], ['#8a5a2b', 'Brown'], ['#d62828', 'Red'], ['#f07a1a', 'Orange'], ['#f2c200', 'Yellow'],
+    ['#22a34a', 'Green'], ['#2f7de1', 'Blue'], ['#9b51e0', 'Purple'], ['#8c939c', 'Gray'], ['#e8e8e8', 'White']];
+  WB.wireColorName = (c) => {
+    const i = WB.WIRE_KEYS.findIndex((k) => k[0] === c);
+    return i >= 0 ? `${WB.WIRE_KEYS[i][1]} (key ${i})` : { '#00b3b3': 'Teal', '#d6336c': 'Pink' }[c] || c;
+  };
 
   class Editor {
     constructor(app) {
@@ -55,7 +62,7 @@
         const cb = menu.querySelector('[data-ctx="curve"]');
         cb.disabled = locked;
         cb.querySelector('span').textContent = wire.curve ? 'Make straight' : 'Make curved';
-        menu.querySelector('.ctx-colors').innerHTML = WB.WIRE_COLORS.map((c) => `<button class="sw${c === wire.color ? ' on' : ''}" data-ctx="color" data-color="${c}" style="background:${c}" title="${c}"${locked ? ' disabled' : ''}></button>`).join('');
+        menu.querySelector('.ctx-colors').innerHTML = WB.WIRE_COLORS.map((c) => `<button class="sw${c === wire.color ? ' on' : ''}" data-ctx="color" data-color="${c}" style="background:${c}" title="${WB.wireColorName(c)}"${locked ? ' disabled' : ''}></button>`).join('');
       }
       menu.querySelector('[data-ctx="copy"]').disabled = !parts.length;
       for (const k of ['cut', 'duplicate', 'rotate', 'rotateBack']) menu.querySelector(`[data-ctx="${k}"]`).disabled = !parts.length || locked;
@@ -93,12 +100,23 @@
       const b = this.contentBBox();
       const r = this.svg.getBoundingClientRect();
       if (!r.width) return;
-      const pad = 40;
-      const s = WB.clamp(Math.min((r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h), 0.2, 2.5);
+      const pad = 40, low = Math.max(pad, this.coveredBelow(r) + 10);
+      const s = WB.clamp(Math.min((r.width - pad * 2) / b.w, (r.height - pad - low) / b.h), 0.2, 2.5);
       this.view.s = s;
       this.view.x = (r.width - b.w * s) / 2 - b.x * s;
-      this.view.y = (r.height - b.h * s) / 2 - b.y * s;
+      // centred, but never under the help text and the zoom bar
+      this.view.y = Math.max(pad / 2, Math.min((r.height - b.h * s) / 2, r.height - low - b.h * s)) - b.y * s;
       this.applyView();
+    }
+    // Height at the bottom of the workspace that the help text, the zoom bar and the "circuit is
+    // locked" message lie over (at most a quarter of it, on a very low window).
+    coveredBelow(r) {
+      let h = 0;
+      for (const id of ['hint', 'zoombar', 'lock-banner']) {
+        const el = document.getElementById(id), q = el && el.getBoundingClientRect();
+        if (q && q.height) h = Math.max(h, r.bottom - q.top);
+      }
+      return Math.min(h, r.height / 4);
     }
 
     // ------------------------------------------------------------ rendering
@@ -115,6 +133,7 @@
       this.pinEls.clear();
       this.visKeys.clear();
       this.hlEls = [];
+      if (this.hoverPin) this.hideTip(); // the pin under the mouse is drawn anew (or gone): its label goes too
       this.hoverPin = null;
       const parts = this.app.project.parts.filter((p) => PARTS[p.type]);
       const rank = (p) => { const d = PARTS[p.type]; return d.layer !== undefined ? d.layer : 2; };

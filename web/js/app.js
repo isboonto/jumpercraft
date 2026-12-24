@@ -144,6 +144,8 @@
   // the part of the address after '#', which browsers never send to the server: nothing is
   // uploaded anywhere. Opening such a link loads the project like opening a file (same checks).
   const SHARE_SITE = 'https://isboonto.github.io/jumpercraft/app/'; // where links from the desktop app point
+  // A project name typed by the user, usable as a file name.
+  const fileSafe = (n) => String(n).replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').trim();
   const SHARE_MAX = 4 * 1024 * 1024; // a link never unpacks to more than this
   const AVR_LIBS = { 'LiquidCrystal_I2C.h': 'LiquidCrystal I2C' }; // Real ATmega · compile: header → Arduino library (src-tauri/src/avr.rs, LIBS)
   const BOM_METERS = new Set(['iprobe', 'wattmeter', 'pa3', 'phasor']); // AC-power meters: instruments, not parts to buy
@@ -347,6 +349,7 @@
       WB.Plotter.bind(this);
       WB.Logger.bind(this);
       WB.Flow.init(this);
+      WB.SerialPlot.bind(this);
       $('#simtime').addEventListener('change', () => this.readSimTimeUI());
       $('#simtime').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { this.readSimTimeUI(); e.target.blur(); }
@@ -361,6 +364,21 @@
       this.loadLayout();
       // phones: start with the circuit on the whole screen (the panels open on top of it)
       if (this.narrow()) { this.setLeftPanel(false, true); this.setCodePanel(false, true); }
+      // tablets: one panel at a time. Turning the tablet (or resizing the window) makes room again,
+      // and brings back what the user had open once there is space for it.
+      const roomForPanels = () => {
+        if (this.narrow()) { this.setLeftPanel(false, true, true); this.setCodePanel(false, true, true); return; }
+        if (this.tablet()) { if (!document.body.classList.contains('left-hidden')) this.setCodePanel(false, true, true); return; }
+        let code = null, layout = null;
+        try { code = localStorage.getItem('wirebench.codePanel'); layout = JSON.parse(localStorage.getItem('wirebench.layout') || 'null'); } catch (e) { /* storage unavailable */ }
+        if (code !== 'hidden') this.setCodePanel(true, true, true);
+        if (!layout || layout.left !== false) this.setLeftPanel(true, true, true);
+      };
+      if (this.tablet()) roomForPanels();
+      for (const w of window.matchMedia ? [700, 900] : []) {
+        const mq = window.matchMedia(`(max-width: ${w}px)`);
+        if (mq.addEventListener) mq.addEventListener('change', () => { roomForPanels(); this.fitAfterResize(); });
+      }
       const saved = this.loadLocal();
       if (saved) this.loadProject(saved, true);
       else this.loadProject(WB.EXAMPLES[1].build(), true);
@@ -463,13 +481,45 @@
         }
         at = { x: x1 + 60 + bw / 2, y: (Number.isFinite(y0) ? y0 : 100) + bh / 2 };
       }
+      let inView = true;
       if (!at) {
-        const r = this.editor.svg.getBoundingClientRect();
-        at = { x: (r.width / 2 - this.editor.view.x) / this.editor.view.s, y: (r.height / 2 - this.editor.view.y) / this.editor.view.s };
+        const free = this.freePlace(bw, bh, !!def.annotation);
+        at = free.at;
+        inView = free.inView;
       }
       const part = { id: WB.uid(def.prefix.toLowerCase()), type, x: WB.snap(at.x - bx - bw / 2), y: WB.snap(at.y - by - bh / 2), rot: 0, props: WB.clone(def.defaults), name: this.nextName(def.prefix) };
       this.mutate(() => { this.project.parts.push(part); this.selection = new Set([part.id]); });
+      if (!inView) this.editor.fit(); // the free place was outside the view
       if (this.narrow()) this.setLeftPanel(false, true); // phones: show the new part instead of the parts list
+    }
+    // Where a part of this size goes when no place was chosen (double-click in the parts list): the
+    // spot nearest to the middle of the view that covers no other part, in view if there is one.
+    freePlace(w, h, anywhere) {
+      const ed = this.editor, v = ed.view, r = ed.svg.getBoundingClientRect();
+      const x0 = -v.x / v.s, y0 = -v.y / v.s, x1 = x0 + r.width / v.s, y1 = y0 + (r.height - ed.coveredBelow(r)) / v.s;
+      const mid = { x: x0 + r.width / v.s / 2, y: y0 + r.height / v.s / 2 };
+      if (anywhere) return { at: mid, inView: true };
+      const gap = 10, STEP = 20;
+      const boxes = this.project.parts.filter((p) => PARTS[p.type]).map((p) => WB.worldBBox(p));
+      const isFree = (x, y) => boxes.every((b) => x + w / 2 + gap <= b.x || x - w / 2 - gap >= b.x + b.w || y + h / 2 + gap <= b.y || y - h / 2 - gap >= b.y + b.h);
+      if (isFree(mid.x, mid.y)) return { at: mid, inView: true };
+      // far enough to get past everything there is
+      let far = 0;
+      for (const b of boxes) far = Math.max(far, Math.abs(b.x - mid.x) + b.w, Math.abs(b.y - mid.y) + b.h);
+      const n = Math.ceil((far + Math.max(w, h) + gap) / STEP);
+      let best = null, bestIn = null;
+      for (let j = -n; j <= n; j++) {
+        for (let i = -n; i <= n; i++) {
+          const x = mid.x + i * STEP, y = mid.y + j * STEP, d = i * i + j * j;
+          if (bestIn && d >= bestIn.d) continue;
+          const seen = x - w / 2 >= x0 && x + w / 2 <= x1 && y - h / 2 >= y0 && y + h / 2 <= y1;
+          if (!seen && best && d >= best.d) continue;
+          if (!isFree(x, y)) continue;
+          if (seen) bestIn = { x, y, d }; else best = { x, y, d };
+        }
+      }
+      const at = bestIn || best || mid;
+      return { at: { x: at.x, y: at.y }, inView: !!bestIn };
     }
     // Toolbar "📝 Note" / key N: drop a note in the middle of the view and open its editor
     // with the placeholder text selected, so typing replaces it.
@@ -618,7 +668,7 @@
         el.innerHTML = `<div class="insp-title">Wire</div>
           <div class="muted small">${WB.esc(pa ? pa.name : '?')}.${WB.esc(w.a.pin)} → ${WB.esc(pb ? pb.name : '?')}.${WB.esc(w.b.pin)}</div>
           <label class="field-label">Color</label>
-          <div class="swatches">${WB.WIRE_COLORS.map((c) => `<button class="sw${c === w.color ? ' on' : ''}" data-color="${c}" style="background:${c}"></button>`).join('')}</div>
+          <div class="swatches">${WB.WIRE_COLORS.map((c) => `<button class="sw${c === w.color ? ' on' : ''}" data-color="${c}" style="background:${c}" title="${WB.wireColorName(c)}"></button>`).join('')}</div>
           <div class="insp-actions"><button data-act="autoroute">${WB.icon('route')} Auto-route</button><button data-act="del" class="danger">Delete</button></div>`;
         el.querySelectorAll('.sw').forEach((b) => b.addEventListener('click', () => this.mutate(() => { w.color = b.dataset.color; })));
         this.bindInspectorActions(el, w);
@@ -1061,7 +1111,11 @@
       this.fitToolbar();
       const refit = () => this.fitToolbar();
       window.addEventListener('resize', refit);
-      if (window.ResizeObserver) new ResizeObserver(refit).observe(document.body);
+      if (window.ResizeObserver) {
+        new ResizeObserver(refit).observe(document.body);
+        // no help text over a narrow workspace: it would wrap into a column over the circuit
+        new ResizeObserver((es) => { for (const x of es) document.body.classList.toggle('slim-stage', x.contentRect.width < 560); }).observe($('#stage'));
+      }
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.fitToolbar());
       // where the mouse is on the workspace (type-to-add puts the new part there)
       this.mouse = { x: 0, y: 0, over: false };
@@ -1125,10 +1179,13 @@
           else if (name.split(/[\s(),·/–-]+/).some((w) => w.startsWith(s))) score = 1;
           else if (s.length >= 4 && name.includes(s)) score = 2; // mid-word only for longer text ("led" ≠ "control·led")
           else if (t.toLowerCase().startsWith(s) || cat.toLowerCase().split(/\s+/).some((w) => w.startsWith(s))) score = 3; // e.g. "sensors", "vcvs"
-          if (score >= 0) scored.push({ t, d, score, cat });
+          // the everyday parts come first: "button" is the pushbutton, not the Modulino Buttons
+          const everyday = WB.GENERAL.includes(t);
+          if (s && everyday && (score >= 0 || t.startsWith(s))) score = t === s ? 0 : Math.min(1, score < 0 ? 1 : score);
+          if (score >= 0) scored.push({ t, d, score, cat, first: s && everyday ? 0 : 1 });
         }
       }
-      scored.sort((a, b) => a.score - b.score || a.d.label.localeCompare(b.d.label));
+      scored.sort((a, b) => a.score - b.score || a.first - b.first || a.d.label.localeCompare(b.d.label));
       q.items = scored.slice(0, 8).map((x) => x.t);
       q.sel = 0;
       q.list.innerHTML = scored.length ? scored.slice(0, 8).map((x, i) => {
@@ -1195,6 +1252,8 @@
       if (mod && e.key === '-') { e.preventDefault(); this.editor.zoom(0.8); return; }
       if (mod && e.key === '0') { e.preventDefault(); this.editor.fit(); return; }
       if (inField) return;
+      // a number colours the selected wires (after wiring, the new wire is selected)
+      if (!mod && !e.altKey && /^[0-9]$/.test(e.key) && this.colorWires(+e.key)) { e.preventDefault(); return; }
       // type-to-add: a letter or digit with the mouse over the workspace opens the part search
       // (R still rotates when something is selected; Space fits the view)
       if (!mod && !e.altKey && this.mouse && this.mouse.over && e.key.length === 1 && /[a-z0-9]/i.test(e.key)
@@ -1216,6 +1275,16 @@
       else if (e.key === 'Escape') { this.editor.hideMenu(); if (this.editor.drawing) this.editor.cancelDraw(); else this.clearSelection(); }
       else if (e.key === '+' || e.key === '=') this.editor.zoom(1.2);
       else if (e.key === '-') this.editor.zoom(1 / 1.2);
+    }
+    // Number key n: colour the selected wires. False when no wire (or also a part) is selected.
+    colorWires(n) {
+      const wires = [...this.selection].map((id) => this.wire(id));
+      if (!wires.length || !wires.every(Boolean)) return false;
+      if (this.locked()) { this.lockedToast(); return true; }
+      const [color, name] = WB.WIRE_KEYS[n];
+      if (wires.some((w) => w.color !== color)) this.mutate(() => { for (const w of wires) w.color = color; });
+      this.toast(`Wire color: ${name.toLowerCase()} (keys 0–9)`);
+      return true;
     }
     // Help dialog (topic: guide, shortcuts, parts, reference, trouble, about)
     showHelp(topic) {
@@ -1282,6 +1351,7 @@
           break;
         case 'note': this.addNote(); break;
         case 'save': this.saveProject(); break;
+        case 'rename': this.renameProject(); break;
         case 'fileMenu': this.toggleMenu('#file-menu'); break;
         case 'helpMenu': this.toggleMenu('#help-menu'); break;
         case 'exportSVG': this.saveAs('jumpercraft-breadboard.svg', new Blob([this.editor.exportSVGString()], { type: 'image/svg+xml' }), 'SVG image', ['svg']); break;
@@ -1335,7 +1405,11 @@
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
-        case 'clearSerial': $('#serial-out').textContent = ''; break;
+        case 'clearSerial': $('#serial-out').textContent = ''; WB.SerialPlot.reset(); break;
+        case 'serialPlot':
+          WB.SerialPlot.show(!WB.SerialPlot.open);
+          if (WB.SerialPlot.open) this.setSection('serial', true);
+          break;
         case 'webBrowser': WB.WIFI.open(); break;
         case 'flow': WB.Flow.toggle(); break;
         case 'mute': WB.Sound.setMuted(!WB.Sound.muted); $('#btn-mute').textContent = WB.Sound.muted ? '🔇' : '🔊'; break;
@@ -1368,7 +1442,7 @@
       WB.Plotter.newProject(this);
       WB.Logger.reset(this);
       if (WB.WIFI) WB.WIFI.close(true); // the web browser showed the other project's board
-      $('#serial-out').textContent = ''; this.serialBuf = ''; // and the Serial Monitor its output
+      $('#serial-out').textContent = ''; this.serialBuf = ''; WB.SerialPlot.reset(); // and the Serial Monitor its output
       this.clearConsole();
       this.clearCodeStatus();
       this.changed();
@@ -1603,6 +1677,12 @@
     setDocName(nameOrPath) {
       const base = String(nameOrPath || 'Untitled').split(/[\\/]/).pop().replace(/\.(wbproj|json)$/i, '').trim();
       this.docName = base || 'Untitled';
+      const b = $('#doc-name');
+      if (b) {
+        b.textContent = this.docName;
+        b.title = `Project name: ${this.docName} — click to change it. Save, Share and Print use this name.`;
+        this.fitToolbar();
+      }
       try { localStorage.setItem('wirebench.docName', this.docName); } catch (e) { /* storage unavailable */ }
       this.updateTitle();
     }
@@ -1638,8 +1718,47 @@
       $('#btn-file').title = m ? 'New, open, save, export and theme — the project has unsaved changes' : 'New, open, save, export and theme';
       this.updateTitle();
     }
+    // Ask for the project's name; resolves true when one was given.
+    askName(title, button) {
+      let dlg = $('#name-ask');
+      if (!dlg) {
+        dlg = document.createElement('dialog');
+        dlg.id = 'name-ask';
+        dlg.innerHTML = `<h3></h3><input type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-label="Project name" placeholder="for example: Traffic light - Anna">
+          <div class="sa-actions"><button data-na="ok" class="primary"></button><button data-na="cancel">Cancel</button></div>`;
+        document.body.appendChild(dlg);
+      }
+      if (dlg.open) return Promise.resolve(false);
+      const inp = dlg.querySelector('input');
+      dlg.querySelector('h3').textContent = title;
+      dlg.querySelector('[data-na="ok"]').textContent = button;
+      inp.value = this.docName === 'Untitled' ? '' : this.docName;
+      return new Promise((resolve) => {
+        const done = (ok) => {
+          dlg.removeEventListener('click', onClick); dlg.removeEventListener('cancel', onCancel); dlg.removeEventListener('keydown', onKey);
+          if (dlg.open) dlg.close();
+          if (ok) this.setDocName(fileSafe(inp.value));
+          resolve(ok);
+        };
+        const finish = () => { if (fileSafe(inp.value)) done(true); else inp.focus(); };
+        const onCancel = (e) => { e.preventDefault(); done(false); };
+        const onKey = (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target === inp && !e.isComposing) { e.preventDefault(); finish(); } };
+        const onClick = (e) => { const b = e.target.closest('[data-na]'); if (b) { if (b.dataset.na === 'ok') finish(); else done(false); } };
+        dlg.addEventListener('click', onClick);
+        dlg.addEventListener('cancel', onCancel);
+        dlg.addEventListener('keydown', onKey);
+        dlg.showModal();
+        inp.focus();
+        inp.select();
+      });
+    }
+    async renameProject() {
+      if (await this.askName('Project name', 'OK')) this.toast('The project is now called "' + this.docName + '"');
+    }
     // Save the project to a .wbproj file; resolves true when it was saved.
     async saveProject() {
+      // the desktop app asks for the name in its Save window; a browser just downloads the file
+      if (!WB.isDesktop && this.docName === 'Untitled' && !(await this.askName('Name your project', 'Save'))) return false;
       const name = (this.docName || 'Untitled') + '.wbproj';
       const path = await this.saveAs(name, new Blob([this.projectFileText()], { type: 'application/json' }), 'JumperCraft project', ['wbproj']);
       if (!path) return false;
@@ -1850,11 +1969,26 @@
       const long = link.length > 8000;
       $('#modal-body').innerHTML = `<h2>Share as a link</h2>
         <p class="muted small">The whole project (parts, wires and sketch) is packed into the link itself. Nothing is uploaded: whoever opens the link gets their own copy in JumperCraft on the web${WB.isDesktop ? '' : ' or, after saving it, in the desktop app'}. Changes you make later are not in the link, so share a new one.</p>
+        <label class="share-name">Project name <input type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="Untitled"></label>
         <div class="share-row"><input class="share-link" readonly spellcheck="false"><button class="primary" data-share="copy">Copy link</button></div>
-        <p class="muted small">${link.length.toLocaleString('en-US')} characters.${long ? ' Some chat and e-mail apps cut very long links short: for a big project, share the .wbproj file (File → Save) instead.' : ''}</p>`;
+        <p class="muted small"><span class="share-len">${link.length.toLocaleString('en-US')}</span> characters.${long ? ' Some chat and e-mail apps cut very long links short: for a big project, share the .wbproj file (File → Save) instead.' : ''}</p>`;
       const inp = $('#modal-body').querySelector('.share-link');
       inp.value = link;
       inp.addEventListener('focus', () => inp.select());
+      // the name travels in the link: a new name makes a new link
+      const nameInp = $('#modal-body').querySelector('.share-name input'), copy = $('#modal-body').querySelector('[data-share="copy"]');
+      nameInp.value = this.docName === 'Untitled' ? '' : this.docName;
+      let turn = 0;
+      nameInp.addEventListener('input', async () => {
+        const n = ++turn;
+        copy.disabled = true;
+        this.setDocName(fileSafe(nameInp.value));
+        const l = await this.shareLink().catch(() => null);
+        if (n !== turn) return; // typed on meanwhile
+        if (l) { link = l; inp.value = l; $('#modal-body').querySelector('.share-len').textContent = l.length.toLocaleString('en-US'); }
+        copy.disabled = false;
+      });
+      nameInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.focus(); } });
       $('#modal-body').querySelector('[data-share="copy"]').addEventListener('click', () => {
         (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => this.toast('Link copied — paste it into a message, an LMS page or a worksheet'), () => { inp.focus(); this.toast('Copy failed — press Ctrl+C to copy the selected link'); });
       });
@@ -2050,12 +2184,16 @@
     }
     // Phone-sized screen (see the 700 px layout in app.css): side panels cover the circuit.
     narrow() { return !!(window.matchMedia && window.matchMedia('(max-width: 700px)').matches); }
-    // Show / hide the whole left panel (parts list and inspector).
-    setLeftPanel(show, quiet) {
+    // Upright tablet (701–900 px): there is room for one side panel next to the circuit.
+    tablet() { return !this.narrow() && !!(window.matchMedia && window.matchMedia('(max-width: 900px)').matches); }
+    // Show / hide the whole left panel (parts list and inspector). auto = closed by the app itself
+    // to make room: the user's own choice stays stored.
+    setLeftPanel(show, quiet, auto) {
       if (show === !document.body.classList.contains('left-hidden')) return;
       document.body.classList.toggle('left-hidden', !show);
       $('#btn-left').classList.toggle('active', show);
-      this.saveLayout();
+      if (!auto) this.saveLayout();
+      if (show && this.tablet()) this.setCodePanel(false, true, true);
       if (!quiet) this.toast(show ? 'Parts panel shown' : 'Parts panel hidden (Ctrl+Shift+B to show it)');
       this.fitAfterResize();
     }
@@ -2084,13 +2222,14 @@
       for (const sec of ['parts', 'inspector', 'sketch', 'serial']) if (o[sec] === false) this.setSection(sec, false);
     }
     // Show / hide the right-hand code panel (sketch, console, serial monitor).
-    setCodePanel(show, quiet) {
+    setCodePanel(show, quiet, auto) {
       const hidden = document.body.classList.contains('code-hidden');
       if (show === !hidden) return;
       document.body.classList.toggle('code-hidden', !show);
       const b = $('#btn-panel');
       if (b) { b.classList.toggle('active', show); b.classList.remove('news'); }
-      try { localStorage.setItem('wirebench.codePanel', show ? 'shown' : 'hidden'); } catch (e) { /* storage unavailable */ }
+      if (!auto) try { localStorage.setItem('wirebench.codePanel', show ? 'shown' : 'hidden'); } catch (e) { /* storage unavailable */ }
+      if (show && this.tablet()) this.setLeftPanel(false, true, true);
       if (!quiet) this.toast(show ? 'Code panel shown' : 'Code panel hidden — more room for the circuit (Ctrl+B to show it)');
       this.fitAfterResize();
     }
@@ -2106,6 +2245,7 @@
     }
     flushSerial() {
       if (!this.serialBuf) return;
+      WB.SerialPlot.feed(this.serialBuf);
       const el = $('#serial-out');
       let t = el.textContent + this.serialBuf;
       this.serialBuf = '';
@@ -2704,6 +2844,7 @@
       this.startMicIfNeeded();
       this.clearConsole();
       $('#serial-out').textContent = '';
+      WB.SerialPlot.reset();
       this.clearWarnings();
       const b = this.boardPart();
       const spec = b ? PARTS[b.type].board : null;
