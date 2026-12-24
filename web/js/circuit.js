@@ -424,17 +424,23 @@
     const warnings = [];
     const vis = {};
     const boardId = opts.boardId;
-    for (const part of project.parts) {
+    // Power supplies first: when one just reached its current limit, the currents of this solution are
+    // higher than the supply gives. The circuit is solved again; until then nothing burns out (settling).
+    const supply = (p) => !!(WB.PARTS[p.type] && WB.PARTS[p.type].limits);
+    let settling = false;
+    for (const part of [...project.parts.filter(supply), ...project.parts.filter((p) => !supply(p))]) {
       const def = WB.PARTS[part.type];
       if (!def || !def.visualize) continue;
       const n = nodeFn(part);
       const ctx = {
+        settling,
         part, name: part.name || def.label, props: part.props || {}, sim, state: sim.partState[part.id], els: partEls[part.id] || [], n,
         V: (pin) => { const k = n(pin); return k > 0 ? V[k] : 0; },
         boardNode: (pinName) => { if (!boardId) return -2; const v = topo.nodeOf.get(boardId + ':' + pinName); return v === undefined ? -2 : v; },
         warn: (m) => warnings.push(m),
       };
       vis[part.id] = def.visualize(ctx) || {};
+      if (def.limits && vis[part.id].again) settling = true;
     }
     return { V, floating, vis, warnings, elements: els, wave, analog };
   }

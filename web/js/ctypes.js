@@ -214,7 +214,7 @@
   const PREC = { '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10 };
   const ASSIGN = new Set(['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=']);
   const TOKEN = /0[xX][0-9a-fA-F]+[uUlL]*|0[bB][01]+[uUlL]*|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[fFuUlL]*|[A-Za-z_$][\w$]*|\u0003\d+\u0003|\u0004[^\u0004]*\u0004|""|\.\.\.|<<=|>>=|=>|->|::|\+\+|--|&&|\|\||[=!<>]=|[-+*/%&|^]=|<<|>>|[\s\S]/y;
-  const FLOAT_FN = new Set('sqrt pow sin cos tan asin acos atan atan2 exp log log10 fmod fabs floor ceil trunc atof float double degrees radians'.split(' '));
+  const FLOAT_FN = new Set('sqrt pow sin cos tan asin acos atan atan2 exp log log10 cbrt hypot sinh cosh tanh strtod fmod fabs floor ceil trunc atof float double degrees radians'.split(' '));
   const METHOD = { length: 'len', indexOf: 'int', lastIndexOf: 'int', available: 'int', compareTo: 'int', toInt: 's32', parseInt: 's32', toFloat: 'f', toDouble: 'f', parseFloat: 'f', substring: 's', readString: 's', readStringUntil: 's', charAt: 'char', c_str: 'c',
     equals: 'bool', equalsIgnoreCase: 'bool', startsWith: 'bool', endsWith: 'bool', isEmpty: 'bool' };
 
@@ -337,17 +337,17 @@
       if (VOID_FN.has(name)) return { v: 1 };
       if (FLOAT_FN.has(name)) return FLOAT;
       switch (name) {
-        case 'millis': case 'micros': case 'pulseIn': case 'pulseInLong': case 'bit': case 'analogReadMilliVolts': return I(32, 1);
+        case 'strtoul': case 'millis': case 'micros': case 'pulseIn': case 'pulseInLong': case 'bit': case 'analogReadMilliVolts': return I(32, 1);
         case 'analogRead': return I(INT, false, 0, env.avr ? 1023 : 65535);
         case 'digitalRead': case 'bitRead': return I(INT, false, 0, 1);
-        case 'map': case 'random': case 'atol': case 'long': case '__i': return I(32);
+        case 'map': case 'random': case 'strtol': case 'atol': case 'long': case '__i': return I(32);
         case 'round': return env.avr ? I(32) : FLOAT;
-        case 'int': case 'atoi': case 'strcmp': case 'strncmp': case 'strcasecmp': case 'toupper': case 'tolower': case '__cc': case '__div': return I(INT);
+        case 'int': case 'atoi': case 'memcmp': case 'sscanf': case 'strcmp': case 'strncmp': case 'strcasecmp': case 'toupper': case 'tolower': case '__cc': case '__div': return I(INT);
         case 'strlen': return I(INT, true, 0, 32767);
         case 'lowByte': case 'highByte': case 'byte': return I(8, 1);
-        case 'word': return I(16, 1);
+        case 'word': case 'makeWord': return I(16, 1);
         case 'char': case '__chr': return CHAR;
-        case 'bool': case 'boolean': case 'isDigit': case 'isAlpha': case 'isAlphaNumeric': case 'isSpace': case 'isUpperCase': case 'isPunct': case 'isHexadecimalDigit': case 'isAscii': case 'isPrintable': case 'isLowerCase': return BOOL;
+        case 'isnan': case 'isinf': case 'isfinite': case 'bool': case 'boolean': case 'isDigit': case 'isAlpha': case 'isAlphaNumeric': case 'isSpace': case 'isUpperCase': case 'isPunct': case 'isHexadecimalDigit': case 'isAscii': case 'isPrintable': case 'isLowerCase': return BOOL;
         case 'String': return STR;
         case 'strtok': case 'strstr': case 'strchr': case 'strrchr': case 'strcpy': case 'strcat': return TEXT;
         case 'min': case 'max': case 'constrain': case 'abs': {
@@ -401,8 +401,8 @@
       if (n.k.i && !n.k.ch && env.isFloatText(n.t)) return N(around('__i(', n.t, ')'), n.k);
       return n;
     };
-    // … + n and … += n on a String
-    const joined = (n) => (n.k && (n.k.s || n.k.c || n.k.ch || (n.k.i && !n.k.bl)) ? n : n.lit ? n : N(around('String(', shown(n).t, ')'), STR));
+    // … + n and … += n on a String (a char stays a character: marked, so charArith doesn't make it a number)
+    const joined = (n) => (n.k && n.k.ch ? N(around('__chr(', n.t, ')'), CHAR) : n.k && (n.k.s || n.k.c || (n.k.i && !n.k.bl)) ? n : n.lit ? n : N(around('String(', shown(n).t, ')'), STR));
 
     // ---- expressions
     function primary() {
@@ -430,7 +430,7 @@
       } else if (t === '(' || t === '[') {
         const parts = group(t === '(' ? ')' : ']');
         const one = t === '(' && parts.length === 1 && parts[0].single ? parts[0] : null;
-        n = N(w + t + parts.map((x) => x.t).join(',') + (t === '(' ? ')' : ']'), one && one.k, { elem: undefined });
+        n = N(w + t + parts.map((x) => x.t).join(',') + (t === '(' ? ')' : ']'), one && one.k, { elem: undefined, at: one && one.at, inner1: one && (one.id || one.elem) });
       } else if (t === '{') { // the {} of an enum class
         n = N(w + '{' + group('}').map((x) => x.t).join(',') + '}');
       } else if (/^[A-Za-z_$]/.test(t)) {
@@ -444,6 +444,17 @@
       } else return fail();
       return postfix(n, tk);
     }
+    // objects with read() and peek() of a serial port or network connection
+    const reader = (id) => (env.vars.has(id) ? /^(SoftwareSerial|WiFiClient)$/.test(env.typeOf(id)) : /^(Serial\d?|Monitor|Wire)$/.test(id));
+    // the functions of a library's class, null when they aren't known
+    const membersOf = (type) => {
+      const c = env.api && /^[A-Z]\w+$/.test(type || '') && env.api[type], cls = c && (c.members || (c.prototype && /^class\b/.test(String(c)) ? c : null));
+      if (!cls) return null;
+      const list = new Set();
+      for (let p = cls.prototype; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) for (const k of Object.getOwnPropertyNames(p)) if (!/^_|^constructor$/.test(k)) list.add(k);
+      for (const m of String(cls).matchAll(/\bthis\.([A-Za-z]\w*)/g)) list.add(m[1]);
+      return list;
+    };
     // [i]  .name  .name(…)  ++ --
     function postfix(n, tk) {
       for (;;) {
@@ -480,15 +491,29 @@
               const near = env.closest(nm.t, list);
               error(nm.p, `'${n.id}' has no member named '${nm.t}'`, near ? `Did you mean '${n.id}.${near}'? (Capital and small letters count.)` : 'This function does not exist, or the simulator does not have it.');
             }
+          } else if (q.t === '.' && n.id && isCall && !n.k && env.vars.has(n.id) && env.vars.get(n.id).size === 1 && env.vars.get(n.id).has('other')) {
+            const type = env.typeOf(n.id), list = membersOf(type);
+            if (list && !list.has(nm.t)) {
+              const near = env.closest(nm.t, list) || [...list].find((x) => x.length > 2 && nm.t.toLowerCase().startsWith(x.toLowerCase()));
+              error(nm.p, `'class ${type}' has no member named '${nm.t}'`, near ? `Did you mean '${n.id}.${near}'? (Capital and small letters count.)` : `This function does not exist, or the simulator does not have it. It has: ${[...list].filter((x) => typeof env.api[type].prototype?.[x] === 'function' || env.api[type].members).slice(0, 14).join(', ')}.`);
+            }
           }
           let text = n.t + q.w + q.t + nm.w + nm.t, k = null;
           if (peek() === '(') {
             const o = toks[i++], parts = group(')');
             for (const x of parts) if (x.single) noVoid(x, nm.p);
-            if (/^print(ln)?$/.test(nm.t) && parts.length && parts[0].single) parts[0] = shown(parts[0]);
+            if (/^print(ln)?$/.test(nm.t) && parts.length && parts[0].single) {
+              const number = parts.length === 2 && isInt(parts[0]);
+              if (number) parts[0] = cc(parts[0]); // print('A', HEX) gives 41
+              parts[0] = shown(parts[0]);
+              if (number && !/^\s*(DEC|HEX|OCT|BIN|10|16|8)\s*$/.test(parts[1].t)) parts[1] = N(around('__base(', parts[1].t, ')')); // print(5, 2) gives 101
+            }
+            if (n.k && n.k.s && /^(substring|indexOf|lastIndexOf)$/.test(nm.t)) text = n.t + q.w + q.t + nm.w + '__' + nm.t;
             text += o.w + '(' + parts.map((x) => x.t).join(',') + ')';
             const r = Object.prototype.hasOwnProperty.call(METHOD, nm.t) ? METHOD[nm.t] : '';
             k = r === 'len' ? I(INT, true, 0, 32767) : r === 'f' ? FLOAT : r === 's' ? STR : r === 'c' ? TEXT : r ? kindT(r) : null;
+            // the byte that was read, as a number (-1: nothing there)
+            if (/^(read|peek)$/.test(nm.t) && !(n.k && n.k.s) && !parts.some((x) => x.t.trim()) && n.id && (reader(n.id))) { text = around('__cc(', text, ')'); k = I(INT, false, -1, 255); }
           }
           n = N(text, k);
         } else if ((q.t === '++' || q.t === '--') && !/\n/.test(q.w)) {
@@ -507,9 +532,32 @@
       const name = tk.t, o = toks[i++];
       const parts = group(')');
       const args = parts.length === 1 && !parts[0].t.trim() ? [] : parts;
-      if (/^mem(set|cpy|move)$/.test(name) && parts.length === 3 && parts[0].k && parts[0].k.arr) { // sizes are in bytes
+      if (/^mem(set|cpy|move|cmp)$/.test(name) && parts.length === 3 && parts[0].k && parts[0].k.arr) { // sizes are in bytes
         const a = parts[0].k, sz = sizeOf(a.arr);
         if (sz) parts.push(N(` ${sz}`), N(` ${env.kcode(a.kind)}`));
+      }
+      // &x passed to a function that stores a value there
+      if (/^(sscanf|strto(l|ul|d))$/.test(name)) args.forEach((x, j) => { if (x.amp) parts[j] = N(`${lead(x.t)}(__v) => { ${x.amp.t.trim()} = __v; }`); });
+      // pgm_read_byte(&table[i]), pgm_read_byte(table + i)
+      if (/^pgm_read_/.test(name) && args.length === 1) {
+        const x = args[0], e = x.amp || x.at;
+        if (e) return N(`${tk.w}${name}(${e.t.trim()})`, /byte/.test(name) ? I(8, true) : /float/.test(name) ? FLOAT : /dword/.test(name) ? I(32, true) : /word/.test(name) && e.k && e.k.i ? I(16, true) : /ptr|word/.test(name) ? TEXT : null);
+      }
+      if (name === '__arr' && parts.length > 1) {
+        const size = /^\s*\[\s*(\d+)/.exec(parts[0].t), init = parts[1].t.trim(), lit = /^\u0003(\d+)\u0003$/.exec(init);
+        if (size && +size[1] && init[0] === '[') {
+          let d = 0, n = 0, full = false;
+          for (const c of init.slice(1, -1)) { if ('([{'.includes(c)) d++; else if (')]}'.includes(c)) d--; if (c === ',' && !d) { n++; full = false; } else if (/\S/.test(c)) full = true; }
+          if (full) n++;
+          if (n > +size[1]) error(tk.p, `too many initializers for an array of ${size[1]}`, `The array has ${size[1]} element${size[1] === '1' ? '' : 's'}, but gets ${n} values. Leave the brackets empty to fit the size to the values:  [] = { … }`);
+        } else if (size && +size[1] && lit && env.lits[+lit[1]][0] === '"') {
+          const n = (env.lits[+lit[1]].slice(1, -1).match(/\\x[0-9a-fA-F]+|\\[0-7]{1,3}|\\[\s\S]|[\s\S]/g) || []).length;
+          if (n + 1 > +size[1]) lenient(tk.p, 'initializer-string for array of chars is too long', `This text needs ${n + 1} characters (one for the end of the text), the array has ${size[1]}.`);
+        }
+      }
+      if (/^bit(Set|Clear|Write|Toggle)$/.test(name) && args.length > 1 && (args[0].id || args[0].elem)) { // changes its first argument
+        const a = args[0], d = a.elem ? a.elem.kind : scoped(a.id) || (env.vars.has(a.id) && env.vars.get(a.id).size === 1 ? [...env.vars.get(a.id)][0] : ''), kc = env.kcode(d);
+        if (kc > 0) return N(`${tk.w}(${a.t.trim()} = __w(__${name}(${parts.map((x) => x.t).join(',')}), ${kc}))`, a.k);
       }
       const text = (nm, ps) => tk.w + nm + o.w + '(' + (ps || parts).map((x) => x.t).join(',') + ')';
       if (name === 'sizeof') return sizeofExpr(tk.w, parts);
@@ -543,11 +591,15 @@
         if (a.single && a.wc && a.wc === norm(c)) return N(text(name, [N(a.raw), parts[1]]), codeT(c));
         return N(text(name), codeT(c), { raw: a.t, wc: norm(c) });
       }
-      if (name === 'String' && parts.length && parts[0].single) { parts[0] = shown(parts[0]); return N(text(name), STR); }
+      if (name === 'String' && parts.length && parts[0].single) {
+        // String(-7, HEX) of an int: the 16 bits of the int
+        if (parts.length === 2 && isInt(parts[0]) && !/^\s*(DEC|10)\s*$/.test(parts[1].t)) { const a = cc(parts[0]), K = promote(a.k); parts[0] = K.i === 16 && a.k.lo < 0 ? N(around('__w(', a.t, ', 3)'), I(16, true)) : a; if (!/^\s*(HEX|OCT|BIN|16|8)\s*$/.test(parts[1].t)) parts[1] = N(around('__base(', parts[1].t, ')')); }
+        parts[0] = shown(parts[0]); return N(text(name), STR); }
       if (name === 'sq' && args.length === 1 && isInt(args[0]) && !args[0].k.ch) {
         const K = promote(args[0].k), m = Math.max(Math.abs(K.lo), Math.abs(K.hi)) ** 2;
         return m > 2 ** 53 ? N(text(name), null) : wrap(text(name), K, 0, m);
       }
+      if (name === '_BV' && args.length === 1 && isInt(args[0])) return wrap(text(name), I(INT), args[0].k.lo >= 0 && args[0].k.hi < INT - 1 ? 1 : -(2 ** 31), 2 ** Math.min(31, Math.max(0, args[0].k.hi)));
       return N(text(name), apiT(name, args));
     }
     function unary() {
@@ -561,7 +613,10 @@
         if (n.elem) return N(`${tk.w}__ix(${n.elem.base.trim()}, ${n.elem.ix.trim()}, ${tk.t === '++' ? 1 : -1}, ${env.kcode(n.elem.kind)}, 0)`, n.k);
         return N(pre + n.t, n.k);
       }
-      if (tk.t === '*' || tk.t === '&') return N(pre + n.t, null);
+      // *a of an array is its first element, *(a + i) is a[i]
+      if (tk.t === '*' && n.id && n.k && n.k.arr && n.k.n === 1) return N(`${tk.w}${n.t.trim()}[0]`, n.k.arr.unknown ? null : n.k.arr.ch ? { ...n.k.arr, el: 1 } : n.k.arr, { elem: n.k.arr.unknown ? null : { base: tk.w + n.t.trim(), ix: '0', kind: n.k.kind } });
+      if (tk.t === '*' && n.at) return { ...n.at, t: tk.w + n.at.t.trim(), elem: n.at.elem && { ...n.at.elem, base: tk.w + n.at.elem.base.trim() } };
+      if (tk.t === '*' || tk.t === '&') return N(pre + n.t, null, tk.t === '&' && (n.id || n.elem || n.inner1) ? { amp: n } : undefined);
       if (tk.t === '!') { n = cc(n); return N(pre + n.t, BOOL); }
       if (!n.k || !(n.k.i || n.k.f)) return N(pre + n.t, null);
       if (n.k.f) return N(pre + n.t, FLOAT);
@@ -601,6 +656,11 @@
       if (op === '+' && ((L.k && L.k.s) || (R.k && R.k.s))) {
         if (L.k && L.k.s) R = joined(R); else L = joined(L);
         return plain(STR);
+      }
+      // array + number: the place of an element (used by *(a + i) and pgm_read_byte(a + i))
+      if (op === '+' && L.id && L.k && L.k.arr && L.k.n === 1 && isInt(R)) {
+        const k = L.k.arr.unknown ? null : L.k.arr, base = L.t.trim(), ix = R.t.trim();
+        return N(L.t + sep + R.t, null, { at: N(`${base}[${ix}]`, k && k.ch ? { ...k, el: 1 } : k, { elem: k && { base, ix, kind: L.k.kind } }) });
       }
       const num = (n) => n.k && (n.k.i || n.k.f);
       if (!num(L) || !num(R)) {
@@ -654,15 +714,20 @@
       if (!tk) return n;
       if (tk.t === '?') {
         i++;
-        const a = expr(), c = toks[i++];
+        let a = expr();
+        const c = toks[i++];
         if (!c || c.t !== ':') return fail();
-        const b = expr(), cond = cc(n);
-        let k = null;
+        let b = expr(), k = null;
+        const cond = cc(n);
+        if (a.k && b.k && isInt(a) && isInt(b)) { // both sides get one type: x ? 'A' : 0 is a number
+          if (!!a.k.ch !== !!b.k.ch) { a = cc(a); b = cc(b); }
+          if (!a.k.ch) { const K = common(a.k, b.k); a = toU(a, K); b = toU(b, K); }
+        }
         if (a.k && b.k) {
           if (a.k.s && b.k.s) k = STR; else if (a.k.c && b.k.c) k = TEXT; else if (a.k.ch && b.k.ch) k = CHAR; else if (a.k.bl && b.k.bl) k = BOOL;
           else if ((a.k.f || a.k.i) && (b.k.f || b.k.i) && !a.k.ch && !b.k.ch) {
             if (a.k.f || b.k.f) k = FLOAT;
-            else { const K = common(a.k, b.k), lo = Math.min(a.k.lo, b.k.lo); k = K.u && lo < 0 ? null : I(K.i, K.u, lo, Math.max(a.k.hi, b.k.hi)); }
+            else { const K = common(a.k, b.k), lo = Math.min(a.k.lo, b.k.lo); k = I(K.i, K.u, lo, Math.max(a.k.hi, b.k.hi)); }
           }
         }
         return N(cond.t + tk.w + '?' + a.t + c.w + ':' + b.t, k);
@@ -673,6 +738,7 @@
         noVoid(r, tk.p);
         const base = n.id || (n.elem && n.elem.base.trim().replace(/\[[\s\S]*$/, ''));
         if (base && isConst(base)) error(tk.p, n.id ? `assignment of read-only variable '${base}'` : `assignment of read-only location '${base}[…]'`, `${base} is const, so its value is fixed. Remove const if the sketch has to change it.`);
+        else if (n.id && !scoped(n.id) && !env.vars.has(n.id) && env.fns.has(n.id)) error(tk.p, `assignment of function '${cname(env.fns.get(n.id)[0].ret)} ${n.id}()'`, `${n.id} is a function, so nothing can be stored in it. Use a variable with another name.`);
         else if (n.id && !scoped(n.id) && env.enums.has(n.id)) error(tk.p, 'lvalue required as left operand of assignment', `${n.id} is a constant of an enum, so it can't be changed.`);
         else if (n.id && n.k && n.k.arr && !n.k.ptr) error(tk.p, `incompatible types in assignment to the array '${n.id}'`, n.k.kind === 'char' ? `Text is copied into a char array with strcpy(${n.id}, …), or use a String.` : `Set one element: ${n.id}[0] = …;  (an array can't be changed as a whole).`);
         else if (n.k && n.k.f && r.k && !r.elem) intoNumber(r, 'float', tk.p);
@@ -713,7 +779,7 @@
       return k;
     }
     function group(close) {
-      const parts = [];
+      const parts = [], begin = i;
       let text = '', count = 0, last = null;
       const flush = () => { parts.push(count === 1 && last ? { ...last, t: text, single: true } : N(text)); text = ''; count = 0; last = null; };
       let nextFn, nextSw = null, params = null;
@@ -753,6 +819,18 @@
         if (t === '=>') { i++; text += w + t; nextFn = null; count += 2; continue; }
         if (t[0] === '\u0004') { // a declaration: name = value
           const nm = toks[i + 1], eq = toks[i + 2];
+          if (close === '}' && tk.p < tail && (globals.has(nm.t) || scoped(nm.t)) && !scopes[scopes.length - 1].has(nm.t)) {
+            // x++; int x = 10;  the first x is the outer one. JavaScript would take both for the new
+            // one, so the new one gets another name up to the end of its block
+            const old = nm.t;
+            let used = false;
+            for (let j = begin; j < i && !used; j++) used = toks[j].t === old && !/^(\.|->)$/.test(toks[j - 1].t);
+            if (used) {
+              const name = env.rename(old);
+              for (let j = i, d = 0; j < toks.length && d >= 0; j++) { const x = toks[j].t; if (x === old && !/^(\.|->)$/.test(toks[j - 1].t)) toks[j].t = name; else if (x && '([{'.includes(x)) d++; else if (x && ')]}'.includes(x)) d--; }
+            }
+          }
+          if (env.noSize.has(nm.t.replace(/__s\d+$/, '')) && eq && /^__arr\(\[0\],null/.test(toks.slice(i + 3, i + 10).map((x) => x.t).join(''))) error(nm.p, depth > 0 ? `storage size of '${nm.t}' isn't known` : `array size missing in '${nm.t}'`, `Write the number of elements in the brackets:  ${nm.t}[10]`);
           i += 2;
           text += w + nm.w + nm.t; count += 2; // (int x = …: its value was already converted)
           const d = t.slice(1, -1), sc = scopes[scopes.length - 1];

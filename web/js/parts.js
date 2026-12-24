@@ -114,7 +114,7 @@
       if (c.state.burnt) return { burnt: true };
       const e = c.els[0];
       if (!e) return {};
-      if (e.i > 0.03) {
+      if (e.i > 0.03 && !c.settling) {
         c.state.burnt = true;
         // the resistor for about 15 mA is (supply − LED voltage) / 15 mA, as a standard (E12) value
         const col = LEDC[c.props.color] || LEDC.red, r = (v) => { const x = (v - col.vf) / 0.015, d = 10 ** Math.floor(Math.log10(x * 0.95)); return Math.round(d * [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2, 10].find((m) => m * d >= x * 0.95)); };
@@ -170,7 +170,7 @@
       if (c.state.burnt) return { burnt: true };
       const out = {};
       for (const e of c.els) {
-        if (e.i > 0.035) { c.state.burnt = true; c.warn(`${c.name} burned out (${Math.round(e.i * 1000)} mA on ${e.tag}). Use a resistor on each color pin.`); return { burnt: true }; }
+        if (e.i > 0.035 && !c.settling) { c.state.burnt = true; c.warn(`${c.name} burned out (${Math.round(e.i * 1000)} mA on ${e.tag}). Use a resistor on each color pin.`); return { burnt: true }; }
         out[e.tag] = +ledBrightness(e.i).toFixed(2);
       }
       return out;
@@ -685,7 +685,7 @@
   [['v--', '−1'], ['v-', '−.1'], ['v+', '+.1'], ['v++', '+1']].forEach(([a, t], k) => PSBTN.push({ a, x: -32 + k * 15.25, y: -52, w: 14, h: 11, t }));
   PSBTN.push({ a: 'i+', x: 34, y: -88, w: 28, h: 12, t: 'I +' }, { a: 'i-', x: 34, y: -73, w: 28, h: 12, t: 'I −' });
   WB.defPart('psu', {
-    label: 'DC power supply', category: 'Instruments', prefix: 'PS', dynamic: true, refPin: '-', interact: 'panel',
+    label: 'DC power supply', category: 'Instruments', limits: true, prefix: 'PS', dynamic: true, refPin: '-', interact: 'panel',
     defaults: { volts: 5, ilimit: 1 },
     pins: () => [{ id: '+', label: '+ output (red)', x: 0, y: 0, kind: 'pwr' }, { id: '-', label: '− output (black)', x: 30, y: 0, kind: 'gnd' }],
     bbox: () => [-40, -96, 110, 102],

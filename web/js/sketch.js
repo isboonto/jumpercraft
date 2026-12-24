@@ -20,7 +20,7 @@
   const countNL = WB.countNL;
 
   function protect(src) {
-    const lits = [];
+    const lits = [], open = []; // open: comments and texts that are never closed
     let pendingNL = 0;
     let out = '', i = 0;
     const n = src.length;
@@ -28,8 +28,10 @@
       const c = src[i], d = src[i + 1];
       if (c === '/' && d === '/') { while (i < n && src[i] !== '\n') i++; continue; }
       if (c === '/' && d === '*') {
+        const start = i;
         i += 2;
         while (i < n && !(src[i] === '*' && src[i + 1] === '/')) { if (src[i] === '\n') out += '\n'; i++; }
+        if (i >= n) open.push({ line: countNL(src.slice(0, start)) + 1, comment: true });
         i += 2; out += ' '; continue;
       }
       // raw string literal R"delim( … )delim" (web pages in ESP32 sketches): becomes an ordinary
@@ -50,7 +52,7 @@
         let j = i + 1;
         while (j < n && src[j] !== c && src[j] !== '\n') { if (src[j] === '\\') j++; j++; }
         let lit = src.slice(i, j + (src[j] === c ? 1 : 0));
-        if (src[j] !== c) lit += c;
+        if (src[j] !== c) { lit += c; open.push({ line: countNL(src.slice(0, i)) + 1, quote: c, lit: lits.length }); }
         lits.push(lit);
         out += '\u0003' + (lits.length - 1) + '\u0003';
         i = src[j] === c ? j + 1 : j;
@@ -60,7 +62,7 @@
       if (pendingNL && (c === ';' || c === '{' || c === '}')) { out += '\n'.repeat(pendingNL); pendingNL = 0; }
     }
     if (pendingNL) out += '\n'.repeat(pendingNL);
-    return { code: out, lits };
+    return { code: out, lits, open };
   }
 
   // Names declared by the sketch (variables, parameters, functions, #defines), collected while translating.
@@ -71,6 +73,7 @@
   let TYPES = {};          // variable name -> its C++ type, for the debugger's list of variables
   let VARS = new Map();    // variable name -> Set of its types in the sketch, for ctypes.js ("int", "A1:u8" = array, "P:int" = array parameter)
   let ENUMS = new Set();   // enum constants
+  let NOSIZE = new Set();  // arrays declared with [] and no values
   let DYN = new Set();     // names that are a char in one place and an integer in another
   let REFFNS = new Map();  // user functions with reference parameters (int &x): name -> { idx, names }
 
@@ -111,6 +114,43 @@
   // ------------------------------------------------------------------
   const OPEN = { '(': ')', '[': ']', '{': '}' };
   const CLOSE = { ')': '(', ']': '[', '}': '{' };
+  const TYPE_LINE = new RegExp('^' + QUAL + TYPE_ALT + MORE + '$');
+  // Mistakes that JavaScript would only call "Unexpected number" or "Unexpected identifier"
+  const C_TYPES = 'void|bool|boolean|char|short|int|long|float|double|byte|word|unsigned|signed|String|size_t|u?int(?:8|16|32|64)_t';
+  const C_WORDS = 'if|else|for|while|do|switch|case|default|break|continue|return|goto|new|delete|class|struct|union|enum|template|typename|operator|namespace|public|private|protected|friend|virtual|throw|try|catch|sizeof|static|const|volatile|true|false|this';
+  function checkTokens(code) {
+    const errs = [], T = '(?:' + C_TYPES + ')';
+    const isType = (w) => new RegExp('^' + T + '$').test(w) || CLASSES.includes(w) || /^(const|static|volatile|constexpr|inline|extern|register|mutable|auto|typedef|PROGMEM|\w+_ATTR)$/.test(w);
+    const what = (t) => (t[0] === '\u0003' ? 'string constant' : 'numeric constant');
+    code.split('\n').forEach((L, i) => {
+      if (/^\s*#/.test(L)) return;
+      const n0 = errs.length, err = (m, h) => { if (errs.length === n0) errs.push(new CompileError(i + 1, m, h)); };
+      let m;
+      // 3.5.2 and 2nd
+      if ((m = /(?<![\w.])(\d+\.\d*\.\d[\w.]*)/.exec(L))) err(`too many decimal points in number '${m[1]}'`, 'A number has one decimal point at most.');
+      for (const w of L.matchAll(/(?<![\w.$\u0003])\d\w*/g)) {
+        const t = w[0], next = L[w.index + t.length];
+        if (/^(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)([uU]?[lL]{0,2}|[lL]{1,2}[uU]?)$/.test(t) || /^\d+[eE](\d+[fFlL]?)?$/.test(t) || next === '\u0003' || (next === '.' && /^\d+$/.test(t))) continue;
+        err(`'${t}' is not a number`, 'A number has only digits, and a name must start with a letter: motor2 instead of 2motor.');
+      }
+      // int for = 3;  int int = 3;
+      if ((m = new RegExp('(?:^|[;{}(])\\s*(?:(?:const|static|volatile)\\s+)*' + T + '(?:\\s+' + T + ')*\\s+(' + C_WORDS + ')\\s*(=(?!=)|[;,\\[])').exec(L))
+        || (m = new RegExp('(?:^|[;{}])\\s*(?:(?:const|static|volatile)\\s+)*(?:' + T + '\\s+)*(void|bool|char|short|int|long|float|double|unsigned|signed)\\s*(=(?!=)|\\[)').exec(L))) err(`expected unqualified-id before '${m[2]}' token`, `${m[1]} is a word of the C++ language, so a variable can't have this name. Choose another one.`);
+      // float x = 3,5;
+      if ((m = new RegExp('(?:^|[;{}])\\s*(?:(?:const|static|volatile)\\s+)*' + T + '(?:\\s+' + T + ')*\\s+[A-Za-z_]\\w*\\s*=\\s*(-?\\d+)\\s*,\\s*(\\d+)\\s*[;,]').exec(L))) err('expected unqualified-id before numeric constant', `A decimal number is written with a point:  ${m[1]}.${m[2]}`);
+      // int a = 5 int b = 6;
+      if ((m = new RegExp('(?:(?<![\\w.])\\d[\\w.]*|\\u0003\\d+\\u0003|[=+*/%<>,-]\\s*([A-Za-z_]\\w*))[ \\t]+(' + T + ')\\s+[A-Za-z_]\\w*').exec(L)) && !(m[1] && (isType(m[1]) || KEYWORDS.has(m[1])))) err(`expected ',' or ';' before '${m[2]}'`, 'A semicolon is missing between the two statements.');
+      // delay 1000;  Serial.println "hello";
+      for (const w of L.matchAll(/(?<![\w$\u0003])([A-Za-z_][\w.]*)[ \t]+(\d[\w.]*|\u0003\d+\u0003)/g)) {
+        if (KEYWORDS.has(w[1]) || /^(throw|extern|and|or|not|asm|__asm__)$/.test(w[1])) continue;
+        if (isType(w[1])) err(`expected unqualified-id before ${what(w[2])}`, 'The name of a variable is missing here (a name starts with a letter).');
+        else err(`expected ';' before ${what(w[2])}`, `The parentheses are missing:  ${w[1]}(…);`);
+      }
+      // void setup() delay(1);
+      if ((m = /^\s*void\s+([A-Za-z_]\w*)\s*\([^()]*\)[ \t]*([A-Za-z_]\w*)/.exec(L)) && !/^(const|override|noexcept|final|__attribute__)$/.test(m[2])) { err(`expected initializer before '${m[2]}'`, `The code of ${m[1]}() has to be between curly braces:  void ${m[1]}() { … }`); errs.noBody = (errs.noBody || []).concat(m[1]); }
+    });
+    return errs;
+  }
   function checkStructure(code) {
     const lines = code.split('\n');
     const stack = []; // {ch, line, init}
@@ -122,8 +162,13 @@
         const ch = L[k];
         if (/[A-Za-z_]/.test(ch)) { const w = L.slice(k).match(/^[A-Za-z_]\w*/)[0]; lastWord = w; lastSig = w[w.length - 1]; k += w.length - 1; continue; }
         if (OPEN[ch]) {
+          // if (x == 1 {  — the condition's ) is missing (not: a lambda or a list in the brackets)
+          const at = ch === '{' && stack.length && stack[stack.length - 1];
+          if (at && at.ch === '(' && stack.some((q) => q.cond) && !L.includes('->') && (at.cond ? /[\w)\]\u0003+-]/ : /[\w\u0003]/).test(lastSig)) {
+            return new CompileError(li + 1, "expected ')' before '{' token", at.line !== li + 1 ? `The '(' opened on line ${at.line} is never closed.` : "A '(' on this line is never closed: every ( needs its ).");
+          }
           const init = ch === '{' && (lastSig === '=' || ((lastSig === ',' || lastSig === '{') && stack.length && stack[stack.length - 1].init));
-          stack.push({ ch, line: li + 1, init, isFor: ch === '(' && lastWord === 'for' && /[A-Za-z_]/.test(lastSig) });
+          stack.push({ ch, line: li + 1, init, isFor: ch === '(' && lastWord === 'for' && /[A-Za-z_]/.test(lastSig), cond: ch === '(' && /^(if|for|while|switch)$/.test(lastWord) && /[A-Za-z_]/.test(lastSig) });
         } else if (ch === ';' && stack.length && stack[stack.length - 1].ch === '(' && !stack[stack.length - 1].isFor) {
           const ol = stack[stack.length - 1].line;
           return new CompileError(li + 1, "expected ')' before ';'", ol !== li + 1 ? `The '(' opened on line ${ol} is never closed.` : `A '(' on this line is never closed.`);
@@ -157,6 +202,8 @@
       if ('([=+-*/%<>&|!?^~.'.includes(c)) continue;
       const n = nextLine(i);
       if (n.startsWith('{') || /^([.)?:+\-*/%&|=<>^,\]]|&&|\|\|)/.test(n)) continue;
+      if (/[A-Za-z_]\w*$/.test(t) && n.startsWith('(')) continue; // void setup ⏎ ()
+      if (TYPE_LINE.test(t) && /^[A-Za-z_]/.test(n)) continue; // void ⏎ setup()
       if (/^(\}\s*)?(else|do)$/.test(t)) continue;
       if (/^(\}\s*)?(else\s+)?(if|for|while|switch)\s*\(.*\)$/.test(t)) continue;
       const nextTok = (n.match(/^[A-Za-z_]\w*|^\S/) || [''])[0];
@@ -283,8 +330,8 @@
   const FORBIDDEN_MEMBERS = /\.\s*(constructor|prototype|__proto__|__defineGetter__|__defineSetter__|__lookupGetter__|__lookupSetter__|caller|callee)\b/;
   function checkSafety(code) {
     const lineOf = (i) => WB.countNL(code.slice(0, i)) + 1;
-    let m = /(?<![\w$])(__\w*|this|globalThis|window|self|document|eval|Function|Object|Reflect|Proxy|import)\b/.exec(code);
-    if (m && !/^(this)$/.test(m[1])) return new CompileError(lineOf(m.index), `'${m[1]}' is not allowed in a sketch`, m[1].startsWith('__') ? 'Names starting with two underscores are reserved — rename it.' : 'This name is reserved by the simulator — rename it.');
+    let m = /(?<![\w$])(__\w*|this)\b/.exec(code);
+    if (m && !/^(this)$/.test(m[1])) return new CompileError(lineOf(m.index), `'${m[1]}' is not allowed in a sketch`, 'Names starting with two underscores are reserved — rename it.');
     if (m) return new CompileError(lineOf(m.index), "'this' is not supported in the simulator", 'Use the variable or object name directly.');
     m = FORBIDDEN_MEMBERS.exec(code);
     if (m) return new CompileError(lineOf(m.index), `'.${m[1]}' is not allowed in a sketch`, 'This is not part of Arduino C++.');
@@ -301,7 +348,7 @@
       if (known.has(name) || JS_WORDS.has(name) || name.startsWith('__') || seen.has(name)) continue;
       seen.add(name);
       const line = WB.countNL(code.slice(0, m.index)) + 1;
-      let best = null, bd = 3;
+      let best = null, bd = name.length < 3 ? 1 : 3; // (for a short name every other short name is "near")
       for (const k of known) {
         if (k.startsWith('__') || Math.abs(k.length - name.length) > 2) continue;
         const dd = editDistance(name, k);
@@ -407,7 +454,7 @@
           : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})`
           : type === 'String' && !dims.length && !isLit ? `String(${v})` : v;
       } else if (ctor !== undefined) val = isClass ? `new ${type}(${ctor})` : `(${ctor})`;
-      else if (dims.length) val = `__arr([${dims.join(',')}], null${type === 'char' && !ptr ? ', 1' : ''})`;
+      else if (dims.length) { if (/^\[\s*\]/.test(dimsRaw)) NOSIZE.add(name); val = `__arr([${dims.join(',')}], null${type === 'char' && !ptr ? ', 1' : ''})`; }
       else if (isClass) val = `new ${type}()`;
       else if (type === 'String') val = '""';
       else val = '0';
@@ -643,6 +690,16 @@
 
   // Serial.print(x) / lcd.print(x) / String(x) of a float or double prints 2 decimals, also when the
   // value happens to be whole (sqrt(16.0) -> 4.00): the argument is marked with __fl().
+  // (what is inside int(…), __div(…) and so on doesn't count: 7 / 2 * 2.0 is a float, int(2.9) + 1 isn't)
+  function withoutInts(s) {
+    const re = /(?<![\w.$])(?:int|long|byte|word|char|bool|__div|__i|__w|__cc)\s*\(/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(s))) {
+      out += s.slice(last, m.index) + '0';
+      last = re.lastIndex = matchClose(s, re.lastIndex - 1);
+    }
+    return out + s.slice(last);
+  }
   function floatPrints(code) {
     const re = /(\.(?:print|println)|(?<![\w.$])String)\s*\(/g;
     const edits = [];
@@ -650,7 +707,7 @@
     while ((m = re.exec(code))) {
       const open = re.lastIndex - 1, close = matchClose(code, open);
       const first = splitTop(code.slice(open + 1, close - 1), ',')[0];
-      if (!first.trim() || /^\s*(?:int|long|byte|word|char|bool|String|__div|__i|__w|__cc)\s*\(/.test(first) || !isFloatOperand(first)) continue;
+      if (!first.trim() || /^\s*String\s*\(/.test(first) || !isFloatOperand(withoutInts(first))) continue;
       edits.push([open + 1, open + 1 + first.length]);
     }
     return wrapRanges(code, edits, '__fl(', ')');
@@ -760,7 +817,7 @@
   // (a float literal, a float/double variable or parameter, a float cast or a maths function).
   // __div truncates when both values are whole numbers at run time.
   // ------------------------------------------------------------------
-  const FLOAT_FNS = ['sqrt', 'pow', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'log', 'log10', 'fmod', 'fabs', 'degrees', 'radians', 'float', 'double', 'toFloat', 'toDouble', 'parseFloat'];
+  const FLOAT_FNS = ['sqrt', 'pow', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'log', 'log10', 'cbrt', 'hypot', 'sinh', 'cosh', 'tanh', 'strtod', 'fmod', 'fabs', 'degrees', 'radians', 'float', 'double', 'toFloat', 'toDouble', 'parseFloat'];
   const FLOAT_CONSTS = ['PI', 'HALF_PI', 'TWO_PI', 'DEG_TO_RAD', 'RAD_TO_DEG', 'EULER'];
   function isFloatOperand(s) {
     if (/(^|[^\w.$])(\d+\.\d*|\.\d+|\d+[eE][-+]?\d+)/.test(s)) return true;
@@ -907,9 +964,10 @@
     REFFNS = new Map();
     VARS = new Map();
     ENUMS = new Set();
+    NOSIZE = new Set();
     DYN = new Set();
     TYPES = {};
-    let { code, lits } = protect(src.replace(/\r\n?/g, '\n'));
+    let { code, lits, open } = protect(src.replace(/\r\n?/g, '\n'));
 
     // #include lines, then Arduino-style structure checks (brackets, semicolons)
     // Independent problems are all reported (as the Arduino IDE lists several errors); a later
@@ -920,18 +978,25 @@
       all[0].all = all;
       return { error: all[0], errors: all };
     };
+    const cut = open.find((o) => o.comment);
+    if (cut) return fail([new CompileError(cut.line, 'unterminated comment', 'The /* on this line starts a comment that never ends, so the rest of the sketch belongs to it. Add */ where the comment ends.')]);
     const pre = WB.CTypes.preprocess(code, opts.board, lits); // #define, #if … #else … #endif
     preErrs = pre.errors.map((e) => new CompileError(e.line, e.message, e.hint));
     if (pre.errors.some((e) => !e.soft)) return fail([]);
     code = pre.code;
+    // (a single ' in a part that #if switches off, or in an #error line, is no mistake)
+    const texts = open.filter((o) => o.quote && code.includes('\u0003' + o.lit + '\u0003')).map((o) => new CompileError(o.line, `missing terminating ${o.quote} character`, `The text that starts with ${o.quote} on this line has no closing ${o.quote}.`));
+    if (texts.length) return fail(texts);
     for (const n of pre.names) DECLARED.add(n);
+    const words = checkTokens(code);
     const early = [].concat(checkIncludes(code, lits, opts.board) || [], checkStructure(code) || []);
+    for (const e of words) if (!early.some((x) => x.line === e.line)) early.push(e);
     // a missing setup() / loop() is reported along with them (found from the function headers;
     // the full translation that collects user functions only runs on code without these errors)
     const hasCode = /\S/.test(code); // comments are already removed here
     const needMain = (board) => board || hasCode;
     if (early.length) {
-      const fns = new Set();
+      const fns = new Set(words.noBody);
       const hdr = /\b[A-Za-z_]\w*[\s*&]+([A-Za-z_]\w*)\s*\([^()]*\)\s*\{/g;
       let mm;
       while ((mm = hdr.exec(code))) if (!KEYWORDS.has(mm[1])) fns.add(mm[1]);
@@ -940,10 +1005,16 @@
     const safeErr = checkSafety(code);
     if (safeErr) return fail([safeErr]);
 
-    // names that are ordinary in C++ but reserved in JavaScript: String in;  int var;
-    code = code.replace(/(?<![\w.$\u0003])(?:in|let|var|of|function|typeof|instanceof|export|super|with|yield|await|async|debugger|arguments|null|undefined|extends)(?![\w$])/g, '$&__j');
+    // names that are ordinary in C++ but reserved in JavaScript: String in;  int var;  and names that
+    // lead out of the simulator (window, document …): with __j added they are only the sketch's own
+    code = code.replace(/(?<![\w.$\u0003])(?:in|let|var|of|function|typeof|instanceof|export|super|with|yield|await|async|debugger|arguments|null|undefined|extends|globalThis|window|self|document|eval|Function|Object|Reflect|Proxy|import)(?![\w$])/g, '$&__j');
     code = code.replace(/^[ \t]*#[^\n]*/gm, (t) => { libs.push(t.trim()); return ''; }); // only #include lines are left
     code = convertTypedefs(code);
+    // const char *const x  /  char const *x  /  int const x: the const where the next steps expect it
+    code = code.replace(/\*[ \t]*const\b(?=\s*[A-Za-z_,)])/g, '*');
+    code = code.replace(new RegExp('(?<![\\w.$])(' + BASE_TYPES.join('|') + ')[ \\t]+const\\b(?=[ \\t]*[*&A-Za-z_])', 'g'), 'const $1');
+    // sizeof a, sizeof a[0], sizeof(*a)
+    code = code.replace(/\bsizeof[ \t]+([A-Za-z_]\w*(?:\[[^\]]*\])*)/g, 'sizeof($1)').replace(/\bsizeof(\s*\(\s*|[ \t]*)\*\s*([A-Za-z_]\w*)(\s*\))?/g, (m, a, n, b) => (a.includes('(') === !!b ? `sizeof(${n}[0])` : m));
     // FreeRTOS (ESP32): xTaskCreate(…, &handle) stores the new task in the handle
     code = code.replace(/\b(?:TaskHandle_t|SemaphoreHandle_t|QueueHandle_t)\b(?=\s+[A-Za-z_])/g, 'auto').replace(/\b(?:TickType_t|BaseType_t|UBaseType_t)\b/g, (t) => (t === 'BaseType_t' ? 'int' : 'uint32_t'));
 
@@ -1031,6 +1102,7 @@
     const fnRet = new Map();     // user function -> the type it returns
     const fnParams = new Map();  // user function -> its definitions [{ js, params, min, ret }] (more than one: overloaded)
     const fnRe = new RegExp('(^|[;{}\\n])([ \\t]*)' + QUAL + TYPE_ALT + MORE + '(?:\\s*[*&]+\\s*|\\s+)([A-Za-z_]\\w*)\\s*\\(([^()]*)\\)(\\s*)([{;])', 'g');
+    const KNOWN = new Set(apiNames); // (a class of a library as an unnamed parameter)
     const dupErrs = [], code0 = code, protoDefs = new Map();
     code = code.replace(fnRe, (m, pre, ind, name, params, ws, end, off) => {
       if (KEYWORDS.has(name)) return m;
@@ -1045,6 +1117,11 @@
       const pdef = protoDefs.get(name);
       if (pdef && pdef.length === splitTop(params, ',').length) params = splitTop(params, ',').map((q, i) => (pdef[i] !== undefined && !q.includes('=') ? q + ' =' + pdef[i] : q)).join(',');
       const plist = params.trim() && params.trim() !== 'void' ? splitTop(params, ',') : [];
+      const here = countNL(code0.slice(0, off + pre.length)) + 1;
+      for (const q of plist) {
+        const w = /^\s*&?\s*([A-Za-z_]\w*)\s*(?:\[\s*\]\s*)?(?:=[\s\S]*)?$/.exec(q);
+        if (w && !new RegExp('^' + QUAL + TYPE_ALT).test(w[1]) && !KNOWN.has(w[1])) dupErrs.push(new CompileError(here, `'${w[1].replace(/__j$/, '')}' was not declared in this scope`, `Every parameter needs a type:  ${name}(int ${w[1].replace(/__j$/, '')})`));
+      }
       const pdesc = plist.map((q) => {
         const d = q.split('=')[0], nm = d.replace(/\[[^\]]*\]/g, '').match(/([A-Za-z_]\w*)\s*$/);
         const words = (nm ? d.slice(0, nm.index) : d).replace(/[&*]/g, ' ').split(/\s+/).filter(Boolean);
@@ -1053,6 +1130,7 @@
       const head = m.slice(pre.length + ind.length, m.indexOf('(', pre.length + ind.length));
       const rwords = head.slice(0, head.lastIndexOf(name)).replace(/[&*]/g, ' ').split(/\s+/).filter(Boolean);
       const ret = typeDesc(rwords, 0, /\*/.test(head));
+      if ((name === 'setup' || name === 'loop') && ret !== 'void') dupErrs.push(new CompileError(here, `ambiguating new declaration of '${head.trim().replace(/\s+/g, ' ')}()'`, `${name}() gives nothing back, so it has to be written  void ${name}()`));
       // the same name with other parameters (overloading): each definition gets a name of its own
       const same = fnParams.get(name) || [], sig = pdesc.join(',');
       const cname = name;
@@ -1083,6 +1161,7 @@
     code = intAssignments(pd.code + ' \u0005' + pd.hoisted.join(' '), pd.ints);
     code = incDec(code, pd.ints);
 
+    code = code.replace(/(?<=[;{}]\s*)\(\s*void\s*\)(?=\s*[A-Za-z_])/g, ''); // (void)x; only says that x isn't used
     // C-style casts: (int)x, (float)(a+b), (unsigned long)y
     code = code.replace(new RegExp('\\(\\s*' + QUAL + TYPE_ALT + MORE + '\\s*\\*+\\s*\\)(?=\\s*[\\w(&\\u0003])', 'g'), ''); // pointer casts: (void *)x
     code = convertCasts(code);
@@ -1097,6 +1176,16 @@
         error: (line, message, hint) => { if (!typeErrs.some((e) => e.line === line && e.message === message)) typeErrs.push(new CompileError(line, message.replace(/__(?:[so]\d+|j)\b/g, ''), (hint || '').replace(/__(?:[so]\d+|j)\b/g, ''))); },
         closest: (name, list) => { let best = null, bd = 3; for (const k of list) { const dd = editDistance(name, k); if (dd < bd) { bd = dd; best = k; } } return best; },
         avr: !!(opts.board && opts.board.avr),
+        typeOf: (n) => TYPES[n], noSize: NOSIZE,
+        rename: (n) => {
+          let k = 1;
+          while (DECLARED.has(n + '__s9' + k)) k++;
+          const name = n + '__s9' + k;
+          DECLARED.add(name); TYPES[name] = TYPES[n];
+          for (const set of [FLOATS, CHARS, STRINGS]) if (set.has(n)) set.add(name);
+          if (pd.ints.has(n)) pd.ints.set(name, pd.ints.get(n));
+          return name;
+        },
         isFloatText: isFloatOperand,
         kcode: (k) => KCODE[k] || (k === 'char' ? 0 : -1),
         warn: (line, message) => { if (!warnings.some((w) => w.line === line)) warnings.push({ line, message }); },
@@ -1110,7 +1199,7 @@
     code = refParams(code, pd.ints);
 
     // bitSet(x, n) & friends modify their first argument
-    code = code.replace(/\b(bitSet|bitClear|bitWrite)\s*\(\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])*)\s*,/g, (m, f, v) => `${v} = __${f}(${v},`);
+    code = code.replace(/\b(bitSet|bitClear|bitWrite|bitToggle)\s*\(\s*([A-Za-z_][\w.]*(?:\[[^\]]*\])*)\s*,/g, (m, f, v) => `${v} = __${f}(${v},`);
 
     code = code
       .replace(/\.length\s*\(\s*\)/g, '.length')
@@ -1118,7 +1207,7 @@
       .replace(/\b(?:NULL|nullptr)\b/g, 'null')
       .replace(/\bPROGMEM\b/g, '')
       .replace(/\b(0[xX][0-9a-fA-F]+|\d+)(?:[uU][lL]{0,2}|[lL]{1,2}[uU]?)\b/g, '$1')
-      .replace(/\b(\d+\.\d*|\.\d+)[fF]\b/g, '$1')
+      .replace(/(?<![\w.$])(\d+\.\d*(?:[eE][-+]?\d+)?|\.\d+(?:[eE][-+]?\d+)?|\d+[eE][-+]?\d+)[fFlL]\b/g, '$1')
       .replace(/\bB([01]{1,8})\b/g, '0b$1')
       .replace(/(\bxTaskCreate(?:PinnedToCore)?\s*\([^;]*?,\s*)&\s*([A-Za-z_]\w*)(?=\s*[,)])/g, '$1(__v) => { $2 = __v; }')
       .replace(/([(,=]\s*)&(?=[A-Za-z_])/g, '$1');

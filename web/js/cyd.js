@@ -642,7 +642,7 @@
       clear() { if (!this.m || this.ro) return false; this.m.clear(); return true; }
       freeEntries() { return 500; }
       getString(k, d) { return this._get(k, d === undefined ? '' : d); }
-      putString(k, v) { return this._put(k, WB.rtFmt.fmtNum(v), String(v).length); }
+      putString(k, v) { return this._put(k, WB.rtFmt.fmtNum(v, undefined, true), String(v).length); }
     };
     for (const [t, kind, size] of [['Char', 2, 1], ['UChar', 1, 1], ['Short', 4, 2], ['UShort', 3, 2], ['Int', 8, 4], ['UInt', 7, 4], ['Long', 8, 4], ['ULong', 7, 4], ['Long64', 9, 8], ['ULong64', 9, 8], ['Float', 0, 4], ['Double', 0, 8], ['Bool', 10, 1]]) {
       api.Preferences.prototype['put' + t] = function (k, v) { return this._put(k, kind ? api.__w(v, kind) : Number(v), size); };

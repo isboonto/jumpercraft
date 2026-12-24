@@ -280,7 +280,7 @@
       if (c.state.burnt) return { burnt: true };
       const e = c.els[0];
       const pw = e ? (e.i2 || e.i * e.i) * 40 : 0;
-      if (pw > 4) { c.state.burnt = true; c.warn(`${c.name} burned out (${pw.toFixed(1)} W). It is rated 6 V / 0.9 W.`); return { burnt: true }; }
+      if (pw > 4 && !c.settling) { c.state.burnt = true; c.warn(`${c.name} burned out (${pw.toFixed(1)} W). It is rated 6 V / 0.9 W.`); return { burnt: true }; }
       return { b: +clamp(Math.sqrt(pw / 0.9), 0, 1).toFixed(2) };
     },
     render(p, v) {
@@ -1214,7 +1214,7 @@
   };
   const fmtSec = (t) => (t < 1 ? +(t * 1000).toPrecision(3) + ' ms' : +t.toPrecision(3) + ' s');
   WB.defPart('psu2', {
-    label: 'Dual power supply', category: 'Instruments', prefix: 'PS', dynamic: true, refPin: '1-', interact: 'panel',
+    label: 'Dual power supply', category: 'Instruments', limits: true, prefix: 'PS', dynamic: true, refPin: '1-', interact: 'panel',
     defaults: { v1: 12, i1: 0.5, v2: 5, i2: 0.5, mode: 'indep', sw1: 'off', lo1: 0, per1: 1, sw2: 'off', lo2: 0, per2: 1 },
     pins: () => [
       { id: '1+', label: 'CH1 + (red)', x: 0, y: 0, kind: 'pwr' }, { id: '1-', label: 'CH1 − (black)', x: 20, y: 0, kind: 'gnd' },

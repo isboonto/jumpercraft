@@ -386,7 +386,8 @@
       const w = window(app, p);
       if (!el || !w) return;
       const nOpen = (() => { const topo = app.getTopo(), k = topo.nodeOf.get(p.id + ':N'); return k === undefined || !(topo.nets[k] && topo.nets[k].length > 1); })();
-      const out = (k) => w.v['L' + k + 'o'], cur = (k) => w.v['L' + k + 'i'].map((x, j) => (x - out(k)[j]) / SHUNT);
+      const out = (k) => w.v['L' + k + 'o'];
+      const amps = [1, 2, 3].map((k) => w.v['L' + k + 'i'].map((x, j) => (x - out(k)[j]) / SHUNT)), cur = (k) => amps[k - 1]; // (once per frame: used for every sample below)
       // phase voltages: to N, or to the virtual star point of the three lines (3-wire system)
       const ref = nOpen ? out(1).map((x, j) => (x + out(2)[j] + out(3)[j]) / 3) : w.v.N;
       const ph = [1, 2, 3].map((k) => power(w.t, out(k).map((x, j) => x - ref[j]), cur(k), w.f));
