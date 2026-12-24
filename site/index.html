@@ -39,7 +39,7 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="news" href="#new"><b>New in 1.4.4</b> Power supplies protect your LEDs, and more sketches just run →</a>
+    <a class="news" href="#new"><b>New in 1.5</b> See the numbers your sketch prints as a graph →</a>
     <p class="eyebrow">Free · open source · works offline</p>
     <h1>Build circuits. Run Arduino code.<br><span class="hl">Measure everything.</span></h1>
     <p class="lead">JumperCraft is a breadboard designer and electronics simulator made for teaching. Wire up an Arduino on a virtual breadboard, upload a real sketch, and watch it on a multimeter and an oscilloscope — no hardware, no account, nothing to install.</p>
@@ -71,16 +71,37 @@
     <div><b>90 parts</b><span>LEDs, sensors, motors, displays, ICs, op-amps…</span></div>
     <div><b>14 boards</b><span>Arduino UNO Q, R4, R3, Nano, Mega, ESP32, ESP32-S3, ESP32-C3, Raspberry Pi Pico</span></div>
     <div><b>10+ instruments</b><span>Multimeter, scopes, logic analyzer, Bode plotter…</span></div>
-    <div><b>53 examples</b><span>Ready-made circuits to open and explore</span></div>
+    <div><b>56 examples</b><span>Ready-made circuits to open and explore</span></div>
   </div>
 </section>
 
 <section id="new" class="cards new">
   <div class="wrap">
-    <h2 class="center">New in JumperCraft 1.4</h2>
+    <h2 class="center">New in JumperCraft 1.5</h2>
     <article class="row new-row">
       <div class="text">
-        <p class="tag">Simulated Wi-Fi</p>
+        <p class="tag">Serial Monitor graph</p>
+        <h3>Print numbers, see curves</h3>
+        <p>Press <b>Graph</b> in the Serial Monitor, and the numbers your sketch prints become lines, as in the Arduino IDE's Serial Plotter. Watch a capacitor charge, a sensor react or a control loop settle.</p>
+        <ul>
+          <li>Up to 8 lines, with the names your sketch prints: <code>pin:3.3,capacitor:2.1</code>.</li>
+          <li>Point at the graph to read the values; click a name to hide its line.</li>
+          <li>The printed text stays below the graph.</li>
+        </ul>
+        <p class="fine">Works with every board, in the browser and in the Windows app.</p>
+      </div>
+      <figure class="shot"><img src="img/graph.webp" width="1600" height="1000" loading="lazy" alt="An Arduino UNO Q charges and discharges a capacitor on a breadboard; the graph in the Serial Monitor shows the pin's square wave and the capacitor's curve"></figure>
+    </article>
+    <h3 class="center">Also new in 1.5</h3>
+    <div class="grid grid4">
+      <div class="card"><h3>Measurements you can trust</h3><p>The simulation picks its time step from the circuit, so changing an instrument's setting no longer changes the result.</p></div>
+      <div class="card"><h3>An honest oscilloscope</h3><p>A signal too fast for the time base shows as a band with the right voltage and frequency, and a hint to press AUTO.</p></div>
+      <div class="card"><h3>Easier wiring</h3><p>Automatic wires keep off the pins, a wire can start at another wire's end, and the keys 0–9 color wires with the resistor color code.</p></div>
+      <div class="card"><h3>Closer to real circuits</h3><p>Switching off an inductor gives a high-voltage spark, a mains short circuit gives a warning, and reactive power is right for distorted currents.</p></div>
+    </div>
+    <article class="row new-row flip">
+      <div class="text">
+        <p class="tag">New in 1.4 · Simulated Wi-Fi</p>
         <h3>Build an ESP32 web server, no hardware needed</h3>
         <p>Write the sketch you would write for a real ESP32, press Run, and its web page opens in a small browser window, which stands in for a phone on the same Wi-Fi network.</p>
         <ul>
@@ -100,7 +121,7 @@
       <div class="card"><h3>XIAO ESP32-C3</h3><p>Seeed Studio's thumb-sized board, with the pin names printed on it: D0–D10 and A0–A3.</p></div>
       <div class="card"><h3>ESP32 DevKitC</h3><p>The 38-pin board, next to the 30-pin DevKit V1. Flash and input-only pins are refused, as on the real chip.</p></div>
     </div>
-    <article class="row new-row flip">
+    <article class="row new-row">
       <div class="text">
         <p class="tag">New in 1.3 · Sketch debugger</p>
         <h3>See what your code is doing, line by line</h3>
@@ -244,8 +265,8 @@
       <div class="get-card">
         <h3>Windows app</h3>
         <p>Works fully offline, opens <code>.wbproj</code> files with a double-click, and updates itself.</p>
-        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download JumperCraft 1.4.4</a>
-        <p class="fine">Take <code>JumperCraft_1.4.4_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
+        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download JumperCraft 1.5.0</a>
+        <p class="fine">Take <code>JumperCraft_1.5.0_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
       </div>
     </div>
   </div>

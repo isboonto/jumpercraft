@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.4.4';
+  WB.VERSION = '1.5.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -344,6 +344,15 @@
         <li><b>Current flow</b>: moving dots show the current in every wire while the simulation runs (⇢ Flow in the toolbar).</li>
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
+      </ul>
+      <h3>What's new in 1.5</h3>
+      <ul>
+        <li><b>Graph in the Serial Monitor</b>: press Graph to see the numbers a sketch prints as lines, up to 8 of them, with their names (<code>temp:21.5,light:300</code>).</li>
+        <li><b>Measurements follow the circuit</b>: the simulation chooses its own time step, so the oscilloscope, the data plotter and the meters show the same signal at every setting. A signal too fast for the oscilloscope's time base shows as a band with the right voltage and frequency and the hint "TOO FAST: press AUTO". The data plotter keeps the shape and the peaks of fast signals.</li>
+        <li>An inductor that is switched off gives a spark of about 1000 V. The power meter's reactive power is right for distorted currents, a short circuit on the mains gives a warning, and the SPICE export keeps the phase angles of three-phase sources.</li>
+        <li>Wiring: automatic wires keep off the pins, a wire can start at another wire's end, and Delete while drawing removes only that wire. The number keys 0–9 color the selected wires with the resistor color code.</li>
+        <li>Easier to start: the project name is in the toolbar, the parts search shows everyday parts first, double-clicked parts go to a free place, and typing a part name on the canvas searches even when a part is selected. The data plotter's CH4 is blue. On an upright tablet one side panel is open at a time.</li>
+        <li>Circuits with capacitors keep the sketch's time on a slow computer, and the run time counts from the start of the sketch.</li>
       </ul>
       <h3>What's new in 1.4</h3>
       <ul>
