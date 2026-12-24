@@ -548,9 +548,9 @@
       const steps = Math.max(1, Math.ceil(due / dt - 1e-9));
       // With a sketch, a long frame (slow computer) is caught up in full, so the circuit keeps the sketch's
       // time — unless computing it would itself hold the page up for more than ~40 ms. Without one, the
-      // page stays smooth (~14 ms a frame).
+      // page stays smooth (~14 ms a frame, more only if frames are long anyway).
       let budget = N <= 12 ? 4000 : N <= 25 ? 2000 : 800;
-      if (an.solveMs) budget = WB.clamp(Math.floor((an.reads ? 40 : 14) / an.solveMs), 200, 16000);
+      if (an.solveMs) budget = WB.clamp(Math.floor((an.reads ? 40 : WB.clamp(elapsed * 500, 14, 40)) / an.solveMs), 200, 16000);
       const began = performance.now();
       const decim = an.fine ? 1 : Math.max(1, Math.round((an.res || dt) / dt));
       const probes = (an.probes || []).map((node) => (node === 0 ? 0 : map.get(node) || 0));
