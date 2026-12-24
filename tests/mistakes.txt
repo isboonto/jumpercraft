@@ -1,0 +1,282 @@
+Wrong sketches. Each one must be stopped before it runs, with an error on the lines marked  //!
+(//? marks a line with a warning: the sketch still runs. //~ : the real compiler names this line instead.)   === name | words the message must contain | board (optional)
+`node tests/real.mjs` checks the marked lines against the real Arduino compiler (UNO R3, Nano and Mega only).
+
+=== argument missing | too few arguments
+void setup() { delay(); } //!
+void loop() {}
+=== one argument for digitalWrite | too few arguments
+void setup() {
+  digitalWrite(13); //!
+}
+void loop() {}
+=== too many arguments for an own function | too many arguments
+void f() {}
+void setup() {
+  f(1); //!
+}
+void loop() {}
+=== too few arguments for an own function | too few arguments
+void two(int a, int b) {}
+void setup() {
+  two(1); //!
+}
+void loop() {}
+=== a constant is changed | read-only
+void setup() {
+  const int a = 1;
+  a = 2; //!
+}
+void loop() {}
+=== a #define is changed | lvalue required
+#define LED 13
+void setup() {
+  LED = 5; //!
+}
+void loop() {}
+=== the other errors are listed with a wrong #define | lvalue required
+#define LED 13
+void setup() {
+  LED = 5; //!
+  delay(); //!
+}
+void loop() {}
+=== capital letter in a function name | printLn
+void setup() {
+  Serial.printLn("a"); //!
+}
+void loop() {}
+=== unknown name | not declared
+void setup() {
+  digitalwrite(13, HIGH); //!
+}
+void loop() {}
+=== variable used outside its block | not declared
+void setup() {
+  for (int i = 0; i < 2; i++) {}
+  Serial.println(i); //!
+}
+void loop() {}
+=== result of a void function | void value
+void f() {}
+void setup() {
+  int q = f(); //!
+}
+void loop() {}
+=== length of a number | non-class type
+void setup() {
+  int a = 1;
+  a.length(); //!
+}
+void loop() {}
+=== number stored in an array | array
+void setup() {
+  int a[3];
+  a = 5; //!
+}
+void loop() {}
+=== variable called like a function | function
+void setup() {
+  int a = 1;
+  a(); //!
+}
+void loop() {}
+=== statement outside a function | does not name a type
+int a;
+a = 5; //!
+void setup() {}
+void loop() {}
+=== function defined twice | redefinition
+void f() {}
+void f() {} //!
+void setup() {}
+void loop() {}
+=== variable declared twice | redeclaration
+void setup() {
+  int a = 1;
+  int a = 2; //!
+}
+void loop() {}
+=== brackets of length() forgotten | length
+void setup() {
+  String s = "a";
+  int n = s.length; //!
+}
+void loop() {}
+=== isEmpty on an ATmega board | isEmpty
+void setup() {
+  String s;
+  if (s.isEmpty()) delay(1); //!
+}
+void loop() {}
+=== String stored in a number | String
+void setup() {
+  String t = "1";
+  int i = t; //!
+}
+void loop() {}
+=== text stored in a float | float
+void setup() {
+  float s = "x"; //!
+}
+void loop() {}
+=== wrong number of macro arguments | macro
+#define SQ(x) ((x) * (x))
+void setup() {
+  int z = SQ(3, 4); //!
+}
+void loop() {}
+=== several mistakes at once
+void setup() {
+  const int c = 1;
+  c = 2; //!
+  delay(); //!
+  Serial.printLn("a"); //!
+  float s = "x"; //!
+}
+void loop() {}
+=== text stored in an int is only a warning on an UNO | invalid conversion
+void setup() {
+  int a = "x"; //?
+}
+void loop() {}
+=== text stored in an int on an ESP32 | invalid conversion | board-esp32-devkit
+void setup() {
+  int a = "x"; //!
+}
+void loop() {}
+=== value returned from a void function on an ESP32 | return-statement with a value | board-esp32-devkit
+void f() { return 5; } //!
+void setup() {}
+void loop() {}
+=== semicolon forgotten | expected
+void setup() {
+  int a = 1 //!
+  a++; //~
+}
+void loop() {}
+=== bracket forgotten | expected
+void setup() {
+  if (1 == 1 { //! //~
+    delay(1);
+  }
+} //~
+void loop() {}
+=== no closing brace | expected
+void setup() {
+  delay(1);
+void loop() {}
+=== no loop() | loop
+void setup() {}
+=== #endif forgotten | unterminated
+#if 1 //!
+void setup() {}
+void loop() {}
+=== known bug: a wrong #define on the line of setup() also says that setup() is missing | lvalue required
+#define LED 13
+void setup() { LED = 5; } //!
+void loop() {}
+=== parameter without a type | not declared
+void show(x) { //! //~
+  Serial.println(1);
+}
+void setup() {
+  show(3); //~
+}
+void loop() {}
+=== too many values for an array | too many initializers
+void setup() {
+  int a[2] = {1, 2, 3}; //!
+  Serial.println(a[0]);
+}
+void loop() {}
+=== value stored in a function | assignment of function
+void f() {}
+void setup() {
+  f = 3; //!
+}
+void loop() {}
+=== array without a size | size
+void setup() {
+  int arr[]; //!
+  arr[0] = 1;
+}
+void loop() {}
+=== global array without a size | size
+int arr[]; //!
+void setup() {}
+void loop() {}
+=== loop() that gives a number | loop
+void setup() {}
+int loop() { //!
+  return 1;
+}
+=== function that a library doesn't have | writeAngle
+#include <Servo.h>
+Servo myServo;
+void setup() {
+  myServo.attach(9);
+  myServo.writeAngle(90); //!
+}
+void loop() {}
+=== bracket of a for forgotten | expected ')'
+void setup() {
+  int k = 0;
+  for (int i = 0; i < 3; i++ { //!
+    k++;
+  }
+}
+void loop() {}
+=== bracket of a while forgotten | expected ')'
+void setup() {
+  int k = 0;
+  while (k < 3 { //!
+    k++;
+  }
+}
+void loop() {}
+=== comment that is never closed | unterminated comment
+/* my sketch //!
+void setup() {}
+void loop() {}
+=== text that is never closed | missing terminating
+void setup() {
+  Serial.println("hello); //! //~
+} //~
+void loop() {}
+=== Setup with a capital letter | setup
+void Setup() {}
+void loop() {}
+=== variable called int | expected unqualified-id
+void setup() {
+  int int = 3; //!
+}
+void loop() {}
+=== two declarations without a semicolon | expected ',' or ';'
+void setup() {
+  int a = 5 int b = 6; //!
+}
+void loop() {}
+=== brackets of a call forgotten | expected ';' before
+void setup() {
+  Serial.begin 9600; //!
+  delay 1000; //!
+}
+void loop() {}
+=== comma in a number | numeric constant
+void setup() {
+  float x = 3,5; //!
+}
+void loop() {}
+=== two points in a number | too many decimal points
+void setup() {
+  float x = 3.5.2; //!
+}
+void loop() {}
+=== function call outside a function | does not name a type
+void setup() {}
+void loop() {}
+digitalWrite(13, HIGH); //!
+=== setup() without braces | expected initializer
+void setup() delay(1); //!
+void loop() {}

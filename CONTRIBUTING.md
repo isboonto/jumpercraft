@@ -31,13 +31,21 @@ node serve.js
 
 then open http://localhost:8080. The app is plain HTML, CSS and JavaScript in `web/` — no build step; reload the page after a change.
 
+**Tests** (please run them before a pull request; they take about 20 seconds):
+
+```
+node --test "tests/*.test.mjs"
+```
+
+If you fix a bug in how sketches run, add a small sketch that shows it: see [tests/README.md](tests/README.md).
+
 **Desktop app and the Rust solver** (Windows): install [Rust](https://rustup.rs/), then
 
 ```
 .\build.ps1 -Test
 ```
 
-builds the WebAssembly solver (`web/wasm/wb_core.wasm`) and the desktop app, and runs the solver's tests (`cargo test -p wb-core`). Add `-Installer` for the Windows installers (needs `cargo install tauri-cli --version "^2"`).
+builds the WebAssembly solver (`web/wasm/wb_core.wasm`) and the desktop app, and first runs all tests (the solver's are `cargo test -p wb-core`). Add `-Installer` for the Windows installers (needs `cargo install tauri-cli --version "^2"`).
 
 ## Where things are
 

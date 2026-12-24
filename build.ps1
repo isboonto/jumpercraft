@@ -1,7 +1,7 @@
 # Builds JumperCraft.
 #   .\build.ps1            -> WebAssembly solver + desktop app (target\release\jumpercraft.exe)
 #   .\build.ps1 -Installer -> also builds Windows installers (needs: cargo install tauri-cli --version "^2")
-#   .\build.ps1 -Test      -> runs the Rust solver tests first
+#   .\build.ps1 -Test      -> runs the tests first (circuit solver, sketches, examples)
 param([switch]$Installer, [switch]$Test)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -9,7 +9,12 @@ Set-Location $PSScriptRoot
 if (-not (rustup target list --installed | Select-String 'wasm32-unknown-unknown')) {
   rustup target add wasm32-unknown-unknown
 }
-if ($Test) { cargo test -p wb-core }
+if ($Test) {
+  cargo test -p wb-core
+  if ($LASTEXITCODE) { throw 'The circuit solver tests failed.' }
+  node --test "tests/*.test.mjs"
+  if ($LASTEXITCODE) { throw 'The sketch tests failed (see tests/README.md).' }
+}
 
 # The version lives in four places; stop if they disagree (the README heading shows major.minor).
 $ver = ([regex]'"version":\s*"([^"]+)"').Match((Get-Content src-tauri\tauri.conf.json -Raw)).Groups[1].Value

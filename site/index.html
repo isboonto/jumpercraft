@@ -39,7 +39,7 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="news" href="#new"><b>New in 1.4.2</b> ESP32 hardware timers, better lambdas and touch pins →</a>
+    <a class="news" href="#new"><b>New in 1.4.3</b> Closer to real C++, with clearer error messages →</a>
     <p class="eyebrow">Free · open source · works offline</p>
     <h1>Build circuits. Run Arduino code.<br><span class="hl">Measure everything.</span></h1>
     <p class="lead">JumperCraft is a breadboard designer and electronics simulator made for teaching. Wire up an Arduino on a virtual breadboard, upload a real sketch, and watch it on a multimeter and an oscilloscope — no hardware, no account, nothing to install.</p>
@@ -122,7 +122,9 @@
       <div class="card"><h3>ESP32 DevKit &amp; Pico</h3><p>Two new boards, the ESP32 DevKit V1 and the Raspberry Pi Pico, each with a ready-made example.</p></div>
       <div class="card"><h3>Upload like a real board</h3><p>A progress bar while the sketch uploads, then the board starts. Plus a bill of materials (CSV) for every circuit.</p></div>
     </div>
-    <p class="center muted new-latest"><b>1.4.1 and 1.4.2</b>, after two student-style tests of the ESP32 boards: hardware timers (<code>timerBegin</code>, <code>timerAlarm</code>), <code>touchRead()</code> and <code>analogReadMilliVolts()</code>; lambdas and functions passed to functions work as in C++; the ESP32 HelloServer example runs unchanged. The web browser opens beside the circuit and its Back button works, and the board behaves more like the real one: <code>Serial2</code> sends on its pins, and ADC2 pins warn in Wi-Fi sketches. <a href="https://github.com/isboonto/jumpercraft/releases">All release notes</a></p>
+    <p class="center muted new-latest"><b>1.4.3</b> makes the Quick simulation follow C++ much more closely. Numbers behave as on the board: an <code>int</code> overflows on an UNO R3, and <code>5 / 2</code> is 2. <code>#define</code> with parameters, <code>#if</code>, <code>typedef</code> and overloaded functions work, and so do ESP32 tasks (<code>xTaskCreate</code>) and <code>Preferences.h</code>. Common mistakes, such as a missing argument or text used as a number, are pointed out with the line and a hint before the sketch runs.</p>
+    <p class="center muted new-latest"><b>1.4.1 and 1.4.2</b>, after two student-style tests of the ESP32 boards: hardware timers (<code>timerBegin</code>, <code>timerAlarm</code>), <code>touchRead()</code> and <code>analogReadMilliVolts()</code>; lambdas and functions passed to functions work as in C++; the ESP32 HelloServer example runs unchanged. The web browser opens beside the circuit and its Back button works, and the board behaves more like the real one: <code>Serial2</code> sends on its pins, and ADC2 pins warn in Wi-Fi sketches.</p>
+    <p class="center"><a href="https://github.com/isboonto/jumpercraft/releases">All release notes</a></p>
   </div>
 </section>
 
