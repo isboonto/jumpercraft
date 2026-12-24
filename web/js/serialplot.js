@@ -5,23 +5,34 @@
 //   Serial.print(a); Serial.print(","); Serial.println(b);        two lines
 //   Serial.print("temp:"); Serial.println(t);   a line named "temp"
 // The same rules as the Data logger of JumperCraft 2: "name:value" pairs, a word just before a
-// number, or plain numbers (then a first line of words, "temp,light", names them). Sentences that
+// number (which may end in a number: "Sensor 1: 512"), or plain numbers (then a first line of words, "temp,light", names them). Sentences that
 // contain a number ("Logging every 100 ms") are not data.
 (function (WB) {
   const KEEP = 500; // points shown (and kept)
   // Told apart by colour-blind people too, on the dark background. More values are not drawn.
   const COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'];
   const NUM = /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
-  const LABEL = /([A-Za-z_][\w\-./()%°µ]*(?:[ \t][A-Za-z_][\w\-./()%°µ]*){0,2})\s*[:=]?\s*$/;
+  const NAME = /([A-Za-z_][\w\-./()%°µ]*(?:[ \t]+[(#]?\w[\w\-./()%°µ]*){0,4})\s*[:=]\s*$/; // before a colon a name may hold "(PWM)", "#5" or a number
+  const LABEL = /([A-Za-z_][\w\-./()%°µ]*(?:[ \t][A-Za-z_][\w\-./()%°µ]*){0,2}(?:[ \t]\d+(?=\s*[:=]))?)\s*[:=]?\s*$/;
+
+  // Words after the last number that belong to it; other words make the line a sentence ("LED 1 is on")
+  const UNIT = /^(?:[a-zµμΩ°%]{1,2}|[kM]?Hz|[kMµm]?ohms?|k?Ω|lux|rpm|ppm|ppb|deg|degrees?|celsius|fahrenheit|kelvin|percent|volts?|amps?|watts?|sec|seconds?|minutes?|met(?:er|re)s?|raw|counts?|[hk]?Pa|m?bar|dBA?|m\/s²?|km\/h|µg\/m³|g\/m³)$/i;
+  const NOT_UNIT = /^(?:on|is|ok|to|in|at|of|no|up|so|go|or|as|by|it|we|be|do|if|an|my)$/i;
 
   // One printed line: [[name or null, value], …], { header: [names] }, or null when it holds no data.
   function parseLine(line) {
     const out = [];
     let m, last = 0;
     NUM.lastIndex = 0;
+    let named = false; // the last number has a name with a colon
     while ((m = NUM.exec(line))) {
-      const before = line.slice(last, m.index), lm = before.match(LABEL);
-      const rest = lm ? before.slice(0, before.length - lm[0].length) : before;
+      let before = line.slice(last, m.index);
+      before = before.replace(/^[ \t]+(\S+)(?=[ \t]+\S)/, (t, u) => (UNIT.test(u) && !NOT_UNIT.test(u) ? '' : t)); // "3.3 V I=20": V is a unit
+      const lm = before.match(NAME) || before.replace(/[ \t]+(?:is|was)[ \t]*$/i, ' ').match(LABEL); // "Distance is 23"
+      // "Sensor 1: 512", "Sensor 1 value: 512", "Reading #5: 512": this number belongs to the name
+      if (!/[:=]\s*$/.test(before) && /[A-Za-z_)][ \t]+#?$/.test(before) && /^(?:[ \t]+[(]?[A-Za-z_][\w()]*){0,2}[ \t]*[:=]/.test(line.slice(NUM.lastIndex))) continue;
+      named = !!lm && /[:=]\s*$/.test(before);
+      const rest = lm ? before.slice(0, lm.index) : before;
       if ((rest.match(/[A-Za-z]{2,}/g) || []).length >= 2) return null; // a sentence
       if (lm && /[ \t]/.test(lm[1]) && !/[:=]\s*$/.test(before)) return null; // so is "Logging every 100"; "Light level: 512" is a name
       out.push([lm ? lm[1].trim() : null, Number(m[0])]);
@@ -29,7 +40,10 @@
       const unit = line.slice(last).match(/^[A-Za-z%°µΩ]+/); // 25C, 60%: not the next name
       if (unit) last += unit[0].length;
     }
-    if (out.length) return out;
+    if (out.length) {
+      const words = (line.slice(last).match(/[^\s,;.!?()[\]]+/g) || []).filter((w) => /[A-Za-z]/.test(w));
+      return !named && words.some((w) => !UNIT.test(w) || NOT_UNIT.test(w)) ? null : out;
+    }
     const words = line.split(/[,;\t]+/).map((w) => w.trim()).filter(Boolean);
     return words.length >= 2 && words.every((w) => /^[A-Za-z_][\w .()%°µ/-]{0,30}$/.test(w)) ? { header: words } : null;
   }

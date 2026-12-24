@@ -652,6 +652,9 @@
   };
   const INDUCTORS = [[10e-6, 0.05], [47e-6, 0.15], [100e-6, 0.3], [470e-6, 1], [1e-3, 2], [4.7e-3, 6], [10e-3, 12], [47e-3, 35], [100e-3, 60], [1, 200]];
   const indRw = (h) => (INDUCTORS.find((x) => x[0] === +h) || [0, 1])[1];
+  // An interrupted current has to go somewhere: the voltage rises until a spark jumps over the opening
+  // contact or between the windings. Without this limit it would only depend on the time step.
+  const SPARK = 1000;
   WB.defPart('inductor', {
     label: 'Inductor (coil)', category: 'Passive', prefix: 'L', dynamic: true,
     defaults: { henries: 10e-3 },
@@ -659,10 +662,11 @@
     bbox: () => [-4, -14, 48, 24],
     summary: (p) => `${WB.fmtHenries(p.props.henries)}, ${indRw(p.props.henries)} Ω winding`,
     inspector: [{ key: 'henries', label: 'Inductance', type: 'select', options: INDUCTORS.map(([h, r]) => [h, `${WB.fmtHenries(h)} (${r} Ω winding)`]) }],
-    elements: (c) => [{ t: 'L', a: c.n('1'), b: c.n('2'), l: Math.max(1e-9, Number(c.props.henries) || 10e-3), rw: indRw(c.props.henries), st: c.state }],
+    elements: (c) => [{ t: 'L', a: c.n('1'), b: c.n('2'), l: Math.max(1e-9, Number(c.props.henries) || 10e-3), rw: indRw(c.props.henries), st: c.state },
+      { t: 'D', a: c.n('1'), b: c.n('2'), vf: SPARK, vz: SPARK, rs: 10, tag: 'spark' }],
     visualize(c) {
-      const vd = Math.abs(c.V('1') - c.V('2'));
-      if (vd > 60) c.warn(`${c.name}: ${Math.round(vd)} V across the coil — interrupting an inductor's current makes a voltage spike. Add a flyback diode across it.`);
+      const vd = Math.abs(c.V('1') - c.V('2')), spark = c.els[1] && Math.abs(c.els[1].ipk) > 1e-6;
+      if (spark || vd > 60) c.warn(`${c.name}: ${spark ? 'about ' + SPARK : Math.round(vd)} V across the coil — interrupting an inductor's current makes a voltage spike${spark ? ', until a spark jumps over' : ''}. Add a flyback diode across it.`);
       return {};
     },
     render(p) {
@@ -1042,7 +1046,7 @@
     if (!inv.length) return data;
     const nv = (v) => (v === null || v === undefined ? v : -v);
     const nw = (w) => (w ? { hi: -w.lo, lo: -w.hi, duty: 1 - w.duty, periodMs: w.periodMs } : w);
-    return data.map((s) => { const o = Object.assign({}, s); for (const n of inv) { o['v' + n] = nv(s['v' + n]); o['w' + n] = nw(s['w' + n]); } return o; });
+    return data.map((s) => { const o = Object.assign({}, s); for (const n of inv) { o['v' + n] = nv(s['v' + n]); o['w' + n] = nw(s['w' + n]); if (s['L' + n] != null) { o['L' + n] = -s['H' + n]; o['H' + n] = -s['L' + n]; o['M' + n] = -s['M' + n]; } } return o; });
   }
   // X-Y mode: CH1 moves the dot sideways, CH2 up and down (the time base sets how much history is drawn).
   function xyTrace(samples, from, c1, c2) {
@@ -1067,7 +1071,8 @@
   // Time-domain samples ({t, v1, v2, lin}): latest rising crossings of the mid level (with hysteresis).
   function risingEdges(samples, key, from, to) {
     let lo = Infinity, hi = -Infinity;
-    for (const s of samples) if (s.t >= from && s.t <= to && s[key] !== null) { lo = Math.min(lo, s[key]); hi = Math.max(hi, s[key]); }
+    const L = 'L' + key.slice(1), H = 'H' + key.slice(1); // lowest / highest since the sample before
+    for (const s of samples) if (s.t >= from && s.t <= to && s[key] !== null) { lo = Math.min(lo, s[L] ?? s[key]); hi = Math.max(hi, s[H] ?? s[key]); }
     if (!swings(lo, hi)) return { edges: [], lo, hi };
     // a fast signal's real peaks fall between samples: fit a parabola through the highest (lowest)
     // sample and its neighbours (sharp corners, e.g. of a square wave, have no strict peak: unchanged)
@@ -1111,16 +1116,26 @@
   // Average, AC rms, min/max and frequency of a channel; averages over whole periods when periodic.
   function chanStats(data, k, from, to) {
     const r = risingEdges(data, k, from, to);
-    const per = r.edges.length >= 2;
-    const a = per ? r.edges[0] : from, b = per ? r.edges[r.edges.length - 1] : to;
-    let s1 = 0, s2 = 0, n = 0;
-    for (const s of data) if (s.t >= a && s.t <= b && s[k] !== null) { s1 += s[k]; s2 += s[k] * s[k]; n++; }
+    // more rising edges than the samples show: a signal too fast for the time base
+    const c = k.slice(1), win = data.filter((s) => s.t >= from && s.t <= to && s['X' + c] != null);
+    const e0 = win[0], e1 = win[win.length - 1], N = e0 ? e1['N' + c] - e0['N' + c] : 0;
+    const fast = N > r.edges.length + 1 && N > win.length / 5;
+    const per = fast || r.edges.length >= 2;
+    const a = fast ? e0['X' + c] : per ? r.edges[0] : from, b = fast ? e1['X' + c] : per ? r.edges[r.edges.length - 1] : to;
+    let s1 = 0, s2 = 0, n = 0, prev = null;
+    for (const s of data) {
+      // each sample stands for the time since the one before it
+      const w = prev === null ? 0 : s.t - prev;
+      prev = s.t;
+      if (s.t >= a && s.t <= b && s[k] !== null) { s1 += w * (s['M' + c] ?? s[k]); s2 += w * (s['Q' + c] ?? s[k] * s[k]); n += w; }
+    }
     const last = data[data.length - 1][k];
     const avg = n ? s1 / n : last;
     return {
       avg, rms: n ? Math.sqrt(Math.max(0, s2 / n - avg * avg)) : 0,
       lo: Number.isFinite(r.lo) ? r.lo : last, hi: Number.isFinite(r.hi) ? r.hi : last,
-      freq: per ? (1000 * (r.edges.length - 1)) / (b - a) : 0,
+      freq: per ? (1000 * (fast ? N : r.edges.length - 1)) / (b - a) : 0,
+      fast,
     };
   }
   function linTrace(samples, key, t0, W, Y) {
@@ -1128,11 +1143,17 @@
     let d = '', pen = false, n = 0;
     const inWin = samples.filter((s) => s.t >= t0 - W * 0.01 && s.t <= t0 + W * 1.01);
     const stride = Math.max(1, Math.floor(inWin.length / 1200));
+    const L = 'L' + key.slice(1), H = 'H' + key.slice(1);
+    let was = null;
     for (let i = 0; i < inWin.length; i += stride) {
       const s = inWin[i];
       if (s[key] === null) { pen = false; continue; }
       const x = x0 + WB.clamp((s.t - t0) / W, 0, 1) * w;
-      d += (pen ? 'L' : 'M') + x.toFixed(1) + ',' + Y(s[key]).toFixed(1);
+      const y = Y(s[key]), top = Y(s[H] ?? s[key]), low = Y(s[L] ?? s[key]);
+      // peaks between two samples: a vertical line over the range the signal covered
+      if (pen && (top < Math.min(y, was) - 0.3 || low > Math.max(y, was) + 0.3)) d += `L${x.toFixed(1)},${low.toFixed(1)}V${top.toFixed(1)}`;
+      was = y;
+      d += (pen ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1);
       pen = true; n++;
     }
     return n > 1 ? d : '';
@@ -1455,7 +1476,9 @@
           // Time-domain samples: trigger on a rising edge and put it at the screen centre.
           const now = last.t;
           const trig = risingEdges(data, 'v' + tn, now - 2 * W, now);
-          const usable = trig.edges.filter((t) => t <= now - W / 2 && t >= now - 1.5 * W);
+          let fast = false;
+          for (const n of chans) if (has(n) && chanStats(data, 'v' + n, now - 2 * W, now).fast) fast = true;
+          const usable = (fast ? [] : trig.edges).filter((t) => t <= now - W / 2 && t >= now - 1.5 * W);
           const t0 = usable.length ? usable[usable.length - 1] - W / 2 : now - W;
           const from = now - Math.max(W, 1) - W;
           for (const n of chans) {
@@ -1474,7 +1497,7 @@
             ro.textContent = txt;
           }
           const sp = app.results && app.results.analog ? app.results.analog.speed : 1;
-          if (st) st.textContent = autoTxt + (usable.length ? 'TRIG ' : 'ROLL ') + (sp < 0.95 ? `slow-mo ${Math.max(1, Math.round(sp * 100))}%` : '');
+          if (st) st.textContent = autoTxt + (fast && !autoTxt ? 'TOO FAST: press AUTO ' : usable.length ? 'TRIG ' : 'ROLL ') + (sp < 0.95 ? `slow-mo ${Math.max(1, Math.round(sp * 100))}%` : '');
           return;
         }
         // One sample per frame (DC / PWM circuits without capacitors).

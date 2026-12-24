@@ -398,6 +398,7 @@
     warnOnce(key, msg) { if (this.warned.has(key)) return; this.warned.add(key); this.app.log(msg, 'warn'); }
     start() {
       this.started = true;
+      this.app.sketchStarts(); // the circuit now follows the chip's clock, from its start
       this.applyInputs();
       this.lastWall = performance.now();
       this.timer = setInterval(() => this.step(), 4);
@@ -410,6 +411,7 @@
 
     step() {
       if (!this.running) return;
+      this.app.catchUp(); // on a slow computer: the ADC reads the present, not the last frame
       const t0 = performance.now();
       const dt = Math.min(50, t0 - this.lastWall);
       this.lastWall = t0;
@@ -452,6 +454,7 @@
     }
     // port state → the board's pins in the circuit
     syncPins() {
+      this.app.catchUp();
       this.changed = false;
       const S = WB.AVR8.PinState, sim = this.app.sim;
       if (!sim) return;
@@ -500,7 +503,7 @@
         this.ports[p.port].setPin(p.bit, !!lv);
       }
       for (const [name, ch] of this.analogPins) {
-        const r = app.pinReading(name);
+        const r = app.pinReading(name, true);
         this.adc.channelValues[ch] = r.floating ? Math.random() * vcc * 0.3 + vcc * 0.25 : Math.max(0, Math.min(vcc, r.v));
       }
     }

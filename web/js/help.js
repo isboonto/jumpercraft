@@ -316,6 +316,8 @@
       <p>Check the 🔊 button in the toolbar. A <b>passive</b> buzzer needs <code>tone()</code>; an <b>active</b> one beeps with <code>digitalWrite(HIGH)</code> (change the type in its settings).</p>
       <h3>The scope says "not connected" or shows a flat line</h3>
       <p>Connect <b>CH1</b>/<b>CH2</b> to a hole or pin that is part of the circuit. Check the time base: a 50 Hz signal needs about 5–10 ms/div, a 10 kHz one about 20–50 µs/div. If the trace runs off the screen, change the volts per division.</p>
+      <h3>The scope says "TOO FAST: press AUTO"</h3>
+      <p>The signal has more periods on the screen than the scope can draw one by one, so the trace becomes a filled band. The voltages, average and frequency shown are still right. Press <b>AUTO</b>, or choose a faster time base, to see the waveform.</p>
       <h3>"Analog slow-motion" next to the run time</h3>
       <p>Fast signals (high frequency, or a fast scope time base) need many tiny time steps. When the computer can't calculate them in real time, the analog part runs slower than real time so the result stays correct. A slower time base or lower frequency brings it back to real time.</p>
       <h3>Zoom / pan with a touchpad</h3>

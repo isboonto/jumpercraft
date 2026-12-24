@@ -2,11 +2,12 @@
 // Jumper-wire auto-router: finds a tidy right-angle path between two pins on the
 // 10 px grid using A* over (cell, direction). Costs favour short paths with few
 // bends, steer around part bodies (boards, components, modules — not breadboards),
-// and avoid running on top of other wires.
+// and avoid running on top of other wires or over pins: that looks like a connection, and a click on
+// such a pin would hit the wire.
 (function (WB) {
   const G = 10;
   const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // E S W N
-  const COST = { step: 1, bend: 6, part: 14, overlap: 30, cross: 1.5 };
+  const COST = { step: 1, bend: 6, part: 14, overlap: 30, cross: 1.5, pin: 60 };
   const MARGIN = 160; // search area around the two pins (px)
 
   class Heap {
@@ -43,6 +44,17 @@
     });
   }
 
+  // Grid cells with a pin of a part (breadboard holes are fine to run over).
+  function pinCells(app) {
+    const pins = new Set();
+    for (const p of app.project.parts) {
+      const d = WB.PARTS[p.type];
+      if (!d || d.holes || d.annotation) continue;
+      for (const q of WB.worldPins(p)) if (!q.hidden) pins.add(Math.round(q.x / G) + ',' + Math.round(q.y / G));
+    }
+    return pins;
+  }
+
   // Occupancy of other wires: per grid cell, bit 1 = horizontal run, bit 2 = vertical run.
   function occupancy(app, editor, skipIds) {
     const occ = new Map();
@@ -60,7 +72,7 @@
     return occ;
   }
 
-  function route(A, B, obs, occ) {
+  function route(A, B, obs, occ, pins) {
     const ax = Math.round(A[0] / G), ay = Math.round(A[1] / G), bx = Math.round(B[0] / G), by = Math.round(B[1] / G);
     if (ax === bx && ay === by) return [];
     const m = MARGIN / G;
@@ -93,6 +105,7 @@
         if (d !== n.d && !(n.x === ax && n.y === ay)) c += COST.bend;
         const atEnd = (x === bx && y === by);
         if (inPart[(y - minY) * W + (x - minX)] && !atEnd) c += COST.part;
+        if (!atEnd && pins.has(x + ',' + y)) c += COST.pin;
         const o = occ.get(x + ',' + y);
         if (o && !atEnd) {
           const horiz = d === 0 || d === 2;
@@ -123,8 +136,8 @@
     const ed = app.editor;
     const A = ed.pinPos(wire.a), B = ed.pinPos(wire.b);
     if (!A || !B) return false;
-    ctx = ctx || { obs: obstacles(app), occ: occupancy(app, ed, new Set([wire.id])) };
-    const pts = route(A, B, ctx.obs, ctx.occ);
+    ctx = ctx || { obs: obstacles(app), occ: occupancy(app, ed, new Set([wire.id])), pins: pinCells(app) };
+    const pts = route(A, B, ctx.obs, ctx.occ, ctx.pins);
     if (!pts) return false;
     wire.pts = pts;
     wire.auto = true;
@@ -148,7 +161,7 @@
   function routeMany(app, wires) {
     const ed = app.editor;
     const ids = new Set(wires.map((w) => w.id));
-    const obs = obstacles(app);
+    const obs = obstacles(app), pins = pinCells(app);
     const occ = occupancy(app, ed, ids);
     // shorter wires first: they have fewer good options
     const order = wires.slice().sort((a, b) => {
@@ -157,7 +170,7 @@
     });
     let n = 0;
     for (const w of order) {
-      if (routeWire(app, w, { obs, occ })) {
+      if (routeWire(app, w, { obs, occ, pins })) {
         n++;
         const pts = ed.wirePoints(w);
         for (let i = 0; i < pts.length - 1; i++) {
@@ -175,7 +188,7 @@
         const others = occupancy(app, ed, new Set([w.id])), was = overlaps(ed, w, others);
         if (!was) continue;
         const old = w.pts;
-        if (routeWire(app, w, { obs, occ: others }) && overlaps(ed, w, others) < was) better = true;
+        if (routeWire(app, w, { obs, occ: others, pins }) && overlaps(ed, w, others) < was) better = true;
         else w.pts = old;
       }
       if (!better) break;

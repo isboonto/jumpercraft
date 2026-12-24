@@ -80,6 +80,9 @@ pub struct Element {
     /// Capacitor voltage / inductor current one step before `v` (BDF2 history);
     /// NaN = unknown, the next step falls back to backward Euler.
     pub v_prev: f64,
+    /// Two steps earlier, and the recent highest value (for the step control).
+    pub v_prev2: f64,
+    pub peak: f64,
 }
 
 impl Element {
@@ -120,7 +123,7 @@ impl Element {
         e
     }
     fn new(kind: Kind, a: usize, b: usize, r: f64, v: f64) -> Self {
-        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN, aux: [f64::NAN; 5] }
+        Element { kind, a, b, r, v, duty: None, cond: None, wave: Wave::None, freq: 0.0, amp: 0.0, x: 0.0, on: false, rev: false, cond_on: false, i: 0.0, ipk: 0.0, i2: 0.0, v_prev: f64::NAN, v_prev2: f64::NAN, peak: 0.0, aux: [f64::NAN; 5] }
     }
     /// Source voltage in a DC solve (PWM phase 0..1; waveforms sit at their offset).
     fn src_v(&self, phase: f64) -> f64 {
@@ -211,7 +214,7 @@ impl Element {
     fn value(&self, mode: Mode) -> f64 {
         match mode {
             Mode::Dc(phase) => self.src_v(phase),
-            Mode::Tran { t, dt } => self.src_step(t, dt),
+            Mode::Tran { t, dt, .. } => self.src_step(t, dt),
         }
     }
 }
@@ -232,7 +235,8 @@ fn on_fraction(t0: f64, t1: f64, f: f64, duty: f64) -> f64 {
 #[derive(Clone, Copy)]
 enum Mode {
     Dc(f64),
-    Tran { t: f64, dt: f64 },
+    /// One step of dt ending at t; h1: the step before it.
+    Tran { t: f64, dt: f64, h1: f64 },
 }
 
 pub struct Solution {
@@ -351,9 +355,9 @@ fn assemble(n_nodes: usize, els: &[Element], mode: Mode) -> Vec<f64> {
             }
             Kind::Inductor => match mode {
                 Mode::Dc(_) => g2(&mut a, e.a, e.b, 1.0 / e.rw()),
-                Mode::Tran { dt, .. } => {
+                Mode::Tran { dt, h1, .. } => {
                     // v = Rw·i + L·di/dt with L·di/dt ≈ k·i - hist  =>  i = g·v + g·hist
-                    let (k, hist) = companion(e, dt);
+                    let (k, hist) = companion(e, dt, h1);
                     let g = 1.0 / (e.rw() + k);
                     g2(&mut a, e.a, e.b, g);
                     inj(&mut b, e.a, e.b, -g * hist);
@@ -361,9 +365,9 @@ fn assemble(n_nodes: usize, els: &[Element], mode: Mode) -> Vec<f64> {
             },
             Kind::Capacitor => match mode {
                 Mode::Dc(_) => g2(&mut a, e.a, e.b, GMIN),
-                Mode::Tran { dt, .. } => {
+                Mode::Tran { dt, h1, .. } => {
                     // i = C·dv/dt ≈ g·v - hist
-                    let (g, hist) = companion(e, dt);
+                    let (g, hist) = companion(e, dt, h1);
                     g2(&mut a, e.a, e.b, g);
                     inj(&mut b, e.a, e.b, hist);
                 }
@@ -377,13 +381,15 @@ fn assemble(n_nodes: usize, els: &[Element], mode: Mode) -> Vec<f64> {
 
 /// Discretised derivative of a capacitor's voltage / an inductor's current `y`:
 /// X·dy/dt ≈ g·y_new - hist, where X is the capacitance or inductance. BDF2 when
-/// the previous value is known, backward Euler otherwise. Returns (g, hist).
-fn companion(e: &Element, dt: f64) -> (f64, f64) {
+/// the previous value (`h1` seconds before the last one) is known, backward Euler otherwise.
+/// Returns (g, hist).
+fn companion(e: &Element, dt: f64, h1: f64) -> (f64, f64) {
     let x = e.r;
     if e.v_prev.is_finite() {
-        // dy/dt ≈ (3y - 4y1 + y2) / (2dt)
-        let h = x / (2.0 * dt);
-        (3.0 * h, h * (4.0 * e.v - e.v_prev))
+        // for equal steps: dy/dt ≈ (3y - 4y1 + y2) / (2dt)
+        let q = dt / h1;
+        let k = x / (dt * (1.0 + q));
+        (k * (1.0 + 2.0 * q), k * ((1.0 + q) * (1.0 + q) * e.v - q * q * e.v_prev))
     } else {
         let g = x / dt;
         (g, g * e.v)
@@ -409,15 +415,15 @@ fn current(e: &Element, v: &[f64], mode: Mode) -> f64 {
         }
         Kind::Capacitor => match mode {
             Mode::Dc(_) => 0.0,
-            Mode::Tran { dt, .. } => {
-                let (g, hist) = companion(e, dt);
+            Mode::Tran { dt, h1, .. } => {
+                let (g, hist) = companion(e, dt, h1);
                 g * vd - hist
             }
         },
         Kind::Inductor => match mode {
             Mode::Dc(_) => vd / e.rw(),
-            Mode::Tran { dt, .. } => {
-                let (k, hist) = companion(e, dt);
+            Mode::Tran { dt, h1, .. } => {
+                let (k, hist) = companion(e, dt, h1);
                 (vd + hist) / (e.rw() + k)
             }
         },
@@ -532,6 +538,34 @@ pub struct Transient {
     pub reach: Vec<bool>,
     /// Recorded samples, flat: for each sample `[t, V(probe 0), V(probe 1), ...]`.
     pub samples: Vec<f64>,
+    /// The same for every solved point (when `StepControl::all` is set).
+    pub all: Vec<f64>,
+    /// Simulated time (s) and the number of solved points.
+    pub time: f64,
+    pub solves: usize,
+}
+
+/// Lets the step follow the circuit: every step of `dt` is divided into shorter ones, so that no
+/// capacitor voltage or inductor current is off by more than `tol` of its size per step.
+/// `h`, `h1`, `h2` (the next and the last two step sizes), `rem` (rest of a `dt` step begun in the
+/// last run) and `phase` (steps since the last sample) carry over from run to run.
+pub struct StepControl {
+    pub h: f64,
+    pub h1: f64,
+    pub h2: f64,
+    /// Shortest step; >= dt: steps are not divided.
+    pub hmin: f64,
+    pub tol: f64,
+    /// The run stops early after this many solved points.
+    pub budget: usize,
+    pub rem: f64,
+    pub phase: usize,
+    pub all: bool,
+}
+impl StepControl {
+    pub fn fixed(dt: f64) -> Self {
+        StepControl { h: dt, h1: dt, h2: dt, hmin: dt, tol: 1e-4, budget: usize::MAX, rem: 0.0, phase: 0, all: false }
+    }
 }
 
 /// A meter's display averaging, one time step: like a real meter it integrates continuously, here
@@ -552,74 +586,161 @@ pub fn meter_step(a: &mut [f64; 5], i: f64, dt: f64, tau: f64) {
 
 /// Step the circuit from time `t0` for `steps` steps of `dt` seconds.
 /// Capacitor voltages / inductor currents (`e.v`, and `e.v_prev` one step
-/// earlier) carry the state in and out. When `dt` differs from the previous
-/// run, pass `v_prev` = NaN (one backward-Euler step restarts BDF2). Element `i`, `i2`
-/// and `ipk` are averaged / peaked over the run. Every `decim` steps the
-/// voltages of the `probes` nodes are recorded.
+/// earlier) carry the state in and out; `v_prev` = NaN: unknown (starts with a backward-Euler
+/// step). Element `i` and `i2` are averaged over the run, `ipk` is the highest average over one
+/// step of `dt`. Every `decim` steps the voltages of the `probes` nodes are recorded.
 pub fn transient(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: usize, probes: &[usize], decim: usize) -> Transient {
+    transient_ctl(n_nodes, els, t0, dt, steps, probes, decim, &mut StepControl::fixed(dt))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn transient_ctl(n_nodes: usize, els: &mut [Element], t0: f64, dt: f64, steps: usize, probes: &[usize], decim: usize, c: &mut StepControl) -> Transient {
     let steps = steps.max(1);
     let decim = decim.max(1);
+    let reactive = |e: &Element| matches!(e.kind, Kind::Capacitor | Kind::Inductor);
+    let fixed = c.hmin >= dt || !els.iter().any(reactive);
+    let mut hn = if fixed { dt } else { c.h.min(dt) };
+    let mut rem = if c.rem > 0.0 && c.rem < dt { c.rem } else { dt };
+    let mut end = t0 + rem;
+    let (mut solves, mut time, mut part, mut k) = (0usize, 0.0, 0.0, 0usize);
     let mut avg = vec![0.0; n_nodes.max(1)];
-    let mut samples = Vec::with_capacity((steps / decim + 1) * (probes.len() + 1));
+    let mut samples = Vec::new();
+    let mut all = Vec::new();
+    let mut sums = vec![0.0; els.len()]; // current × time over the present step of dt
+    let mut was: Vec<(bool, bool, bool)> = Vec::new();
     for e in els.iter_mut() {
         e.i = 0.0;
         e.ipk = 0.0;
         e.i2 = 0.0;
     }
-    let w = 1.0 / steps as f64;
-    for k in 0..steps {
-        let t = t0 + (k + 1) as f64 * dt;
-        let mode = Mode::Tran { t, dt };
+    let record = |to: &mut Vec<f64>, t: f64, v: &[f64]| {
+        to.push(t);
+        for &p in probes {
+            to.push(if p < v.len() { v[p] } else { 0.0 });
+        }
+    };
+    while k < steps && (solves < c.budget || solves == 0) {
+        let n = (rem / hn - 1e-9).ceil().max(1.0);
+        let h = rem / n;
+        let t = if n == 1.0 { end } else { end - rem + h };
+        let mode = Mode::Tran { t, dt: h, h1: c.h1 };
+        let free = !fixed && h > c.hmin * 1.0001; // may still be divided
+        if free {
+            was.clear();
+            was.extend(els.iter().map(|e| (e.on, e.rev, e.cond_on)));
+        }
         let v = solve_point(n_nodes, els, mode, 20);
-        for e in els.iter_mut() {
+        solves += 1;
+        let mut grow = 2.0;
+        if !fixed {
+            // local error of a BDF2 step, from the third derivative over the last four values
+            let mut worst: f64 = 0.0;
+            for e in els.iter().filter(|e| reactive(e)) {
+                if !e.v_prev.is_finite() || !e.v_prev2.is_finite() {
+                    continue;
+                }
+                let cap = e.kind == Kind::Capacitor;
+                let yn = if cap { v[e.a] - v[e.b] } else { current(e, &v, mode) };
+                let (a, b, d) = ((yn - e.v) / h, (e.v - e.v_prev) / c.h1, (e.v_prev - e.v_prev2) / c.h2);
+                let d3 = ((a - b) / (h + c.h1) - (b - d) / (c.h1 + c.h2)) / (h + c.h1 + c.h2);
+                let err = d3.abs() * h * h * (h + c.h1) * (h + c.h1) / (2.0 * h + c.h1);
+                worst = worst.max(err / (c.tol * yn.abs().max(e.peak) + if cap { 1e-7 } else { 1e-10 }));
+            }
+            let f = 0.9 / worst.max(1e-9).cbrt();
+            if worst > 1.0 && free {
+                hn = (h * f.clamp(0.1, 0.5)).max(c.hmin);
+                for (e, w) in els.iter_mut().zip(&was) {
+                    (e.on, e.rev, e.cond_on) = *w;
+                }
+                continue;
+            }
+            grow = f.clamp(0.3, 2.0);
+        }
+        for (e, sum) in els.iter_mut().zip(sums.iter_mut()) {
             let i = current(e, &v, mode);
-            e.i += i * w;
-            e.i2 += i * i * w;
-            if i.abs() > e.ipk.abs() {
-                e.ipk = i;
-            }
+            e.i += i * h;
+            e.i2 += i * i * h;
+            *sum += i * h;
             if e.kind == Kind::Resistor && e.x > 0.0 {
-                meter_step(&mut e.aux, i, dt, e.x);
+                meter_step(&mut e.aux, i, h, e.x);
             }
-            if e.kind == Kind::Capacitor {
+            if e.kind == Kind::Capacitor || e.kind == Kind::Inductor {
+                e.v_prev2 = e.v_prev;
                 e.v_prev = e.v;
-                e.v = v[e.a] - v[e.b];
-            } else if e.kind == Kind::Inductor {
-                e.v_prev = e.v;
-                e.v = i;
+                e.v = if e.kind == Kind::Capacitor { v[e.a] - v[e.b] } else { i };
+                e.peak = e.v.abs().max(e.peak * 0.998);
             }
         }
         for (j, x) in v.iter().enumerate() {
-            avg[j] += x * w;
+            avg[j] += x * h;
         }
-        if (k + 1) % decim == 0 {
-            samples.push(t);
-            for &p in probes {
-                samples.push(if p < v.len() { v[p] } else { 0.0 });
+        time += h;
+        part += h;
+        c.h2 = c.h1;
+        c.h1 = h;
+        hn = if fixed { dt } else { (h * grow).clamp(c.hmin, dt) };
+        rem = if n == 1.0 { 0.0 } else { rem - h };
+        if c.all {
+            record(&mut all, t, &v);
+        }
+        if rem > 0.0 && solves < c.budget {
+            continue;
+        }
+        // a whole step of dt is done (or the run stops here): its average may be the peak current
+        for (e, sum) in els.iter_mut().zip(sums.iter_mut()) {
+            let i = *sum / part;
+            if i.abs() > e.ipk.abs() {
+                e.ipk = i;
             }
+            *sum = 0.0;
+        }
+        part = 0.0;
+        if rem > 0.0 {
+            break;
+        }
+        k += 1;
+        rem = dt;
+        end += dt;
+        c.phase += 1;
+        if c.phase >= decim {
+            c.phase = 0;
+            record(&mut samples, t, &v);
         }
     }
+    if time > 0.0 {
+        for e in els.iter_mut() {
+            e.i /= time;
+            e.i2 /= time;
+        }
+        for x in avg.iter_mut() {
+            *x /= time;
+        }
+    }
+    c.h = hn;
+    c.rem = rem;
     let reach = reachable(n_nodes, els);
-    Transient { v: avg, reach, samples }
+    Transient { v: avg, reach, samples, all, time, solves }
 }
 
 // ---------------------------------------------------------------------------
 // WebAssembly / C ABI.
 //
-// Input: 15 f64 per element:
+// Input: 22 f64 per element:
 //   [kind(0=R,1=V,2=D,3=C,4=L), a, b, r (C: farads, L: henries), v (C: its voltage, L: its current),
 //    duty(<0 = none), hasCond, c1, c2, condMin, wave(0 none,1 sine,2 square,3 triangle,4 saw), freq, amp,
 //    x (diode: zener voltage, 0 = none; L: winding resistance),
-//    vPrev (C/L: v one step earlier, NaN = unknown), aux × 5 (a meter's averaging state)]
+//    vPrev (C/L: v one step earlier, NaN = unknown), aux × 5 (a meter's averaging state),
+//    vPrev2 (C/L: two steps earlier), peak (C/L: its recent highest value)]
 // wb_solve output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes] (1.0 / 0.0),
 //         K (number of PWM phases, 0 if none), then K × V[n_nodes] phase voltages
 // wb_transient output: V[n_nodes], i[n_els], ipk[n_els], i2[n_els], reach[n_nodes],
 //         state[n_els] (capacitor voltage / inductor current at the end), state_prev[n_els]
-//         (the same one step earlier), aux[n_els × 5] (meters' averaging state), S (sample count),
-//         then S × [t, V(probe)...]. Probe nodes are written with wb_probes.
+//         (the same one step earlier), state_prev2[n_els], peak[n_els], aux[n_els × 5] (meters'
+//         averaging state), time, solves, h, h1, h2, rem, phase (see StepControl), S (sample count),
+//         S × [t, V(probe)...], then the same for every solved point. Probe nodes are written with wb_probes.
 // ---------------------------------------------------------------------------
 
-pub const STRIDE: usize = 20;
+pub const STRIDE: usize = 22;
 
 thread_local! {
     static INPUT: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
@@ -685,6 +806,8 @@ pub fn decode(buf: &[f64], n_els: usize, n_nodes: usize) -> Vec<Element> {
             e.x = s[13].max(0.0);
             e.v_prev = s[14];
             e.aux.copy_from_slice(&s[15..20]);
+            e.v_prev2 = s[20];
+            e.peak = s[21];
             e
         })
         .collect()
@@ -716,11 +839,16 @@ pub extern "C" fn wb_solve(n_nodes: usize, n_els: usize) -> *const f64 {
 /// Run a transient simulation of the elements written with `wb_input`
 /// (see layout above). Returns a pointer to the output buffer.
 #[no_mangle]
-pub extern "C" fn wb_transient(n_nodes: usize, n_els: usize, t0: f64, dt: f64, steps: usize, n_probes: usize, decim: usize) -> *const f64 {
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn wb_transient(
+    n_nodes: usize, n_els: usize, t0: f64, dt: f64, steps: usize, n_probes: usize, decim: usize,
+    h: f64, h1: f64, h2: f64, hmin: f64, tol: f64, budget: usize, rem: f64, phase: usize, all: usize,
+) -> *const f64 {
     let n_nodes = n_nodes.max(1);
     let mut els = INPUT.with(|b| decode(&b.borrow(), n_els, n_nodes));
     let probes: Vec<usize> = PROBES.with(|b| b.borrow().iter().take(n_probes).map(|&x| (x.max(0.0) as usize).min(n_nodes - 1)).collect());
-    let tr = transient(n_nodes, &mut els, t0, dt, steps, &probes, decim);
+    let mut c = StepControl { h, h1, h2, hmin, tol, budget, rem, phase, all: all != 0 };
+    let tr = transient_ctl(n_nodes, &mut els, t0, dt, steps, &probes, decim, &mut c);
     OUTPUT.with(|o| {
         let mut o = o.borrow_mut();
         o.clear();
@@ -731,11 +859,16 @@ pub extern "C" fn wb_transient(n_nodes: usize, n_els: usize, t0: f64, dt: f64, s
         o.extend(tr.reach.iter().map(|&r| if r { 1.0 } else { 0.0 }));
         o.extend(els.iter().map(|e| if matches!(e.kind, Kind::Capacitor | Kind::Inductor) { e.v } else { 0.0 }));
         o.extend(els.iter().map(|e| if matches!(e.kind, Kind::Capacitor | Kind::Inductor) { e.v_prev } else { f64::NAN }));
+        o.extend(els.iter().map(|e| e.v_prev2));
+        o.extend(els.iter().map(|e| e.peak));
         for e in els.iter() {
             o.extend_from_slice(&e.aux);
         }
+        o.extend_from_slice(&[tr.time, tr.solves as f64, c.h, c.h1, c.h2, c.rem, c.phase as f64]);
         o.push((tr.samples.len() / (probes.len() + 1)) as f64);
         o.extend_from_slice(&tr.samples);
+        o.push((tr.all.len() / (probes.len() + 1)) as f64);
+        o.extend_from_slice(&tr.all);
         o.as_ptr()
     })
 }
@@ -747,7 +880,7 @@ pub extern "C" fn wb_output_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn wb_version() -> u32 {
-    6
+    7
 }
 
 #[cfg(test)]
@@ -861,9 +994,9 @@ mod tests {
     #[test]
     fn c_abi_roundtrip() {
         let data = [
-            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, //
-            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, //
-            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN,
+            1.0, 1.0, 0.0, 0.01, 5.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, 0.0, //
+            0.0, 1.0, 2.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, 0.0, //
+            0.0, 2.0, 0.0, 1000.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, 0.0,
         ];
         let p = wb_input(data.len());
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len()) };
@@ -1030,6 +1163,30 @@ mod tests {
         let settled = 5.0 * 1000.0 / 1000.01;
         for s in tr.samples.chunks(2).skip(2) {
             assert!((s[1] - settled).abs() < 1e-3, "v = {}", s[1]);
+        }
+    }
+
+    // V(C) of 1 kΩ / 1 µF (τ = 1 ms) after one step of 1 ms, and a run in several pieces
+    #[test]
+    fn step_follows_the_circuit() {
+        let mut els = [Element::source(1, 0, 5.0, 0.01), Element::resistor(1, 2, 1000.0), Element::capacitor(2, 0, 1e-6)];
+        els[2].v_prev = 0.0;
+        els[2].v_prev2 = 0.0;
+        let mut c = StepControl { hmin: 1e-9, tol: 2e-5, all: true, budget: 40, ..StepControl::fixed(1e-3) };
+        let (mut t, mut samples, mut runs) = (0.0, vec![], 0);
+        while samples.len() < 10 {
+            let tr = transient_ctl(3, &mut els, t, 1e-3, 1, &[2], 1, &mut c);
+            assert!(tr.solves <= 40);
+            t += tr.time;
+            for s in tr.all.chunks(2) {
+                assert!(close(s[1], 5.0 * (1.0 - (-s[0] / 1e-3f64).exp()), 0.005), "{} V at {} s", s[1], s[0]);
+            }
+            samples.extend(tr.samples);
+            runs += 1;
+        }
+        assert!(runs > 5);
+        for (k, s) in samples.chunks(2).enumerate() {
+            assert!(close(s[0], (k + 1) as f64 * 1e-3, 1e-9));
         }
     }
 }

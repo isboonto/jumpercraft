@@ -136,11 +136,11 @@
 
   const rwOf = (e) => Math.max(1e-3, e.rw || 0);
   // Discretised derivative of a capacitor voltage / inductor current y (same as wb-core's
-  // companion()): X·dy/dt ≈ g·y_new − hist. BDF2 (Gear-2) from the last two values y, y1;
-  // backward Euler when y1 is unknown (first step, or after the time step changed).
-  function companion(x, y, y1, dt) {
+  // companion()): X·dy/dt ≈ g·y_new − hist. BDF2 (Gear-2) from the last two values y, y1 (h1 apart);
+  // backward Euler when y1 is unknown (first step).
+  function companion(x, y, y1, dt, h1) {
     y = y || 0;
-    if (Number.isFinite(y1)) { const h = x / (2 * dt); return [3 * h, h * (4 * y - y1)]; }
+    if (Number.isFinite(y1)) { const q = dt / h1, k = x / (dt * (1 + q)); return [k * (1 + 2 * q), k * ((1 + q) * (1 + q) * y - q * q * y1)]; }
     const g = x / dt;
     return [g, g * y];
   }
@@ -170,7 +170,7 @@
       }
       else if (e.t === 'V') { const g = 1 / e.r; g2(e.ca, e.cb, g); inj(e.ca, e.cb, value(e, m) * g); }
       else if (e.t === 'C') {
-        if (m.dt) { const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt); g2(e.ca, e.cb, g); inj(e.ca, e.cb, hist); }
+        if (m.dt) { const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt, m.h1); g2(e.ca, e.cb, g); inj(e.ca, e.cb, hist); }
         else g2(e.ca, e.cb, GMIN);
       }
       else if (e.t === 'D') {
@@ -180,7 +180,7 @@
       }
       else if (e.t === 'L') {
         // v = Rw·i + L·di/dt with L·di/dt ≈ k·i − hist  =>  i = g·v + g·hist; a short through Rw in DC
-        if (m.dt) { const [k, hist] = companion(e.l, e.il, e.il1, m.dt), g = 1 / (rwOf(e) + k); g2(e.ca, e.cb, g); inj(e.ca, e.cb, -g * hist); }
+        if (m.dt) { const [k, hist] = companion(e.l, e.il, e.il1, m.dt, m.h1), g = 1 / (rwOf(e) + k); g2(e.ca, e.cb, g); inj(e.ca, e.cb, -g * hist); }
         else g2(e.ca, e.cb, 1 / rwOf(e));
       }
     }
@@ -195,9 +195,9 @@
     if (e.t === 'G') return e.gm * (V[e.cp] - V[e.cq]) + (e.i0 || 0);
     if (e.t === 'R') return vd / e.r;
     if (e.t === 'V') return (value(e, m) - vd) / e.r;
-    if (e.t === 'C') { if (!m.dt) return 0; const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt); return g * vd - hist; }
+    if (e.t === 'C') { if (!m.dt) return 0; const [g, hist] = companion(e.c, e.vc, e.vc1, m.dt, m.h1); return g * vd - hist; }
     if (e.t === 'D') return e.on ? (vd - e.vf) / e.rs : e.rev ? (vd + e.vz) / e.rs : 0;
-    if (e.t === 'L') { if (!m.dt) return vd / rwOf(e); const [k, hist] = companion(e.l, e.il, e.il1, m.dt); return (vd + hist) / (rwOf(e) + k); }
+    if (e.t === 'L') { if (!m.dt) return vd / rwOf(e); const [k, hist] = companion(e.l, e.il, e.il1, m.dt, m.h1); return (vd + hist) / (rwOf(e) + k); }
     return 0;
   }
 
@@ -264,9 +264,6 @@
     return { V: Vavg, reach: reachable(N, els), phases };
   }
 
-  // Time-domain run (BDF2), the same algorithm as wb-core's transient().
-  // Capacitor voltages / inductor currents (e.vc / e.il, and e.vc1 / e.il1 one step earlier)
-  // carry the state; samples = flat [t, V(probe)...] every decim steps.
   // A meter's display averaging, one time step (the same as wb-core's meter_step): like a real
   // meter it integrates continuously, with smoothing stages of time constant e.tau, so a ripple or an
   // AC signal doesn't make a DC reading jump. e.aux: the current through three stages, its square
@@ -278,30 +275,87 @@
     a[0] += k * (i - a[0]); a[1] += k * (a[0] - a[1]); a[2] += k * (a[1] - a[2]);
     a[3] += k * (i * i - a[3]); a[4] += k * (a[3] - a[4]);
   }
-  function transientNetwork(N, els, t0, dt, steps, probes, decim) {
+  // Time-domain run (BDF2), the same algorithm as wb-core's transient(): steps of dt seconds.
+  // Capacitor voltages / inductor currents (e.vc / e.il, …1 and …2 one and two steps earlier) carry
+  // the state; samples = flat [t, V(probe)...] every decim steps.
+  // o (optional) lets the step follow the circuit: each step of dt is divided into shorter ones, so
+  // that no capacitor voltage or inductor current is off by more than o.tol of its size per step —
+  // whatever the instruments' settings are. o: { h, h1, h2 (next and last two step sizes), hmin,
+  // tol, budget (points to solve), rem (rest of a dt step begun last time), phase (steps since the
+  // last sample), all (record every point in .all) }; h, h1, h2, rem, phase are updated.
+  // The run stops early when the budget is used up; .time is the simulated time.
+  const SAVED = ['off', 'on', 'rev', 'mode', 'from', 'q', 'rs', 'vf', 'gm', 'i0', 'v', 'r', 'cOn'];
+  function transientNetwork(N, els, t0, dt, steps, probes, decim, o) {
     const nl = els.filter((e) => e.t === 'D' || e.cond || e.upd || e.commit);
+    const re = els.filter((e) => e.t === 'C' || e.t === 'L');
+    o = o || { hmin: dt };
     steps = Math.max(1, steps); decim = Math.max(1, decim);
+    const hmin = o.hmin, fixed = hmin >= dt || !re.length, tol = o.tol || 1e-4, budget = o.budget || Infinity;
+    let h1 = o.h1 || dt, h2 = o.h2 || dt, hn = fixed ? dt : Math.min(dt, o.h || dt), phase = o.phase || 0;
+    let rem = o.rem > 0 && o.rem < dt ? o.rem : dt, end = t0 + rem, solves = 0, time = 0;
     const Vavg = new Float64Array(N);
-    const samples = [];
-    for (const e of els) { e.i = 0; e.ipk = 0; e.i2 = 0; }
-    const w = 1 / steps;
-    for (let k = 0; k < steps; k++) {
-      const m = { t: t0 + (k + 1) * dt, dt };
+    const samples = [], all = o.all ? [] : null;
+    for (const e of els) { e.i = 0; e.ipk = 0; e.i2 = 0; e.is = 0; }
+    // what a try that is not accepted changes: the state of diodes, transistors, chips …
+    const keep = fixed ? [] : els.filter((e) => nl.includes(e) || e.off !== undefined || e.t === 'G');
+    const y = (e) => (e.t === 'C' ? e.vc || 0 : e.il || 0);
+    let k = 0, part = 0;
+    while (k < steps && (solves < budget || !solves)) {
+      const n = Math.max(1, Math.ceil(rem / hn - 1e-9)), h = rem / n;
+      const m = { t: n === 1 ? end : end - rem + h, dt: h, h1 };
+      const free = !fixed && h > hmin * 1.0001; // may still be divided
+      const was = free ? keep.map((e) => SAVED.map((f) => e[f])) : null;
       const V = solvePoint(N, els, nl, m, 30);
+      solves++;
+      let grow = 2;
+      if (!fixed) {
+        // local error of a BDF2 step, from the third derivative over the last four values
+        let worst = 0;
+        for (const e of re) {
+          const c = e.t === 'C', y0 = y(e), y1 = c ? e.vc1 : e.il1, y2 = c ? e.vc2 : e.il2;
+          const yn = c ? V[e.ca] - V[e.cb] : current(e, V, m);
+          e.yn = yn;
+          if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue;
+          const a = (yn - y0) / h, b = (y0 - y1) / h1, d = (y1 - y2) / h2;
+          const d3 = ((a - b) / (h + h1) - (b - d) / (h1 + h2)) / (h + h1 + h2);
+          const err = Math.abs(d3) * h * h * (h + h1) * (h + h1) / (2 * h + h1);
+          worst = Math.max(worst, err / (tol * Math.max(Math.abs(yn), e.ypk || 0) + (c ? 1e-7 : 1e-10)));
+        }
+        const f = 0.9 / Math.cbrt(Math.max(worst, 1e-9));
+        if (worst > 1 && free) {
+          hn = Math.max(hmin, h * Math.min(0.5, Math.max(0.1, f)));
+          keep.forEach((e, i) => SAVED.forEach((f2, j) => { if (e[f2] !== was[i][j]) e[f2] = was[i][j]; }));
+          continue;
+        }
+        grow = Math.min(2, Math.max(0.3, f));
+      }
       commitAll(nl, V);
       for (const e of els) {
         const i = current(e, V, m);
-        e.i += i * w;
-        e.i2 += i * i * w;
-        if (Math.abs(i) > Math.abs(e.ipk)) e.ipk = i;
-        if (e.tau) meterStep(e, i, dt);
-        if (e.t === 'C') { e.vc1 = e.vc || 0; e.vc = V[e.ca] - V[e.cb]; }
-        else if (e.t === 'L') { e.il1 = e.il || 0; e.il = i; }
+        e.i += i * h;
+        e.i2 += i * i * h;
+        e.is += i * h;
+        if (e.tau) meterStep(e, i, h);
+        if (e.t === 'C') { e.vc2 = e.vc1; e.vc1 = e.vc || 0; e.vc = V[e.ca] - V[e.cb]; }
+        else if (e.t === 'L') { e.il2 = e.il1; e.il1 = e.il || 0; e.il = i; }
+        if (e.t === 'C' || e.t === 'L') e.ypk = Math.max(Math.abs(y(e)), (e.ypk || 0) * 0.998);
       }
-      for (let j = 0; j < N; j++) Vavg[j] += V[j] * w;
-      if ((k + 1) % decim === 0) { samples.push(m.t); for (const p of probes) samples.push(V[p] || 0); }
+      for (let j = 0; j < N; j++) Vavg[j] += V[j] * h;
+      time += h; part += h;
+      h2 = h1; h1 = h;
+      hn = fixed ? dt : WB.clamp(h * grow, hmin, dt);
+      rem = n === 1 ? 0 : rem - h;
+      if (all) { all.push(m.t); for (const p of probes) all.push(V[p] || 0); }
+      if (rem > 0) continue;
+      // a whole step of dt is done. (Peak currents: averages over such a step, not of shorter spikes.)
+      for (const e of els) { const i = e.is / part; if (Math.abs(i) > Math.abs(e.ipk)) e.ipk = i; e.is = 0; }
+      part = 0; k++; rem = dt; end += dt;
+      if (++phase >= decim) { phase = 0; samples.push(m.t); for (const p of probes) samples.push(V[p] || 0); }
     }
-    return { V: Vavg, reach: reachable(N, els), samples };
+    if (part > 0) for (const e of els) { const i = e.is / part; if (Math.abs(i) > Math.abs(e.ipk)) e.ipk = i; }
+    if (time > 0) { for (const e of els) { e.i /= time; e.i2 /= time; } for (let j = 0; j < N; j++) Vavg[j] /= time; }
+    Object.assign(o, { h: hn, h1, h2, rem, phase });
+    return { V: Vavg, reach: reachable(N, els), samples, all, time, solves };
   }
 
   // Every part's circuit elements, with compact node numbers (ca, cb, …) for the solvers.
@@ -341,7 +395,7 @@
     // Circuits with capacitors or function generators are simulated through time.
     const an = opts.analog;
     const timeDomain = !!an && els.some((e) => e.t === 'C' || e.t === 'L' || e.shape);
-    let cV, reach, cPh = null, analog = null;
+    let cV, reach, cPh = null, analog = null, nowV = null;
     if (timeDomain) {
       // Time step: fine enough for the scope's screen and for every waveform in the circuit.
       let dt = an.res || 1e-3;
@@ -349,31 +403,67 @@
         if (e.shape && e.freq > 0) dt = Math.min(dt, 1 / e.freq / 100);
         else if (e.duty != null && e.duty > 0 && e.duty < 1) dt = Math.min(dt, 1 / (e.freq || 490) / 50);
       }
-      dt = WB.clamp(dt, 1e-7, 1e-3);
-      // Steps per call are limited so the UI stays smooth; if that is not enough
+      dt = WB.clamp(dt, 2e-8, 1e-3);
+      // The solver divides these steps further where the circuit itself is faster (see transientNetwork).
+      // Points per call are limited so the UI stays smooth; if that is not enough
       // to keep up with real time, the analog part runs in slow motion.
-      const budget = N <= 12 ? 4000 : N <= 25 ? 2000 : 800;
-      const elapsed = WB.clamp(an.elapsed || 0, 0, 0.05);
-      const steps = WB.clamp(Math.ceil(elapsed / dt - 1e-9), 1, budget);
+      const elapsed = Math.max(0, an.elapsed || 0);
+      // whole steps only (at least one): what they run ahead is taken off the next time
+      const due = elapsed - (an.ahead || 0);
+      const steps = Math.max(1, Math.ceil(due / dt - 1e-9));
+      // A long frame (slow computer) is caught up in full, so the circuit keeps the sketch's time —
+      // unless computing it would itself hold the page up for more than ~40 ms.
+      const long = steps > Math.ceil(0.05 / dt);
+      let budget = N <= 12 ? 4000 : N <= 25 ? 2000 : 800;
+      if (an.solveMs) budget = Math.min(16000, long ? Math.max(Math.ceil(0.05 / dt), Math.floor(40 / an.solveMs)) : Math.max(budget, Math.floor(8 / an.solveMs)));
+      const began = performance.now();
       const decim = an.fine ? 1 : Math.max(1, Math.round((an.res || dt) / dt));
       const probes = (an.probes || []).map((node) => (node === 0 ? 0 : map.get(node) || 0));
-      // BDF2 history (vc1 / il1) is only valid with the same time step as last time
+      const o = an.step || (an.step = {});
+      if (o.dt !== dt) { o.dt = dt; o.rem = 0; o.phase = 0; }
+      // instruments show every detail; without one, only what the sketch reads and the LEDs show matters
+      o.tol = an.watched ? 2e-5 : 2e-4; o.hmin = Math.min(dt, an.watched ? 2e-9 : 1e-6); o.all = !!an.watched;
       for (const e of els) {
-        const same = !!e.st && e.st.dt === dt;
-        if (e.t === 'C') { e.vc = (e.st && e.st.vc) || 0; e.vc1 = same ? e.st.vc1 : NaN; }
-        else if (e.t === 'L') { e.il = (e.st && e.st.il) || 0; e.il1 = same ? e.st.il1 : NaN; }
+        const st = e.st || {};
+        if (e.t === 'C') { e.vc = st.vc || 0; e.vc1 = st.vc1 ?? e.vc; e.vc2 = st.vc2 ?? e.vc1; e.ypk = st.ypk || 0; }
+        else if (e.t === 'L') { e.il = st.il || 0; e.il1 = st.il1 ?? e.il; e.il2 = st.il2 ?? e.il1; e.ypk = st.ypk || 0; }
         else if (e.tau) e.aux = e.st && e.st.auxKey === e.mkey && e.st.aux ? e.st.aux.slice() : null;
       }
-      const r = native ? WB.Native.transient(N, els, an.t, dt, steps, probes, decim) : transientNetwork(N, els, an.t, dt, steps, probes, decim);
+      const go = (t, n, b) => { o.budget = b; return (native ? WB.Native.transient : transientNetwork)(N, els, t, dt, n, probes, decim, o); };
+      // Voltages and currents are averages over the whole time that passed (what an LED or a meter
+      // shows). An analog input reads the present: the average over the last PWM period, or the
+      // last step — so the end of the run is computed apart and then averaged in.
+      let last = dt;
+      for (const e of els) if (e.duty != null && e.duty > 0 && e.duty < 1) last = Math.max(last, Math.min(0.003, 1 / (e.freq || 490)));
+      const head = an.reads ? Math.max(0, steps - Math.ceil(last / dt - 1e-9)) : 0;
+      let r, solves = 0;
+      if (head) {
+        const h = go(an.t, head, Math.ceil(budget * 0.8)), was = els.map((e) => [e.i, e.i2, e.ipk]);
+        r = go(an.t + h.time, steps - head, Math.max(1, budget - h.solves));
+        nowV = r.V; solves = h.solves;
+        const time = h.time + r.time, k = h.time / time;
+        r.V = r.V.map((v, i) => h.V[i] * k + v * (1 - k));
+        r.samples = h.samples.concat(r.samples);
+        if (r.all) r.all = h.all.concat(r.all);
+        r.time = time;
+        els.forEach((e, i) => {
+          const [a, a2, pk] = was[i];
+          e.i = a * k + e.i * (1 - k); e.i2 = a2 * k + e.i2 * (1 - k);
+          if (Math.abs(pk) > Math.abs(e.ipk)) e.ipk = pk;
+        });
+      } else { r = go(an.t, steps, budget); nowV = r.V; }
+      solves += r.solves;
+      if (solves >= 10) an.solveMs = (performance.now() - began) / solves;
       for (const e of els) {
         if (!e.st) continue;
-        if (e.t === 'C') { e.st.vc = e.vc; e.st.vc1 = e.vc1; e.st.dt = dt; }
-        else if (e.t === 'L') { e.st.il = e.il; e.st.il1 = e.il1; e.st.dt = dt; }
+        if (e.t === 'C') Object.assign(e.st, { vc: e.vc, vc1: e.vc1, vc2: e.vc2, ypk: e.ypk });
+        else if (e.t === 'L') Object.assign(e.st, { il: e.il, il1: e.il1, il2: e.il2, ypk: e.ypk });
         else if (e.tau) { e.st.aux = e.aux; e.st.auxKey = e.mkey; }
       }
-      an.t += steps * dt;
+      an.t += r.time;
+      an.ahead = Math.max(0, r.time - due); // (time it could not keep up with is lost: slow motion)
       cV = r.V; reach = r.reach;
-      analog = { samples: r.samples, nProbes: probes.length, dt, steps, speed: elapsed > 0 ? Math.min(1, (steps * dt) / elapsed) : 1 };
+      analog = { samples: r.samples, all: r.all || r.samples, nProbes: probes.length, dt, steps, solves, speed: due > 0 ? Math.min(1, r.time / due) : 1 };
     } else {
       ({ V: cV, reach, phases: cPh } = native ? WB.Native.solve(N, els) : solveNetwork(N, els));
       for (const e of els) if (e.tau && e.st) e.st.aux = null; // a DC solve: meters read it as is
@@ -413,12 +503,13 @@
       const duty = cPh.filter((ph) => ph[c] > mid).length / cPh.length;
       return { hi, lo, duty, periodMs };
     };
-    const V = new Float64Array(next);
+    const V = new Float64Array(next), now = nowV ? new Float64Array(next) : null;
     const floating = new Set();
     for (let node = 1; node < next; node++) {
       const c = map.get(node);
       if (c === undefined) { floating.add(node); continue; }
       V[node] = cV[c];
+      if (now) now[node] = nowV[c];
       if (!reach[c]) floating.add(node);
     }
     const warnings = [];
@@ -442,7 +533,7 @@
       vis[part.id] = def.visualize(ctx) || {};
       if (def.limits && vis[part.id].again) settling = true;
     }
-    return { V, floating, vis, warnings, elements: els, wave, analog };
+    return { V, now, floating, vis, warnings, elements: els, wave, analog };
   }
 
   // ------------------------------------------------------------------

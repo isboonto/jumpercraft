@@ -9,6 +9,8 @@
   const PROJECT_KEYS = new Set('format formatVersion generator saved title name board parts wires simTime code'.split(' '));
   const KEY_NAMES = { schWires: 'the schematic drawing, with any connections made only there', schSyms: 'the schematic drawing, with any connections made only there', pcb: 'the PCB layout' };
   // circuit warnings on the canvas: shown at least this long after they last occurred, then faded out
+  // two warnings are the same one when only their numbers differ ("42 mA" / "43 mA"); names (LED1, D9) and "pin 9" count
+  const warnKey = (w) => w.replace(/(?<![\w.]|\bpin )-?\d+(?:\.\d+)?/g, '#');
   const WARN_HOLD = 4000, WARN_FADE = 600, WARN_MAX = 4;
 
   // ------------------------------------------------------------ audio
@@ -519,6 +521,7 @@
       this.clearCodeStatus();
     }
     deleteSelection() {
+      if (this.editor.drawing) { this.editor.cancelDraw(); return; } // Delete while drawing a wire: only drop that wire
       if (!this.selection.size) return;
       this.mutate(() => {
         const ids = this.selection;
@@ -1232,9 +1235,14 @@
       // type-to-add: a letter or digit with the mouse over the workspace opens the part search
       // (R still rotates when something is selected; Space fits the view)
       if (!mod && !e.altKey && this.mouse && this.mouse.over && e.key.length === 1 && /[a-z0-9]/i.test(e.key)
-        && !(/^r$/i.test(e.key) && this.selection.size)) {
+        && !(/^r$/i.test(e.key) && [...this.selection].some((id) => this.part(id)))) {
         e.preventDefault();
-        this.openQuickAdd(e.key);
+        // "res": the R just before was the start of a name, not a command — turn the part back
+        const r = this.rotated;
+        this.rotated = null;
+        const name = r && performance.now() - r.at < 1000 && this.undoStack.length === r.undo && !this.locked();
+        if (name) { this.undo(); this.redoStack = []; }
+        this.openQuickAdd((name ? r.key : '') + e.key);
         return;
       }
       if (mod && k === 'o') { e.preventDefault(); this.cmd('open'); }
@@ -1244,7 +1252,11 @@
       else if (mod && k === 'd') { e.preventDefault(); this.duplicateSelection(); }
       else if (mod && k === 'a') { e.preventDefault(); this.selection = new Set(this.project.parts.map((p) => p.id).concat(this.project.wires.map((w) => w.id))); this.selectionChanged(); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSelection(); }
-      else if (e.key === 'r' || e.key === 'R') this.rotateSelection(e.shiftKey ? -90 : 90);
+      else if (e.key === 'r' || e.key === 'R') {
+        const n = this.undoStack.length;
+        this.rotateSelection(e.shiftKey ? -90 : 90);
+        this.rotated = this.undoStack.length > n ? { key: e.key, at: performance.now(), undo: this.undoStack.length } : null;
+      }
       else if (e.key === 'f' || e.key === 'F') this.editor.fit();
       else if (!mod && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); this.cmd('note'); }
       else if (e.key === 'Escape') { this.editor.hideMenu(); if (this.editor.drawing) this.editor.cancelDraw(); else this.clearSelection(); }
@@ -1374,7 +1386,7 @@
         case 'togglePanel': this.setCodePanel(document.body.classList.contains('code-hidden')); break;
         case 'toggleAllCats': this.toggleAllCats(); break;
         case 'toggleLeft': this.setLeftPanel(document.body.classList.contains('left-hidden')); break;
-        case 'clearSerial': $('#serial-out').textContent = ''; WB.SerialPlot.reset(); break;
+        case 'clearSerial': $('#serial-out').textContent = ''; this.serialBuf = ''; WB.SerialPlot.reset(); break;
         case 'serialPlot':
           WB.SerialPlot.show(!WB.SerialPlot.open);
           if (WB.SerialPlot.open) this.setSection('serial', true);
@@ -2210,7 +2222,33 @@
 
     // ---------------- simulation
     markDirty() { this.dirty = true; }
-    ensureSolved() { if (this.sim && this.dirty) this.solveNow(); }
+    ensureSolved() { this.catchUp(); if (this.sim && this.dirty) this.solveNow(); }
+    // The sketch starts, after compiling and uploading: the simulation time, the ⏱ limit and the
+    // recordings count from here. The circuit had power before, so its voltages stay as they are.
+    sketchStarts() {
+      const an = this.sim.analog;
+      an.t = 0; an.ahead = 0; an.lastReal = null; an.between = null;
+      if (an.step) an.step.phase = an.step.rem = 0;
+      this.sim.clock = 0; this.sim.scope = {}; this.sim.inst = null; this.sim.la = null;
+      WB.Plotter.reset(this);
+      this.solveNow();
+    }
+    // The time a circuit with capacitors or signals follows: [ms, which clock]. The emulated ATmega
+    // has its own, so both slow down together on a slow computer.
+    circuitTime() {
+      const rt = this.runtime;
+      return rt && rt.exactTime && rt.started && rt.running ? [rt.millis(), 'chip'] : [this.sim.heldAt || performance.now(), 'wall'];
+    }
+    // Such a circuit normally advances once per frame. When frames take long, bring it up to now
+    // before a pin is read or changed, so a change counts from its own moment, not from the last frame.
+    catchUp() {
+      const an = this.sim && this.sim.analog;
+      if (!an || an.lastReal == null || this.sim.heldAt || this.catching || !this.results || !this.results.analog) return;
+      const [now, clock] = this.circuitTime();
+      if (clock !== an.clock || now - an.lastReal <= 20) return;
+      this.catching = true;
+      try { this.solveNow(); } finally { this.catching = false; }
+    }
     solveNow() {
       this.dirty = false;
       const b = this.boardPart();
@@ -2222,7 +2260,8 @@
       if (Object.values(this.results.vis).some((v) => v.again)) this.dirty = true;
       if (this.runtime) this.runtime.onSolved();
       for (const w of this.results.warnings) {
-        if (!this.sim.warned.has(w)) { this.sim.warned.add(w); this.log('⚠ ' + w, 'warn'); }
+        const k = warnKey(w); // once, however its numbers change
+        if (!this.sim.warned.has(k)) { this.sim.warned.add(k); this.log('⚠ ' + w, 'warn'); }
       }
       this.noteWarnings(this.results.warnings);
     }
@@ -2236,7 +2275,7 @@
       const now = performance.now();
       if (!this.warnHold) this.warnHold = new Map();
       for (const w of list) {
-        const k = w.replace(/-?\d+(?:\.\d+)?/g, '#');
+        const k = warnKey(w);
         const old = this.warnHold.get(k);
         this.warnHold.set(k, { text: w, first: old ? old.first : now, until: now + WARN_HOLD });
       }
@@ -2335,9 +2374,10 @@
     // sample spacing the finest scope time base needs (500 points per screen).
     analogRequest() {
       const an = this.sim.analog;
-      const now = this.sim.heldAt || performance.now(); // no time passes while the debugger holds the sketch
-      an.elapsed = an.lastReal == null ? 0 : (now - an.lastReal) / 1000;
-      an.lastReal = now;
+      const [now, clock] = this.circuitTime(); // no time passes while the debugger holds the sketch
+      an.elapsed = an.lastReal == null || clock !== an.clock ? 0 : (now - an.lastReal) / 1000;
+      an.lastReal = now; an.clock = clock;
+      an.reads = !!this.runtime;
       const topo = this.getTopo();
       an.probes = [];
       an.scopes = [];
@@ -2398,24 +2438,57 @@
         res = Math.min(res, 1 / (100 * WB.ACMeasure.supplyFreq(this))); // 100 samples per period
       }
       an.res = res;
+      an.watched = !!(an.scopes.length || an.plots.length || an.insts.length || an.las.length);
       return an;
     }
     // Append the time-domain samples of each scope's channels (t in ms of simulated time).
     captureAnalog(an, out) {
       const topo = this.getTopo(), R = this.results;
-      const P = out.nProbes + 1, S = out.samples;
+      const P = out.nProbes + 1, S = out.samples, F = out.all; // F: every solved point
       for (const sc of an.scopes) {
         const buf = (this.sim.scope[sc.p.id] = this.sim.scope[sc.p.id] || []);
         if (buf.length && !buf[buf.length - 1].lin) buf.length = 0;
         const ok = (id) => { const k = sc.idx[id].k; return k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k)); };
         const okc = sc.chans.map((id) => ok(id));
+        // One sample per 1/500 of the screen, from every solved point in between (like a real scope's
+        // peak detection): v the last value, L/H lowest and highest, M/Q average and mean square,
+        // N/X number and time of the rising edges so far. So a signal too fast for the time base shows
+        // as a band with the right size, average and frequency, not as a slower signal that isn't there.
         const spacing = sc.fine ? 0 : sc.W / 500 * 0.999;
-        for (let o = 0; o + P <= S.length; o += P) {
-          const t = S[o] * 1000;
+        const chs = (buf.chs = buf.chs || sc.chans.map(() => ({ n: 0, x: null, armed: false })));
+        chs.forEach((c, j) => {
+          let lo = Infinity, hi = -Infinity;
+          const k = j + 1;
+          for (let i = Math.max(0, buf.length - 1000); i < buf.length; i++) if (buf[i]['v' + k] != null) { lo = Math.min(lo, buf[i]['L' + k]); hi = Math.max(hi, buf[i]['H' + k]); }
+          c.mid = hi > lo ? (lo + hi) / 2 : null; c.hyst = (hi - lo) * 0.1;
+        });
+        for (let o = 0; o + P <= F.length; o += P) {
+          const t = F[o] * 1000, dt = buf.tLast == null ? 0 : t - buf.tLast;
+          if (dt < 0) continue;
+          buf.tLast = t;
+          const g = F[o + 1 + sc.idx.GND.i];
+          chs.forEach((c, j) => {
+            if (!okc[j]) return;
+            const v = F[o + 1 + sc.idx[sc.chans[j]].i] - g;
+            if (!(c.t > 0)) { c.lo = c.hi = v; c.t = c.s = c.q = 0; }
+            c.lo = Math.min(c.lo, v); c.hi = Math.max(c.hi, v);
+            const w = dt || 1e-12;
+            c.t += w; c.s += v * w; c.q += v * v * w;
+            if (c.mid != null) {
+              if (v < c.mid - c.hyst) c.armed = true;
+              else if (c.armed && v >= c.mid && c.v < c.mid) { c.armed = false; c.n++; c.x = t - dt * (v - c.mid) / (v - c.v || 1); }
+            }
+            c.v = v;
+          });
           if (buf.length && t - buf[buf.length - 1].t < spacing) continue;
-          const g = S[o + 1 + sc.idx.GND.i];
           const smp = { t, lin: true };
-          sc.chans.forEach((id, j) => { smp['v' + (j + 1)] = okc[j] ? +(S[o + 1 + sc.idx[id].i] - g).toFixed(5) : null; });
+          chs.forEach((c, j) => {
+            const k = j + 1;
+            if (!okc[j]) { smp['v' + k] = null; return; }
+            smp['v' + k] = +c.v.toFixed(5); smp['L' + k] = +c.lo.toFixed(5); smp['H' + k] = +c.hi.toFixed(5);
+            smp['M' + k] = c.s / c.t; smp['Q' + k] = c.q / c.t; smp['N' + k] = c.n; smp['X' + k] = c.x;
+            c.t = 0;
+          });
           buf.push(smp);
         }
         const keep = buf.length && !sc.fine ? buf[buf.length - 1].t - 2.2 * sc.W : -Infinity;
@@ -2427,12 +2500,22 @@
       for (const pl of an.plots || []) {
         const ok = (id) => { const k = pl.idx[id].k; return k !== undefined && topo.nets[k] && topo.nets[k].length > 1 && !(k !== 0 && R.floating.has(k)); };
         const on = [1, 2, 3, 4].map((c) => [ok('CH' + c + '+'), ok('CH' + c + '-')]);
+        const vals = (A, o) => on.map(([a, b], j) => (a ? A[o + 1 + pl.idx['CH' + (j + 1) + '+'].i] - (b ? A[o + 1 + pl.idx['CH' + (j + 1) + '-'].i] : 0) : null));
+        // evenly spaced points, and further ones in between where the signal is faster than that
+        const wait = (an.between = an.between || {}), id = pl.p.id;
+        let f = 0;
+        const mid = wait[id] || (wait[id] = []);
         for (let o = 0; o + P <= S.length; o += P) {
-          const vals = on.map(([a, b], j) => (a ? S[o + 1 + pl.idx['CH' + (j + 1) + '+'].i] - (b ? S[o + 1 + pl.idx['CH' + (j + 1) + '-'].i] : 0) : null));
-          WB.Plotter.push(pl.p.id, S[o], vals);
+          for (; f + P <= F.length && F[f] < S[o] - 1e-12; f += P) mid.push([F[f], vals(F, f)]);
+          while (f + P <= F.length && F[f] <= S[o] + 1e-12) f += P;
+          WB.Plotter.pushDetail(id, mid, S[o], vals(S, o));
+          mid.length = 0;
         }
+        for (; f + P <= F.length; f += P) mid.push([F[f], vals(F, f)]);
       }
       if (S.length >= P) this.sim.clock = Math.max(this.sim.clock, S[S.length - P]);
+      // a long frame can run past the ⏱ limit (the sketch goes on until the page stops it): the run ends at the limit
+      if (this.project.simTime) this.sim.clock = Math.min(this.sim.clock, this.project.simTime);
       // AC meters keep the last 12 periods of their pins
       if ((an.insts || []).length) {
         const all = this.sim.inst || (this.sim.inst = {});
@@ -2586,12 +2669,14 @@
       if (this.sim) this.stopSim();
       this.startSim();
     }
-    pinReading(name) {
+    // now: the voltage at this moment (what an analog input measures), not the average since the last frame
+    pinReading(name, now) {
       const b = this.boardPart();
       const node = this.getTopo().nodeOf.get(b.id + ':' + name);
       if (node === undefined || !this.results) return { v: 0, floating: true };
       if (node === 0) return { v: 0, floating: false };
-      return { v: this.results.V[node], floating: this.results.floating.has(node) };
+      const V = (now && this.results.now) || this.results.V;
+      return { v: V[node], floating: this.results.floating.has(node) };
     }
     // ms since the simulation started, without the time spent paused in the debugger
     simNow() { return (this.sim.heldAt || performance.now()) - this.sim.t0; }
@@ -2713,7 +2798,7 @@
     async startSim() {
       Audio.ensure();
       this.clearConsole();
-      $('#serial-out').textContent = '';
+      $('#serial-out').textContent = ''; this.serialBuf = '';
       WB.SerialPlot.reset();
       this.clearWarnings();
       const b = this.boardPart();
@@ -3074,6 +3159,7 @@
     }
     stopSim() {
       if (this.runtime) this.runtime.stop();
+      this.flushSerial(); // what the sketch printed last
       this.closeDebugger();
       this.runtime = null;
       this.sim = null;
