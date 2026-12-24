@@ -1826,7 +1826,8 @@
   // Serial Monitor), from where they can be saved as CSV. Each channel measures between its + and −
   // pin; a channel whose − is left open is measured against GND. The probes are ideal (they draw no
   // current). The recording is made by WB.Plotter (js/plotter.js).
-  WB.PLOT_COLORS = ['#f2c200', '#22b8cf', '#ff5a5f', '#40c057'];
+  // any two can cross: every pair can be told apart, also with red-green colour blindness
+  WB.PLOT_COLORS = ['#f2c200', '#22b8cf', '#ff5a5f', '#5577ff'];
   // Drawn in half-size units and scaled ×2 (PLOT_K) so the panel is easy to read and click; the
   // pins then sit 0.2" apart, on every other breadboard hole.
   const PLOT_K = 2;

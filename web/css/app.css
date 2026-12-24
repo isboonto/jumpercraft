@@ -131,7 +131,7 @@ body.hide-parts #inspector { flex: 1 1 auto; max-height: none; }
 body.hide-inspector #inspector { display: none; }
 body.hide-sketch #editor, body.hide-sketch #console { display: none; }
 body.hide-sketch #serial-out { flex: 1 1 auto; }
-body.hide-serial #serial-out, body.hide-serial #serial-form { display: none; }
+body.hide-serial #serial-out, body.hide-serial #serial-form, body.hide-serial #serial-plot, body.hide-serial #serial-legend { display: none; }
 #btn-run:hover { background: #35b05a; }
 #btn-run.stop { background: var(--stop); border-color: #e0525f; }
 #sim-status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 120px; justify-content: flex-end; }
@@ -180,6 +180,8 @@ main { display: grid; grid-template-columns: 256px 1fr 440px; grid-template-rows
   display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-weight: 600; font-size: 12px;
   text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--border); background: var(--head);
 }
+.panel-head.wrap { flex-wrap: wrap; row-gap: 4px; }
+.panel-head.wrap > span:not(.grow), .panel-head.wrap label { white-space: nowrap; }
 .panel-head button, .side-head input { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; }
 .side-head input { flex: 1; min-width: 0; padding: 2px 8px; }
 .grow { flex: 1; }
@@ -270,7 +272,9 @@ circle.pin:hover { fill: rgba(53, 185, 168, .45); stroke: #6ff0dd; stroke-width:
   background: var(--lock-bg); border: 1px solid var(--lock-border); color: var(--lock-fg); padding: 6px 12px; border-radius: 8px; font-size: 12px; text-align: center;
   pointer-events: none;
 }
-body.simulating #lock-banner { display: block; }
+/* shown when the simulation starts, then it gives the view back (an edit still says "Stop the simulation…") */
+body.simulating #lock-banner { display: block; animation: lock-away .4s 6s forwards; }
+@keyframes lock-away { to { opacity: 0; visibility: hidden; } }
 body.simulating #hint { visibility: hidden; }
 body.simulating #palette { opacity: .4; pointer-events: none; filter: grayscale(.6); }
 body.simulating #part-search { opacity: .4; pointer-events: none; }
@@ -333,6 +337,7 @@ body.simulating [data-edit] { opacity: .35; pointer-events: none; }
   position: absolute; left: 10px; right: 200px; bottom: 8px; color: var(--canvas-hint); font-size: 11.5px; text-align: center; pointer-events: none;
 }
 #hint b { color: var(--canvas-hint-b); }
+body.slim-stage #hint { display: none; }
 
 /* ------------------------------------------------ code editor */
 #editor { flex: 1 1 55%; display: flex; min-height: 120px; background: var(--code-bg); position: relative; overflow: hidden; }
@@ -442,6 +447,19 @@ body.no-board #code-wrap, body.no-board #gutter { opacity: .35; filter: grayscal
   flex: 0 0 170px; margin: 0; padding: 8px 10px; overflow: auto; background: var(--serial-bg); color: var(--serial-fg); font: 12px/1.45 var(--mono);
   white-space: pre-wrap; word-break: break-all;
 }
+/* graph of the printed numbers, above the text */
+#serial-plot, #serial-legend { display: none; }
+body.serial-graph:not(.hide-serial) #serial-plot { display: block; flex: 0 0 170px; width: 100%; height: 170px; min-width: 0; background: #0f141a; cursor: crosshair; }
+body.serial-graph:not(.hide-serial) #serial-legend:not(:empty) { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 4px 8px; font-size: 12px; max-height: 52px; overflow: auto; flex-shrink: 0; }
+body.serial-graph #serial-out { flex-basis: 76px; }
+#serial-legend button { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border-color: transparent; background: transparent; font-size: 12px; }
+#serial-legend button:hover { background: var(--hover); }
+#serial-legend button.off { opacity: .5; text-decoration: line-through; }
+#serial-legend i { width: 12px; height: 3px; border-radius: 2px; }
+#serial-legend b { font-variant-numeric: tabular-nums; }
+#serial-legend span { color: var(--muted); padding: 1px 6px; }
+#btn-serial-plot { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; }
+#btn-serial-plot.active { background: var(--active-bg); border-color: var(--active-border); color: var(--active-fg); }
 #serial-form { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--border); }
 /* Data plotter: floating window (drag by the title bar, resize from the corner) */
 .float-win { position: fixed; z-index: 70; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
@@ -507,6 +525,10 @@ dialog form { text-align: right; margin-top: 10px; }
 #toolbar.c3 #sim-time { display: none; }
 #toolbar.c3 #btn-run .lbl-long { display: none; }
 #toolbar.c3 #btn-run .lbl-short { display: inline; }
+#doc-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border-color: transparent; font-weight: 600; }
+#doc-name:hover { background: var(--hover); border-color: var(--hover-border); }
+#toolbar.c4 #doc-name { max-width: 120px; }
+#toolbar.c6 #doc-name { max-width: 84px; }
 #toolbar.c4 [data-cmd="note"] .lbl { display: none; }
 #toolbar.c4 #examples { width: 120px; }
 #toolbar.c5 .brand span { display: none; }
@@ -615,6 +637,8 @@ body[data-theme="light"] .sw { border-color: #0003; }
 dialog.wide { max-width: 1200px; width: 94vw; max-height: 92vh; }
 dialog.wide #modal-body { max-height: calc(92vh - 90px); }
 .sch-actions { display: flex; gap: 8px; margin: 8px 0 10px; }
+.share-name { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-weight: 600; }
+.share-name input { flex: 1; min-width: 0; padding: 6px 8px; }
 .share-row { display: flex; gap: 8px; margin: 10px 0 4px; }
 .share-link { flex: 1; min-width: 0; font: 12px var(--mono); padding: 6px 8px; }
 .sch-preview { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 6px; }
@@ -694,6 +718,11 @@ dialog.wide #modal-body { max-height: calc(92vh - 40px); }
 #cat-menu .cm-hint { padding: 4px 10px 3px; font-size: 11px; color: var(--muted); }
 
 /* ------------------------------------------------ "Save changes?" prompt */
+dialog#name-ask { width: 420px; max-width: 92vw; padding: 18px 20px 14px; }
+#name-ask h3 { margin: 0 0 10px; font-size: 15px; }
+#name-ask input { width: 100%; box-sizing: border-box; padding: 8px 10px; font-size: 14px; }
+#name-ask .sa-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+#name-ask .sa-actions .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 dialog#save-ask { width: auto; max-width: 440px; padding: 18px 20px 14px; }
 #save-ask .sa-body { display: flex; gap: 12px; align-items: flex-start; }
 #save-ask .sa-icon { color: var(--accent); font-size: 20px; line-height: 1.2; }

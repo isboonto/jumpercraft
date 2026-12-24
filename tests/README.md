@@ -15,6 +15,7 @@ The tests start the real app (every script of `web/index.html`) with a small sta
 | `examples-1` … `examples-4` | Every built-in example runs for a second without an error or a warning |
 | `debugger.test.mjs` | Breakpoints, stepping, variables |
 | `power-supply.test.mjs` | The current limit of a power supply protects LEDs and bulbs |
+| `serial-plot.test.mjs` | The Serial Monitor's graph reads the printed numbers correctly |
 
 ## Add a test
 
