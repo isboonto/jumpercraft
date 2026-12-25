@@ -128,7 +128,7 @@
     sl.upd = (v) => {
       const vp = v(nVP), vn = v(nVN);
       let mode = sl.mode;
-      if (vp - vn < 3) mode = 'dead';
+      if (vp - vn < (m.vmin || 3)) mode = 'dead';
       else {
         const vlin = A * (v(nP) - v(nN) + vos), hiL = vp - m.hr, loL = vn + m.lr;
         if (mode === 'hi') { if (vlin < hiL) { mode = 'lin'; sl.from = 'hi'; } }
@@ -843,13 +843,27 @@
   // ---------------------------------------------------------------- Transistors
   // Typical SPICE model values (Gummel-Poon subset): Is, forward / reverse β, Early voltage,
   // high-current knee Ikf, base and collector resistance. beta is the β shown in the summary.
+  // The values of the other types are typical ones, chosen to fit the datasheet's β, VBE and saturation.
+  // imax: largest collector current. order: the legs from left to right, seen from the flat (printed) side.
   const NPN = {
-    '2N2222': { beta: 256, is: 14.34e-15, bf: 255.9, br: 6.092, vaf: 74.03, ikf: 0.2847, rb: 10, rc: 1 },
-    BC547: { beta: 294, is: 2.39e-14, bf: 294.3, br: 7.946, vaf: 63.2, ikf: 0.1357, rb: 10, rc: 1 },
+    '2N2222': { beta: 256, is: 14.34e-15, bf: 255.9, br: 6.092, vaf: 74.03, ikf: 0.2847, rb: 10, rc: 1, imax: 0.8 },
+    '2N3904': { beta: 200, is: 6.734e-15, bf: 200, br: 0.7371, vaf: 74.03, ikf: 0.06678, rb: 10, rc: 1, imax: 0.2 },
+    '2N4401': { beta: 200, is: 2.6e-14, bf: 200, br: 2, vaf: 90, ikf: 0.3, rb: 10, rc: 0.5, imax: 0.6 },
+    BC547: { beta: 294, is: 2.39e-14, bf: 294.3, br: 7.946, vaf: 63.2, ikf: 0.1357, rb: 10, rc: 1, imax: 0.1 },
+    BC337: { beta: 250, is: 4e-14, bf: 250, br: 3, vaf: 80, ikf: 0.5, rb: 5, rc: 0.3, imax: 0.8, order: 'CBE' },
+    BD139: { beta: 100, is: 1e-13, bf: 100, br: 5, vaf: 100, ikf: 1.5, rb: 5, rc: 0.15, imax: 1.5, order: 'ECB', pkg: 'to126' },
+    TIP31C: { beta: 50, is: 1e-12, bf: 50, br: 3, vaf: 100, ikf: 3, rb: 2, rc: 0.1, imax: 3, order: 'BCE', pkg: 'to220' },
+    TIP41C: { beta: 50, is: 2e-12, bf: 50, br: 3, vaf: 100, ikf: 6, rb: 1, rc: 0.06, imax: 6, order: 'BCE', pkg: 'to220' },
   };
   const PNP = {
-    '2N3906': { beta: 181, is: 1.41e-15, bf: 180.7, br: 4.977, vaf: 18.7, ikf: 0.08, rb: 10, rc: 2.5 },
-    BC557: { beta: 344, is: 3.83e-14, bf: 344.4, br: 14.84, vaf: 21.11, ikf: 0.08, rb: 10, rc: 1 },
+    '2N3906': { beta: 181, is: 1.41e-15, bf: 180.7, br: 4.977, vaf: 18.7, ikf: 0.08, rb: 10, rc: 2.5, imax: 0.2 },
+    '2N2907': { beta: 150, is: 1.2e-14, bf: 150, br: 3, vaf: 60, ikf: 0.3, rb: 10, rc: 0.7, imax: 0.6 },
+    '2N4403': { beta: 180, is: 1.2e-14, bf: 180, br: 3, vaf: 60, ikf: 0.3, rb: 10, rc: 0.6, imax: 0.6 },
+    BC557: { beta: 344, is: 3.83e-14, bf: 344.4, br: 14.84, vaf: 21.11, ikf: 0.08, rb: 10, rc: 1, imax: 0.1 },
+    BC327: { beta: 250, is: 4e-14, bf: 250, br: 3, vaf: 40, ikf: 0.5, rb: 5, rc: 0.3, imax: 0.8, order: 'CBE' },
+    BD140: { beta: 100, is: 1e-13, bf: 100, br: 5, vaf: 60, ikf: 1.5, rb: 5, rc: 0.15, imax: 1.5, order: 'ECB', pkg: 'to126' },
+    TIP32C: { beta: 50, is: 1e-12, bf: 50, br: 3, vaf: 60, ikf: 3, rb: 2, rc: 0.1, imax: 3, order: 'BCE', pkg: 'to220' },
+    TIP42C: { beta: 50, is: 2e-12, bf: 50, br: 3, vaf: 60, ikf: 6, rb: 1, rc: 0.06, imax: 6, order: 'BCE', pkg: 'to220' },
   };
   // TIP120: a small driver transistor and a power output transistor (overall β about 1000 at 1 A)
   const TIP_Q1 = { is: 5e-14, bf: 120, br: 3, vaf: 100, ikf: 0.5, rb: 10, rc: 0 };
@@ -863,7 +877,15 @@
       <rect x="-6" y="-40" width="32" height="28" rx="1" fill="#1d1d1f" stroke="#000"/>${T(10, -26, 5, label, '#ddd', ' font-family="monospace" font-weight="700"')}
       ${pinsTxt ? T(10, -16, 3.8, pinsTxt, '#9aa0a8') : ''}`;
   }
-  const bjtPins = (pnp) => [{ id: 'E', label: 'Emitter' + (pnp ? ' (to +)' : ' (to GND)'), x: 0, y: 0 }, { id: 'B', label: 'Base (through a 1 kΩ resistor)', x: 10, y: 0 }, { id: 'C', label: 'Collector (to the load)', x: 20, y: 0 }];
+  function to126(label, sub) {
+    return `${legs([0, 10, 20], 0, -10)}<rect x="-4" y="-40" width="28" height="30" rx="1.5" fill="#26272a" stroke="#000"/><circle cx="10" cy="-33" r="3.6" fill="#8a9096" stroke="#000"/>
+      ${T(10, -20, 5, label, '#ddd', ' font-family="monospace" font-weight="700"')}${sub ? T(10, -13, 3.8, sub, '#9aa0a8') : ''}`;
+  }
+  const PKG = { to92, to126, to220 };
+  const PKG_BOX = { to92: [-5, -32, 30, 35], to126: [-6, -42, 32, 45], to220: [-7, -58, 34, 61] };
+  const legPins = (order, names) => [...order].map((id, i) => ({ id, label: names[id], x: i * 10, y: 0 }));
+  const bjtPins = (m, pnp) => legPins(m.order || 'EBC', { E: 'Emitter' + (pnp ? ' (to +)' : ' (to GND)'), B: 'Base (through a resistor, about 1 kΩ)', C: 'Collector (to the load)' });
+  const amps = (i) => (i >= 1 ? i + ' A' : i * 1000 + ' mA');
   // Shown state: off, active, saturated (base–collector forward biased) or switching (PWM).
   function bjtVis(c, pol, imax) {
     const qs = c.els.filter((e) => e.t === 'Q');
@@ -871,7 +893,7 @@
     const out = qs[qs.length - 1];          // output transistor (Q2 of a Darlington)
     const ib = Math.abs(qs[0].ib || 0), ic = qs.reduce((t, q) => t + Math.abs(q.i || 0), 0);
     if (ib > 0.1) c.warn(`${c.name}: ${Math.round(ib * 1000)} mA into the base — use a base resistor (about 1 kΩ).`);
-    if (ic > (imax || 0.8)) c.warn(`${c.name}: ${ic.toFixed(1)} A collector current is too much for this transistor (max ${imax || 0.8} A).`);
+    if (ic > (imax || 0.8)) c.warn(`${c.name}: ${ic.toFixed(ic < 1 ? 2 : 1)} A collector current is too much for this transistor (max ${amps(imax || 0.8)}).`);
     let mode = 'off';
     // saturated: a base–collector junction is forward biased (in a Darlington the driver saturates)
     if (Math.abs(out.i || 0) > 1e-6) mode = qs.some((q) => (q.vbc || 0) > 0.4) ? 'sat' : 'act';
@@ -883,24 +905,24 @@
   WB.defPart('npn', {
     label: 'NPN transistor', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     defaults: { model: '2N2222' },
-    pins: () => bjtPins(false),
-    bbox: () => [-5, -32, 30, 35],
-    summary: (p) => `${p.props.model}, β ${(NPN[p.props.model] || NPN['2N2222']).beta}`,
-    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(NPN) }],
+    pins: (p) => bjtPins((NPN[p.model] || NPN['2N2222']), false),
+    bbox: (p) => PKG_BOX[(NPN[p.model] || NPN['2N2222']).pkg || 'to92'],
+    summary: (p) => { const m = NPN[p.props.model] || NPN['2N2222']; return `${p.props.model}, β ${m.beta}, max ${amps(m.imax)}`; },
+    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(NPN).map((k) => [k, `${k} (${amps(NPN[k].imax)}, β ${NPN[k].beta})`]) }],
     elements: (c) => bjtEls(c, NPN[c.props.model] || NPN['2N2222'], 1),
-    visualize: (c) => bjtVis(c, 1),
-    render: (p, v) => to92(p.props.model, v && v.mode ? MODE_TXT[v.mode] : ''),
+    visualize: (c) => bjtVis(c, 1, (NPN[c.props.model] || NPN['2N2222']).imax),
+    render: (p, v) => { const m = NPN[p.props.model] || NPN['2N2222']; return PKG[m.pkg || 'to92'](p.props.model, v && v.mode ? MODE_TXT[v.mode] : [...(m.order || 'EBC')].join('  ')); },
   });
   WB.defPart('pnp', {
     label: 'PNP transistor', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     defaults: { model: '2N3906' },
-    pins: () => bjtPins(true),
-    bbox: () => [-5, -32, 30, 35],
-    summary: (p) => `${p.props.model}, β ${(PNP[p.props.model] || PNP['2N3906']).beta}`,
-    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(PNP) }],
+    pins: (p) => bjtPins((PNP[p.model] || PNP['2N3906']), true),
+    bbox: (p) => PKG_BOX[(PNP[p.model] || PNP['2N3906']).pkg || 'to92'],
+    summary: (p) => { const m = PNP[p.props.model] || PNP['2N3906']; return `${p.props.model}, β ${m.beta}, max ${amps(m.imax)}`; },
+    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(PNP).map((k) => [k, `${k} (${amps(PNP[k].imax)}, β ${PNP[k].beta})`]) }],
     elements: (c) => bjtEls(c, PNP[c.props.model] || PNP['2N3906'], -1),
-    visualize: (c) => bjtVis(c, -1),
-    render: (p, v) => to92(p.props.model, v && v.mode ? MODE_TXT[v.mode] : ''),
+    visualize: (c) => bjtVis(c, -1, (PNP[c.props.model] || PNP['2N3906']).imax),
+    render: (p, v) => { const m = PNP[p.props.model] || PNP['2N3906']; return PKG[m.pkg || 'to92'](p.props.model, v && v.mode ? MODE_TXT[v.mode] : [...(m.order || 'EBC')].join('  ')); },
   });
   WB.defPart('darlington', {
     label: 'Power transistor (TIP120)', category: 'Semiconductors', prefix: 'Q', dynamic: true,
@@ -911,44 +933,64 @@
     visualize: (c) => bjtVis(c, 1, 5),
     render: (p, v) => to220('TIP120', v && v.mode ? MODE_TXT[v.mode] : 'B  C  E'),
   });
-  const NMOS = { IRLZ44N: { vth: 1.8, k: 12, ron: 0.025, label: 'IRLZ44N (logic level)' }, IRF520: { vth: 3.8, k: 3, ron: 0.27, label: 'IRF520' } };
-  const PMOS = { IRF9540N: { vth: 3, k: 3, ron: 0.12, label: 'IRF9540N' }, IRF4905: { vth: 2.5, k: 8, ron: 0.02, label: 'IRF4905' } };
-  const mosPins = (p) => [{ id: 'G', label: 'Gate', x: 0, y: 0 }, { id: 'D', label: 'Drain' + (p ? ' (to the load)' : ' (to the load)'), x: 10, y: 0 }, { id: 'S', label: 'Source' + (p ? ' (to +)' : ' (to GND)'), x: 20, y: 0 }];
-  function mosVis(c) {
-    const r = c.els.find((e) => e.mode !== undefined);
+  // vth: gate threshold, k: transconductance (A/V), ron: on-resistance, imax: largest drain current
+  const NMOS = {
+    IRLZ44N: { vth: 1.8, k: 12, ron: 0.025, imax: 47, label: 'IRLZ44N (logic level)' },
+    IRF520: { vth: 3.8, k: 3, ron: 0.27, imax: 9.2, label: 'IRF520' },
+    IRF540N: { vth: 3.2, k: 8, ron: 0.044, imax: 33, label: 'IRF540N' },
+    IRFZ44N: { vth: 3.2, k: 12, ron: 0.0175, imax: 49, label: 'IRFZ44N' },
+    '2N7000': { vth: 2.1, k: 0.15, ron: 1.8, imax: 0.2, order: 'SGD', pkg: 'to92', label: '2N7000 (small signal)' },
+    BS170: { vth: 2.1, k: 0.25, ron: 1.2, imax: 0.5, order: 'DGS', pkg: 'to92', label: 'BS170 (small signal)' },
+  };
+  const PMOS = {
+    IRF9540N: { vth: 3, k: 3, ron: 0.12, imax: 23, label: 'IRF9540N' },
+    IRF4905: { vth: 2.5, k: 8, ron: 0.02, imax: 74, label: 'IRF4905' },
+    BS250: { vth: 2.2, k: 0.12, ron: 9, imax: 0.23, order: 'DGS', pkg: 'to92', label: 'BS250 (small signal)' },
+  };
+  const mosPins = (m, p) => legPins(m.order || 'GDS', { G: 'Gate', D: 'Drain (to the load)', S: 'Source' + (p ? ' (to +)' : ' (to GND)') });
+  function mosVis(c, m) {
+    const r = c.els.find((e) => e.mode !== undefined), g = c.els.find((e) => e.t === 'G');
+    const id = Math.abs(r ? r.i : 0) + Math.abs(g ? g.i : 0);
+    if (id > m.imax) c.warn(`${c.name}: ${id.toFixed(id < 1 ? 2 : 1)} A drain current is too much for this MOSFET (max ${amps(m.imax)}).`);
     return { mode: r ? r.mode : 'off' };
   }
   const MOS_TXT = { off: 'off', sat: 'partly on', ohm: 'on' };
   WB.defPart('nmos', {
     label: 'N-channel MOSFET', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     defaults: { model: 'IRLZ44N' },
-    pins: () => mosPins(false),
-    bbox: () => [-7, -58, 34, 61],
-    summary: (p) => (NMOS[p.props.model] || NMOS.IRLZ44N).label + `, Vth ${(NMOS[p.props.model] || NMOS.IRLZ44N).vth} V`,
-    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(NMOS).map((k) => [k, NMOS[k].label]) }],
+    pins: (p) => mosPins(NMOS[p.model] || NMOS.IRLZ44N, false),
+    bbox: (p) => PKG_BOX[(NMOS[p.model] || NMOS.IRLZ44N).pkg || 'to220'],
+    summary: (p) => { const m = NMOS[p.props.model] || NMOS.IRLZ44N; return `${m.label}, Vth ${m.vth} V, max ${amps(m.imax)}`; },
+    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(NMOS).map((k) => [k, `${NMOS[k].label}, ${amps(NMOS[k].imax)}`]) }],
     elements: (c) => mosEls(c, NMOS[c.props.model] || NMOS.IRLZ44N, 1),
-    visualize: mosVis,
-    render: (p, v) => to220(p.props.model, v && v.mode && v.mode !== 'off' ? MOS_TXT[v.mode] : 'G  D  S'),
+    visualize: (c) => mosVis(c, NMOS[c.props.model] || NMOS.IRLZ44N),
+    render: (p, v) => { const m = NMOS[p.props.model] || NMOS.IRLZ44N; return PKG[m.pkg || 'to220'](p.props.model, v && v.mode && v.mode !== 'off' ? MOS_TXT[v.mode] : [...(m.order || 'GDS')].join('  ')); },
   });
   WB.defPart('pmos', {
     label: 'P-channel MOSFET', category: 'Semiconductors', prefix: 'Q', dynamic: true,
     defaults: { model: 'IRF9540N' },
-    pins: () => mosPins(true),
-    bbox: () => [-7, -58, 34, 61],
-    summary: (p) => (PMOS[p.props.model] || PMOS.IRF9540N).label + `, Vth −${(PMOS[p.props.model] || PMOS.IRF9540N).vth} V`,
-    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(PMOS).map((k) => [k, PMOS[k].label]) }],
+    pins: (p) => mosPins(PMOS[p.model] || PMOS.IRF9540N, true),
+    bbox: (p) => PKG_BOX[(PMOS[p.model] || PMOS.IRF9540N).pkg || 'to220'],
+    summary: (p) => { const m = PMOS[p.props.model] || PMOS.IRF9540N; return `${m.label}, Vth −${m.vth} V, max ${amps(m.imax)}`; },
+    inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(PMOS).map((k) => [k, `${PMOS[k].label}, ${amps(PMOS[k].imax)}`]) }],
     elements: (c) => mosEls(c, PMOS[c.props.model] || PMOS.IRF9540N, -1),
-    visualize: mosVis,
-    render: (p, v) => to220(p.props.model, v && v.mode && v.mode !== 'off' ? MOS_TXT[v.mode] : 'G  D  S'),
+    visualize: (c) => mosVis(c, PMOS[c.props.model] || PMOS.IRF9540N),
+    render: (p, v) => { const m = PMOS[p.props.model] || PMOS.IRF9540N; return PKG[m.pkg || 'to220'](p.props.model, v && v.mode && v.mode !== 'off' ? MOS_TXT[v.mode] : [...(m.order || 'GDS')].join('  ')); },
   });
 
   // ---------------------------------------------------------------- Voltage regulator
-  const REGS = { '7805': { vo: 5, drop: 2, label: 'LM7805 (5 V)' }, '7809': { vo: 9, drop: 2, label: 'LM7809 (9 V)' }, '7812': { vo: 12, drop: 2, label: 'LM7812 (12 V)' }, '1117': { vo: 3.3, drop: 1.2, label: 'LM1117 (3.3 V)' } };
+  const REGS = {
+    '7805': { vo: 5, drop: 2, imax: 1.5, label: 'LM7805 (5 V)' }, '7806': { vo: 6, drop: 2, imax: 1.5, label: 'LM7806 (6 V)' }, '7808': { vo: 8, drop: 2, imax: 1.5, label: 'LM7808 (8 V)' },
+    '7809': { vo: 9, drop: 2, imax: 1.5, label: 'LM7809 (9 V)' }, '7812': { vo: 12, drop: 2, imax: 1.5, label: 'LM7812 (12 V)' }, '7815': { vo: 15, drop: 2, imax: 1.5, label: 'LM7815 (15 V)' },
+    '78L05': { vo: 5, drop: 1.7, imax: 0.1, pmax: 0.6, small: true, label: '78L05 (5 V, 100 mA)' }, '78L12': { vo: 12, drop: 1.7, imax: 0.1, pmax: 0.6, small: true, label: '78L12 (12 V, 100 mA)' },
+    '1117': { vo: 3.3, drop: 1.2, imax: 0.8, label: 'LM1117 (3.3 V)' },
+  };
   WB.defPart('regulator', {
     label: 'Voltage regulator', category: 'Semiconductors', prefix: 'U', dynamic: true,
     defaults: { model: '7805' },
-    pins: () => [{ id: 'IN', label: 'Input', x: 0, y: 0 }, { id: 'GND', label: 'GND', x: 10, y: 0, kind: 'gnd' }, { id: 'OUT', label: 'Output', x: 20, y: 0 }],
-    bbox: () => [-7, -58, 34, 61],
+    // the small 78L types have their legs the other way round
+    pins: (p) => { const L = (REGS[p.model] || {}).small; return [{ id: 'IN', label: 'Input', x: L ? 20 : 0, y: 0 }, { id: 'GND', label: 'GND', x: 10, y: 0, kind: 'gnd' }, { id: 'OUT', label: 'Output', x: L ? 0 : 20, y: 0 }]; },
+    bbox: (p) => PKG_BOX[(REGS[p.model] || {}).small ? 'to92' : 'to220'],
     summary: (p) => (REGS[p.props.model] || REGS['7805']).label,
     inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(REGS).map((k) => [k, REGS[k].label]) }],
     elements(c) {
@@ -971,11 +1013,12 @@
       const reg = c.els.find((e) => e.mode !== undefined);
       const io = reg ? (reg.mode === 'reg' ? reg.i : 0) : 0;
       const pw = Math.max(0, (c.V('IN') - c.V('OUT')) * io);
-      if (pw > 1.5) c.warn(`${c.name}: dissipating ${pw.toFixed(1)} W — it needs a heatsink (or a lower input voltage).`);
+      if (pw > (m.pmax || 1.5)) c.warn(`${c.name}: dissipating ${pw.toFixed(1)} W — ${m.small ? 'too much for this small regulator; use the big 78xx type' : 'it needs a heatsink'} (or a lower input voltage).`);
+      if (io > m.imax * 1.02) c.warn(`${c.name}: ${io.toFixed(2)} A is more than this regulator can give (max ${amps(m.imax)}).`);
       if (reg && reg.mode === 'drop') c.warn(`${c.name}: input too low — it needs at least ${(m.vo + m.drop).toFixed(1)} V to give ${m.vo} V.`);
       return { mode: reg ? reg.mode : 'off' };
     },
-    render: (p) => to220(p.props.model === '1117' ? 'LM1117' : 'L' + p.props.model, 'IN GND OUT'),
+    render: (p) => ((REGS[p.props.model] || {}).small ? to92(p.props.model, 'OUT GND IN') : to220(p.props.model === '1117' ? 'LM1117' : 'L' + p.props.model, 'IN GND OUT')),
   });
 
   // ---------------------------------------------------------------- Optocoupler (4N35)
@@ -1030,24 +1073,37 @@
   });
 
   // ---------------------------------------------------------------- Op-amps
+  // units: [IN+, IN−, OUT] of each amplifier; hr / lr: how close the output gets to V+ and V−
+  const DUAL_PINS = ['OUT A', 'IN− A', 'IN+ A', 'GND / V−', 'IN+ B', 'IN− B', 'OUT B', 'V+'], DUAL = [['3', '2', '1'], ['5', '6', '7']];
+  const SINGLE_PINS = ['Offset null', 'IN− (inverting)', 'IN+ (non-inverting)', 'V−', 'Offset null', 'OUT', 'V+', 'NC'], SINGLE = [['3', '2', '6']];
   const OPAMPS = {
-    LM741: { label: 'LM741 (single, needs ±supply or ≥ 9 V)', hr: 1.5, lr: 1.5, pins: ['Offset null', 'IN− (inverting)', 'IN+ (non-inverting)', 'V−', 'Offset null', 'OUT', 'V+', 'NC'] },
-    LM358: { label: 'LM358 (dual, single supply)', hr: 1.5, lr: 0.02, pins: ['OUT A', 'IN− A', 'IN+ A', 'GND / V−', 'IN+ B', 'IN− B', 'OUT B', 'V+'] },
+    LM741: { label: 'LM741 (single, needs ±supply or ≥ 9 V)', hr: 1.5, lr: 1.5, vmax: 36, rq: 3000, pins: SINGLE_PINS, units: SINGLE, vp: '7', vn: '4' },
+    TL081: { label: 'TL081 (single, JFET inputs)', hr: 1.5, lr: 1.5, vmax: 36, vmin: 7, rq: 15000, pins: SINGLE_PINS, units: SINGLE, vp: '7', vn: '4' },
+    LM358: { label: 'LM358 (dual, single supply)', hr: 1.5, lr: 0.02, vmax: 32, rq: 7000, pins: DUAL_PINS, units: DUAL, vp: '8', vn: '4' },
+    TL072: { label: 'TL072 (dual, JFET inputs, low noise)', hr: 1.5, lr: 1.5, vmax: 36, vmin: 7, rq: 8000, pins: DUAL_PINS, units: DUAL, vp: '8', vn: '4' },
+    NE5532: { label: 'NE5532 (dual, audio)', hr: 1.5, lr: 1.5, vmax: 44, vmin: 6, rq: 3500, pins: DUAL_PINS, units: DUAL, vp: '8', vn: '4' },
+    MCP6002: { label: 'MCP6002 (dual, rail-to-rail, 1.8–6 V)', hr: 0.02, lr: 0.02, vmax: 6, vmin: 1.8, rq: 25000, pins: DUAL_PINS, units: DUAL, vp: '8', vn: '4' },
+    LM324: { label: 'LM324 (quad, single supply)', hr: 1.5, lr: 0.02, vmax: 32, rq: 7000, vp: '4', vn: '11', units: [['3', '2', '1'], ['5', '6', '7'], ['10', '9', '8'], ['12', '13', '14']],
+      pins: ['OUT A', 'IN− A', 'IN+ A', 'V+', 'IN+ B', 'IN− B', 'OUT B', 'OUT C', 'IN− C', 'IN+ C', 'GND / V−', 'IN+ D', 'IN− D', 'OUT D'] },
   };
   WB.defPart('opamp', {
-    label: 'Op-amp (LM741)', category: 'ICs', prefix: 'U', dynamic: true,
+    label: 'Op-amp (LM741)', category: 'ICs', prefix: 'U', dynamic: true, keywords: 'amplifier opamp operational',
     defaults: { model: 'LM741' },
-    pins: (pr) => dipPins(8, (OPAMPS[pr.model] || OPAMPS.LM741).pins),
-    bbox: () => dipBox(8),
+    pins: (pr) => { const m = OPAMPS[pr.model] || OPAMPS.LM741; return dipPins(m.pins.length, m.pins); },
+    bbox: (pr) => dipBox((OPAMPS[pr.model] || OPAMPS.LM741).pins.length),
     summary: (p) => (OPAMPS[p.props.model] || OPAMPS.LM741).label,
     inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(OPAMPS).map((k) => [k, OPAMPS[k].label]) }],
     elements(c) {
       const m = OPAMPS[c.props.model] || OPAMPS.LM741;
-      if (c.props.model === 'LM358') return [...opampEls(c, '3', '2', '1', '8', '4', m), ...opampEls(c, '5', '6', '7', '8', '4', m), { t: 'R', a: c.n('8'), b: c.n('4'), r: 7000 }];
-      return [...opampEls(c, '3', '2', '6', '7', '4', m), { t: 'R', a: c.n('7'), b: c.n('4'), r: 3000 }];
+      return [...m.units.flatMap(([P, N, O]) => opampEls(c, P, N, O, m.vp, m.vn, m)), { t: 'R', a: c.n(m.vp), b: c.n(m.vn), r: m.rq }];
     },
-    visualize(c) { supplyWarn(c, c.props.model === 'LM358' ? '8' : '7', '4', 32, 'this op-amp'); return {}; },
-    render: (p) => dipBody(8, p.props.model === 'LM358' ? 'LM358' : 'LM741', 'op-amp'),
+    visualize(c) {
+      const m = OPAMPS[c.props.model] || OPAMPS.LM741;
+      const s = supplyWarn(c, m.vp, m.vn, m.vmax, 'this op-amp');
+      if (s > 1 && s < (m.vmin || 0) - 0.05) c.warn(`${c.name}: ${s.toFixed(1)} V is too little — this op-amp needs at least ${m.vmin} V between V+ and V−.`);
+      return {};
+    },
+    render: (p) => { const m = OPAMPS[p.props.model] ? p.props.model : 'LM741'; return dipBody(OPAMPS[m].pins.length, m, 'op-amp'); },
   });
   // The LM358 also gets its own entry in the parts list (same model as Op-amp → LM358).
   WB.defPart('lm358', Object.assign({}, WB.PARTS.opamp, {
@@ -1066,6 +1122,7 @@
     '74HC02': { label: '74HC02 — 4 × NOR', f: (a, b) => !(a || b), quad: 'nor', sym: 'NOR' },
     '74HC04': { label: '74HC04 — 6 × NOT (inverter)', f: (a) => !a, quad: 'hex', sym: 'NOT' },
     '74HC08': { label: '74HC08 — 4 × AND', f: AND, quad: 'std', sym: 'AND' },
+    '74HC14': { label: '74HC14 — 6 × NOT with Schmitt-trigger inputs', f: (a) => !a, quad: 'hex', sym: 'NOT (Schmitt)', schmitt: true },
     '74HC32': { label: '74HC32 — 4 × OR', f: (a, b) => a || b, quad: 'std', sym: 'OR' },
     '74HC86': { label: '74HC86 — 4 × XOR', f: (a, b) => a !== b, quad: 'std', sym: 'XOR' },
   };
@@ -1092,7 +1149,12 @@
     elements(c) {
       const g = GATES[c.props.model] || GATES['74HC08'];
       const out = [chipQuiescent(c, '14', '7')];
-      for (const [o, ins] of GATE_MAP[g.quad]) out.push(...pushPull(c, String(o), '14', '7', (v, sup) => (g.f(...ins.map((p) => isHi(v, c, String(p), '7', sup))) ? 1 : 0)));
+      // Schmitt-trigger input: goes high above about 0.54 VCC and low again below about 0.35 VCC
+      const mem = c.state.sch || (c.state.sch = {});
+      const level = (p, v, sup) => { const x = (v(c.n(String(p))) - v(c.n('7'))) / sup; return x > 0.54 ? true : x < 0.35 ? false : null; };
+      const schmitt = (p, v, sup) => { const l = level(p, v, sup); return l == null ? !!mem[p] : l; };
+      if (g.schmitt) out[0].commit = (v) => { const sup = v(c.n('14')) - v(c.n('7')); if (sup > 2) for (const [, [p]] of GATE_MAP.hex) mem[p] = schmitt(p, v, sup); };
+      for (const [o, ins] of GATE_MAP[g.quad]) out.push(...pushPull(c, String(o), '14', '7', (v, sup) => (g.f(...ins.map((p) => (g.schmitt ? schmitt(p, v, sup) : isHi(v, c, String(p), '7', sup)))) ? 1 : 0)));
       return out;
     },
     visualize(c) { supplyWarn(c, '14', '7', 6, '74HC logic'); return {}; },
@@ -1541,4 +1603,7 @@
         <text font-size="${fs}" fill="#2b2b2b" font-family="sans-serif" style="white-space:pre"${fs >= 13 ? ' font-weight="700"' : ''}>${lines}</text>`;
     },
   });
+  // for parts-std.js, the SPICE export and the schematic
+  WB.PartKit = { T, legs, pushPull, isHi, ceSwitch, dipPins, dipBody, dipBox, chipQuiescent, supplyWarn, to92, to220, PKG_BOX, amps };
+  WB.DEV = Object.assign(WB.DEV || {}, { NPN, PNP, NMOS, PMOS, REGS, OPAMPS });
 })(window.WB);

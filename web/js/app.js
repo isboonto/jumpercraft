@@ -149,7 +149,7 @@
   // A project name typed by the user, usable as a file name.
   const fileSafe = (n) => String(n).replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').trim();
   const SHARE_MAX = 4 * 1024 * 1024; // a link never unpacks to more than this
-  const AVR_LIBS = { 'LiquidCrystal_I2C.h': 'LiquidCrystal I2C' }; // Real ATmega · compile: header → Arduino library (src-tauri/src/avr.rs, LIBS)
+  const AVR_LIBS = { 'LiquidCrystal_I2C.h': 'LiquidCrystal I2C', 'Stepper.h': 'Stepper' }; // Real ATmega · compile: header → Arduino library (src-tauri/src/avr.rs, LIBS)
   const BOM_METERS = new Set(['iprobe', 'wattmeter', 'pa3', 'phasor']); // AC-power meters: instruments, not parts to buy
   async function packShare(text) {
     const z = new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'));
@@ -461,7 +461,8 @@
       while (names.has(prefix + n)) n++;
       return prefix + n;
     }
-    addPart(type, at) {
+    // text: what was searched for; "BC337" adds the NPN transistor as a BC337
+    addPart(type, at, text) {
       if (this.locked()) return this.lockedToast();
       const def = PARTS[type];
       if (def.board && this.boardPart()) {
@@ -470,7 +471,9 @@
         this.changeBoardType(b, type);
         return;
       }
-      const [bx, by, bw, bh] = def.bbox(WB.clone(def.defaults));
+      const props = WB.clone(def.defaults), model = WB.typeFor(def, text === undefined ? $('#part-search').value : text);
+      if (model !== undefined) props.model = model;
+      const [bx, by, bw, bh] = def.bbox(props);
       if (!at && WB.SchView && WB.SchView.on) {
         // added in the schematic view: on the (hidden) breadboard, a free place to the right of
         // everything, so its legs don't land on another part's and connect by accident
@@ -489,7 +492,7 @@
         at = free.at;
         inView = free.inView;
       }
-      const part = { id: WB.uid(def.prefix.toLowerCase()), type, x: WB.snap(at.x - bx - bw / 2), y: WB.snap(at.y - by - bh / 2), rot: 0, props: WB.clone(def.defaults), name: this.nextName(def.prefix) };
+      const part = { id: WB.uid(def.prefix.toLowerCase()), type, x: WB.snap(at.x - bx - bw / 2), y: WB.snap(at.y - by - bh / 2), rot: 0, props, name: this.nextName(def.prefix) };
       this.mutate(() => { this.project.parts.push(part); this.selection = new Set([part.id]); });
       if (!inView) this.editor.fit(); // the free place was outside the view
       if (this.narrow()) this.setLeftPanel(false, true); // phones: show the new part instead of the parts list
@@ -980,7 +983,7 @@
           const props = WB.clone(def.defaults);
           const [x, y, w, h] = def.bbox(props);
           const pad = 4;
-          html += `<div class="tile" draggable="true" data-type="${t}" data-kw="${WB.esc(def.keywords || '')}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
+          html += `<div class="tile" draggable="true" data-type="${t}" data-kw="${WB.esc(WB.partWords(def))}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
             <svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}" preserveAspectRatio="xMidYMid meet">${def.render({ id: 'icon', type: t, props }, {})}</svg>
             <span>${WB.esc(def.label)}</span></div>`;
         }
@@ -1182,6 +1185,8 @@
           else if (name.split(/[\s(),·/–-]+/).some((w) => w.startsWith(s))) score = 1;
           else if (s.length >= 4 && name.includes(s)) score = 2; // mid-word only for longer text ("led" ≠ "control·led")
           else if (t.toLowerCase().startsWith(s) || cat.toLowerCase().split(/\s+/).some((w) => w.startsWith(s))) score = 3; // e.g. "sensors", "vcvs"
+          // a type number the part can be set to, or another word for it: "BC337", "thermistor"
+          else if (s.length >= 3 && WB.partWords(d).toLowerCase().split(/[\s(),]+/).some((w) => w.startsWith(s))) score = 2;
           // the everyday parts come first: "button" is the pushbutton, not the Modulino Buttons
           const everyday = WB.GENERAL.includes(t);
           if (s && everyday && (score >= 0 || t.startsWith(s))) score = t === s ? 0 : Math.min(1, score < 0 ? 1 : score);
@@ -1192,7 +1197,9 @@
       q.items = scored.slice(0, 8).map((x) => x.t);
       q.sel = 0;
       q.list.innerHTML = scored.length ? scored.slice(0, 8).map((x, i) => {
-        const props = WB.clone(x.d.defaults), [bx, by, bw, bh] = x.d.bbox(props), pad = 3;
+        const props = WB.clone(x.d.defaults), model = WB.typeFor(x.d, s);
+        if (model !== undefined) props.model = model;
+        const [bx, by, bw, bh] = x.d.bbox(props), pad = 3;
         return `<div class="qa-item" data-type="${x.t}" data-i="${i}"><svg viewBox="${bx - pad} ${by - pad} ${bw + 2 * pad} ${bh + 2 * pad}" preserveAspectRatio="xMidYMid meet">${x.d.render({ id: 'qa', type: x.t, props }, {})}</svg><span class="qa-name">${WB.esc(x.d.label)}</span><span class="qa-cat">${WB.esc(x.cat)}</span></div>`;
       }).join('') : '<div class="qa-empty">No part matches.</div>';
       this.quickAddHighlight();
@@ -1203,6 +1210,7 @@
     quickAddPick(type) {
       const q = this.qa, r = this.editor.svg.getBoundingClientRect(), v = this.editor.view;
       const at = { x: (q.at.x - r.left - v.x) / v.s, y: (q.at.y - r.top - v.y) / v.s };
+      const text = q.inp.value;
       this.closeQuickAdd();
       if (type === 'note') {
         // same as the toolbar button: open the note's editor right away
@@ -1216,7 +1224,7 @@
         }
         return;
       }
-      this.addPart(type, at);
+      this.addPart(type, at, text);
     }
     onKey(e) {
       const el = document.activeElement;
@@ -2938,6 +2946,9 @@
       if (WB.scopeAuto) WB.scopeAuto.clear();
       this.sim = { pins: {}, servos: [], modulino: {}, scope: {}, analog: { t: 0, lastReal: null }, matrix: spec && spec.matrix ? new Uint8Array(spec.matrix.w * spec.matrix.h) : null, partState: {}, warned: new Set(), t0: performance.now(), lcd: {}, neo: {}, irq: [], la: {}, nex: {} };
       this.editor.renderWires(); // a selected wire drops its joint handles while running
+      // A number that has grown by at least 1 once a level on the pins has lasted for a while. A sketch sets
+      // four pins one after the other; a motor doesn't follow the moments in between.
+      this.sim.moment = () => { const rt = this.runtime; return !rt ? null : rt.exactTime ? rt.millis() * 10 : rt.waits; };
       this.sim.clock = 0; // simulation time (s), for the ⏱ limit and the data plotter
       WB.Plotter.reset(this);
       WB.Logger.reset(this);
@@ -2945,6 +2956,9 @@
       this.clocked = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].clocked);
       // parts that change with time by themselves (the logic clock): solve every frame
       this.ticking = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].ticking);
+      // stepper motors: solve before the sketch waits; on the emulated ATmega after every pin change
+      this.steppers = this.project.parts.some((p) => PARTS[p.type] && PARTS[p.type].steps);
+      if (this.steppers && b && this.engineFor(spec) !== 'quick') this.clocked = true;
       this.setRunUI(true);
       this.markDirty();
       if (!b) { this.log('No microcontroller board — simulating the circuit only (batteries, switches, LEDs…).', 'info'); return; }
@@ -3023,7 +3037,7 @@
     // Parts of this circuit that Real ATmega mode cannot run (their behaviour lives in the quick
     // simulation's libraries and pulseIn), by label
     quickOnlyParts() {
-      const only = (p) => ['neopixel', 'nextion', 'irrecv', 'hcsr04', 'ping'].includes(p.type) || PARTS[p.type].modulino || (p.type === 'lcd' && p.props.iface !== 'i2c');
+      const only = (p) => ['neopixel', 'nextion', 'irrecv', 'hcsr04', 'ping', 'dht', 'ds18b20'].includes(p.type) || PARTS[p.type].modulino || (p.type === 'lcd' && p.props.iface !== 'i2c');
       return [...new Set(this.project.parts.filter((p) => PARTS[p.type] && only(p)).map((p) => (p.type === 'lcd' ? 'LCD 16×2 with 16 pins' : PARTS[p.type].label)))];
     }
     syncDebugUI() {

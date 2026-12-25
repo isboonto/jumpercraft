@@ -61,14 +61,22 @@
     body: `<path d="M0,${y} L0,${y + 60} L60,${y + 30} Z" ${STROKE} fill="#fff"/>${T(5, y + 24, '−', { fs: 13 })}${T(5, y + 45, '+', { fs: 13 })}${sfx ? T(28, y + 34, sfx, { fs: 8 }) : ''}`,
     pins: [{ id: inn, x: 0, y: y + 20, dir: 'l' }, { id: inp, x: 0, y: y + 40, dir: 'l' }, { id: out, x: 60, y: y + 30, dir: 'r' }],
   });
+  // Op-amps and comparators: one triangle per amplifier, the supply pins on the first and the last
   function opamp(p) {
-    if (p.props.model === 'LM358' || p.type === 'lm358') {
-      const a = opampTri(0, '2', '3', '1', 'A'), b = opampTri(80, '6', '5', '7', 'B');
-      return { w: 60, h: 140, text: 'right', body: a.body + b.body, pins: a.pins.concat(b.pins, [{ id: '8', x: 20, y: 10, dir: 'u' }, { id: '4', x: 20, y: 130, dir: 'd' }]) };
-    }
-    const a = opampTri(0, '2', '3', '6');
-    return { w: 60, h: 60, text: 'right', body: a.body, pins: a.pins.concat([{ id: '7', x: 20, y: 10, dir: 'u' }, { id: '4', x: 20, y: 50, dir: 'd' }]) };
+    const lib = p.type === 'comparator' ? null : WB.DEV.OPAMPS;
+    const m = lib ? lib[p.type === 'lm358' ? 'LM358' : p.props.model] || lib.LM741 : PARTS.comparator.model(p.props);
+    const many = m.units.length > 1, H = m.units.length * 80 - 20;
+    let body = '', pins = [];
+    m.units.forEach(([inp, inn, out], k) => { const a = opampTri(k * 80, inn, inp, out, many ? 'ABCD'[k] : ''); body += a.body; pins = pins.concat(a.pins); });
+    pins.push({ id: m.vp, x: 20, y: 10, dir: 'u' }, { id: m.vn, x: 20, y: H - 10, dir: 'd' });
+    if (m.gnd) pins.push({ id: m.gnd, x: 40, y: H - 20, dir: 'd' });
+    return { w: 60, h: H, text: 'right', body, pins };
   }
+  const box3 = (title, l, r, d, names) => ({
+    w: 80, h: 40, text: 'above',
+    body: `<rect x="0" y="0" width="80" height="40" ${LINE}/>${T(40, 16, title, { fs: 9, anchor: 'middle', bold: true })}${T(5, 31, names[0], { fs: 7 })}${T(75, 31, names[1], { fs: 7, anchor: 'end' })}${T(40, 36, names[2], { fs: 7, anchor: 'middle' })}`,
+    pins: [{ id: l, x: 0, y: 20, dir: 'l' }, { id: r, x: 80, y: 20, dir: 'r' }, { id: d, x: 40, y: 40, dir: 'd' }],
+  });
   function controlled(p) {
     const cc = p.type === 'ccvs' || p.type === 'cccs', vout = p.type === 'vcvs' || p.type === 'ccvs';
     const inside = vout ? `${T(60, 25, '+', { fs: 10, anchor: 'middle' })}${T(60, 40, '−', { fs: 10, anchor: 'middle' })}` : arrow(60, 38, 60, 22);
@@ -147,7 +155,26 @@
       body: `<rect x="0" y="0" width="80" height="40" ${LINE}/>${T(40, 16, p.props.model === '1117' ? 'LM1117' : 'L' + (p.props.model || '7805'), { fs: 9, anchor: 'middle', bold: true })}${T(5, 31, 'IN', { fs: 7 })}${T(75, 31, 'OUT', { fs: 7, anchor: 'end' })}${T(40, 36, 'GND', { fs: 7, anchor: 'middle' })}`,
       pins: [{ id: 'IN', x: 0, y: 20, dir: 'l' }, { id: 'OUT', x: 80, y: 20, dir: 'r' }, { id: 'GND', x: 40, y: 40, dir: 'd' }],
     }),
-    opamp, lm358: opamp,
+    opamp, lm358: opamp, comparator: opamp,
+    lm317: () => box3('LM317', 'IN', 'OUT', 'ADJ', ['IN', 'OUT', 'ADJ']),
+    negreg: (p) => box3('L' + (p.props.model || '7905'), 'IN', 'OUT', 'GND', ['IN', 'OUT', 'GND']),
+    ntc: () => resistor('1', '2', `<path d="M12,24 H18 L44,-4" ${THIN}/>` + T(48, 0, '−t°', { fs: 8 })),
+    bridge: () => ({
+      w: 80, h: 80, text: 'right',
+      body: `<path d="M40,0 L80,40 L40,80 L0,40 Z" ${LINE}/><g transform="translate(40,40) scale(.6) translate(-30,-10)">${DIODE()}</g>${T(6, 43, '~', { fs: 11 })}${T(66, 43, '~', { fs: 11 })}${T(40, 17, '+', { fs: 11, anchor: 'middle' })}${T(40, 73, '−', { fs: 11, anchor: 'middle' })}`,
+      pins: [{ id: '~1', x: 0, y: 40, dir: 'l' }, { id: '~2', x: 80, y: 40, dir: 'r' }, { id: '+', x: 40, y: 0, dir: 'u' }, { id: '-', x: 40, y: 80, dir: 'd' }],
+    }),
+    scr: () => ({ w: 60, h: 30, text: 'above', body: DIODE() + `<path d="M40,14 L50,24 V30" ${LINE}/>`, pins: [{ id: 'A', x: 0, y: 10, dir: 'l' }, { id: 'K', x: 60, y: 10, dir: 'r' }, { id: 'G', x: 50, y: 30, dir: 'd' }] }),
+    triac: () => ({
+      w: 60, h: 40, text: 'above',
+      body: `<path d="M0,20 H20 M40,20 H60 M20,1 V39 M40,1 V39 M40,30 L50,36 V40" ${LINE}/><path d="M20,1 V19 L40,10 Z M40,21 V39 L20,30 Z" ${STROKE} fill="#fff"/>`,
+      pins: [{ id: 'MT2', x: 0, y: 20, dir: 'l' }, { id: 'MT1', x: 60, y: 20, dir: 'r' }, { id: 'G', x: 50, y: 40, dir: 'd' }],
+    }),
+    tl431: () => ({
+      w: 60, h: 30, text: 'above',
+      body: DIODE(`<path d="M44,-1 L40,1 V19 L36,21" ${LINE}/>`) + `<path d="M30,30 V15" ${LINE}/>` + T(33, 29, 'REF', { fs: 6 }),
+      pins: [{ id: 'A', x: 0, y: 10, dir: 'l' }, { id: 'K', x: 60, y: 10, dir: 'r' }, { id: 'REF', x: 30, y: 30, dir: 'd' }],
+    }),
     vcvs: controlled, vccs: controlled, ccvs: controlled, cccs: controlled,
   };
 

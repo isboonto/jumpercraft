@@ -216,7 +216,8 @@
   const TOKEN = /0[xX][0-9a-fA-F]+[uUlL]*|0[bB][01]+[uUlL]*|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[fFuUlL]*|[A-Za-z_$][\w$]*|\u0003\d+\u0003|\u0004[^\u0004]*\u0004|""|\.\.\.|<<=|>>=|=>|->|::|\+\+|--|&&|\|\||[=!<>]=|[-+*/%&|^]=|<<|>>|[\s\S]/y;
   const FLOAT_FN = new Set('sqrt pow sin cos tan asin acos atan atan2 exp log log10 cbrt hypot sinh cosh tanh strtod fmod fabs floor ceil trunc atof float double degrees radians'.split(' '));
   const METHOD = { length: 'len', indexOf: 'int', lastIndexOf: 'int', available: 'int', compareTo: 'int', toInt: 's32', parseInt: 's32', toFloat: 'f', toDouble: 'f', parseFloat: 'f', substring: 's', readString: 's', readStringUntil: 's', charAt: 'char', c_str: 'c',
-    equals: 'bool', equalsIgnoreCase: 'bool', startsWith: 'bool', endsWith: 'bool', isEmpty: 'bool' };
+    equals: 'bool', equalsIgnoreCase: 'bool', startsWith: 'bool', endsWith: 'bool', isEmpty: 'bool',
+    readTemperature: 'f', readHumidity: 'f', computeHeatIndex: 'f', convertCtoF: 'f', convertFtoC: 'f', getTempCByIndex: 'f', getTempFByIndex: 'f', toFahrenheit: 'f', toCelsius: 'f', getDeviceCount: 'int' };
 
   // env: { vars: Map name -> Set of type descriptions, fnRet, overloads, enums, lits, avr,
   //        isFloatText(text), warn(line, message) }

@@ -321,6 +321,8 @@
   // Solve one operating point, iterating diode states until they settle (same as wb-core).
   // Behavioural parts (transistors, op-amps, logic chips) re-decide their state in e.upd(v),
   // where v(node) reads a node voltage; e.commit(v) runs once per solved point (clock edges).
+  // Parts with e.late (thyristors) decide only when everything else has settled: a latch must not let
+  // go because an LED in series has not started to conduct yet.
   let curMap = null;
   const reader = (V) => (node) => { if (node === 0) return 0; const c = node > 0 && curMap ? curMap.get(node) : undefined; return c === undefined ? 0 : V[c] || 0; };
   function commitAll(nl, V) { let rd = null; for (const e of nl) if (e.commit) e.commit(rd || (rd = reader(V))); }
@@ -340,13 +342,14 @@
         if (isExp(e)) { if (newtonStep(e, V[e.ca] - V[e.cb])) changed = true; continue; }
         if (e.t === 'Q') { if (bjtStep(e, V)) changed = true; continue; }
         if (frozen) continue;
-        if (e.upd && e.upd(rd || (rd = reader(V)), m)) changed = true;
+        if (e.upd && !e.late && e.upd(rd || (rd = reader(V)), m)) changed = true;
         if (e.t === 'D') {
           const vd = V[e.ca] - V[e.cb], on = vd > e.vf, rev = e.vz > 0 && -vd > e.vz;
           if (on !== !!e.on || rev !== !!e.rev) { e.on = on; e.rev = rev; changed = true; }
         }
         if (e.cond) { const on = V[e.cc1] - V[e.cc2] >= e.cond.min; if (on !== !!e.cOn) { e.cOn = on; changed = true; } }
       }
+      if (!changed) for (const e of nl) if (e.late && e.upd(rd || (rd = reader(V)), m)) changed = true;
       if (!changed) break;
       V = assemble(N, els, m);
     }
