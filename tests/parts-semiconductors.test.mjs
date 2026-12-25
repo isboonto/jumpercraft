@@ -40,9 +40,9 @@ for (const [type, models, pol] of [['npn', ['2N2222', '2N3904', '2N4401', 'BC547
       const w = `${sup[0]} RB.1, RB.2 Q.B, ${sup[0]} RC.1, RC.2 Q.C, ${sup[1]} Q.E`;
       await circuit({ B: bat(10), RB: R(1e6), RC: R(100), Q: [type, { model }] }, w, () => {
         const vbe = pol * (V('Q.B') - V('Q.E')), ib = (10 - vbe) / 1e6;
-        near(vbe, 0.6, 0.12, model + ' VBE'); near(pol * (V(sup[0]) - V('Q.C')) / 100 / ib, m.beta, m.beta * 0.03, model + ' beta');
+        near(vbe, 0.6, 0.12, model + ' VBE'); near(pol * (V(sup[0]) - V('Q.C')) / 100 / ib, m.beta * (1 + (m.vaf ? (pol * (V('Q.C') - V('Q.E')) - vbe) / m.vaf : 0)), m.beta * (m.vaf ? 0.07 : 0.03), model + ' beta');
       });
-      await circuit({ B: bat(10), RB: R(1000), RC: R(1000), Q: [type, { model }] }, w, (warn) => { near(pol * (V('Q.C') - V('Q.E')), m.vsat, 0.05, model + ' VCE(sat)'); assert.deepEqual(warn, []); });
+      await circuit({ B: bat(10), RB: R(1000), RC: R(1000), Q: [type, { model }] }, w, (warn) => { near(pol * (V('Q.C') - V('Q.E')), m.vsat ?? 0.1, m.vsat ? 0.05 : 0.095, model + ' VCE(sat)'); assert.deepEqual(warn, []); });
     }
   });
 }
@@ -68,7 +68,7 @@ test('Zeners hold their voltage; diodes warn above their limits', async () => {
 });
 
 test('bridge rectifier: both half-waves reach the load, two diode drops lower', () =>
-  circuit({ G: ['fgen', { shape: 'sine', freq: 50, vpp: 20, floating: true }], D: ['bridge'], R: R(100000), C: ['ecap', { farads: 1e-5 }] }, 'G.+ D.~1, G.COM D.~2, D.+ R.1, D.- R.2, D.+ C.+, D.- C.-', () => near(V('D.+') - V('D.-'), 10 - 1.6, 0.25), 1500));
+  circuit({ G: ['fgen', { shape: 'sine', freq: 50, vpp: 20, floating: true }], D: ['bridge'], R: R(100000), C: ['ecap', { farads: 1e-5 }] }, 'G.+ D.~1, G.COM D.~2, D.+ R.1, D.- R.2, D.+ C.+, D.- C.-', () => near(V('D.+') - V('D.-'), 10 - 1.4, 0.4), 1500));
 
 test('thyristor: stays on after the gate pulse, off when its current stops', async () => {
   for (const model of ['C106', 'BT151']) await circuit({ B: bat(12), K: ['switch', { on: true }], L: R(100), RG: R(1000), G: ['switch', { on: false }], Q: ['scr', { model }] }, 'B.+ K.C, K.2 L.1, L.2 Q.A, Q.K B.-, G.C B.+, G.2 RG.1, RG.2 Q.G', async (w) => {

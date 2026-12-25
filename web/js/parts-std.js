@@ -34,24 +34,19 @@
   // holding current. on(v): the gate current now. key: which latch in the part's state.
   function latch(c, from, to, m, gate, key) {
     const st = c.state;
-    const e = { t: 'V', a: from, b: to, v: m.von, r: m.ron, off: !st[key], mode: st[key] ? 'on' : 'off' };
-    let flips = 0, low = 0;
+    const e = { t: 'V', a: from, b: to, v: m.von, r: m.ron, off: !st[key], mode: st[key] ? 'on' : 'off', late: true };
+    let flips = 0;
     e.upd = (v) => {
       const vak = v(from) - v(to), gated = gate(v) > m.igt;
       let on = e.mode === 'on';
-      if (on) {
-        on = (vak - m.von) / m.ron > (gated ? 0 : m.ih);
-        // Too little current may only mean that an LED or a transistor in series has not settled yet:
-        // let go only when it stays that way (true: solve once more).
-        if (on) low = 0; else if (++low < 8) return true;
-        low = 0;
-      } else on = gated && vak > m.von;
+      if (on) on = (vak - m.von) / m.ron > (gated ? 0 : m.ih);
+      else on = gated && vak > m.von;
       const mode = on ? 'on' : 'off';
       if (mode === e.mode || ++flips > 8) return false;
       e.mode = mode; e.off = !on;
       return true;
     };
-    e.commit = () => { flips = low = 0; st[key] = e.mode === 'on'; };
+    e.commit = () => { flips = 0; st[key] = e.mode === 'on'; };
     return e;
   }
   const thyVis = (m) => (c) => {
