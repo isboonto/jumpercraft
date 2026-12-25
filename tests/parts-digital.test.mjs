@@ -69,3 +69,19 @@ test('A4988 and NEMA 17: full steps, 1/16 steps, reset not connected', async () 
   [r, t] = await turned(P, w + ', D.RST D.SLP', go + 'digitalWrite(5, HIGH); digitalWrite(4, LOW); turn(160); delay(5); Serial.println("#END"); }\nvoid loop() {}'); near(t, -0.05, 0.001);
   [r, t] = await turned(P, w, go + 'turn(20); Serial.println("#END"); }\nvoid loop() {}'); near(t, 0, 1e-9); assert.match(r.warnings.join(), /Join RESET to SLEEP/);
 });
+
+test('28BYJ-48: no step is lost when the computer waits too long', async () => {
+  // a busy computer: every wait of the sketch ends up to 6 ms late
+  const st = globalThis.setTimeout; let n = 0;
+  globalThis.setTimeout = (f, ms, ...a) => st(f, (ms || 0) + (ms > 0 ? (n = (n * 7 + 3) % 13) / 2 : 0), ...a);
+  try {
+    open(WB.EXAMPLES.find((e) => e.name.includes('Stepper motor')).build());
+    const vis = WB.PARTS.stepper28.visualize, turns = [];
+    WB.PARTS.stepper28.visualize = (c) => { const v = vis(c); turns.push(v.turn); return v; };
+    try {
+      const r = await run({ ms: 12000, code: '#include <Stepper.h>\nStepper m(2048, 8, 10, 9, 11);\nvoid setup() { Serial.begin(9600); m.setSpeed(12); m.step(300); delay(50); Serial.println("half"); m.step(-300); delay(50); Serial.println("#END"); }\nvoid loop() {}' });
+      assert.ok(r.ended);
+    } finally { WB.PARTS.stepper28.visualize = vis; }
+    near(Math.max(...turns) * 2048, 300, 1.1, 'steps forward'); near(turns.at(-1) * 2048, 0, 1.1, 'steps after going back');
+  } finally { globalThis.setTimeout = st; }
+});
