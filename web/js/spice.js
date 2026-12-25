@@ -72,10 +72,31 @@
       nmos: (p) => mos(p, false), pmos: (p) => mos(p, true),
       opamp: (p) => opamp(p), lm358: (p) => opamp(p),
       regulator(p) {
-        const m = { '7805': [5, 2, 'LM7805'], '7809': [9, 2, 'LM7809'], '7812': [12, 2, 'LM7812'], '1117': [3.3, 1.2, 'LM1117-3.3'] }[p.props.model] || [5, 2, 'LM7805'];
+        const d = WB.DEV.REGS[p.props.model] || WB.DEV.REGS['7805'], m = [d.vo, d.drop, p.props.model === '1117' ? 'LM1117-3.3' : d.label.split(' ')[0]];
         const sc = 'REG_' + ident(m[2]);
         subckts.set(sc, `.subckt ${sc} IN GND OUT\n* behavioural ${m[2]}: ${m[0]} V out, ${m[1]} V dropout, 2 mA quiescent\nB1 N1 GND V=max(0, min(${m[0]}, V(IN,GND)-${m[1]}))\nR1 N1 OUT 0.05\nRq IN GND 2k\n.ends ${sc}`);
         lines.push(`X${ident(p.name)} ${byPart(p, 'IN')} ${byPart(p, 'GND')} ${byPart(p, 'OUT')} ${sc}`);
+      },
+      negreg(p) {
+        const vo = +(/−(\d+) V/.exec(PARTS.negreg.summary(p)) || [0, 5])[1], sc = 'REG_NEG_' + vo;
+        subckts.set(sc, `.subckt ${sc} IN GND OUT\n* behavioural LM79${String(vo).padStart(2, '0')}: -${vo} V out, 2 V dropout, 2 mA quiescent\nB1 N1 GND V=min(0, max(-${vo}, V(IN,GND)+2))\nR1 N1 OUT 0.05\nRq IN GND 2k\n.ends ${sc}`);
+        lines.push(`X${ident(p.name)} ${byPart(p, 'IN')} ${byPart(p, 'GND')} ${byPart(p, 'OUT')} ${sc}`);
+      },
+      lm317(p) {
+        const sc = 'REG_LM317';
+        subckts.set(sc, `.subckt ${sc} ADJ OUT IN\n* behavioural LM317: 1.25 V between OUT and ADJ, 1.7 V dropout, 50 uA out of ADJ\nB1 N1 0 V=max(0, min(V(ADJ)+1.25, V(IN)-1.7))\nR1 N1 OUT 0.02\nI1 IN ADJ 50u\n.ends ${sc}`);
+        lines.push(`X${ident(p.name)} ${byPart(p, 'ADJ')} ${byPart(p, 'OUT')} ${byPart(p, 'IN')} ${sc}`);
+      },
+      tl431(p) {
+        const sc = 'REF_TL431';
+        subckts.set(sc, `.subckt ${sc} REF A K\n* behavioural TL431: sinks current when REF is above 2.495 V\nB1 K A I=max(0, min(0.1, 2*(V(REF,A)-2.495)))\nR1 REF A 1.2Meg\n.ends ${sc}`);
+        lines.push(`X${ident(p.name)} ${byPart(p, 'REF')} ${byPart(p, 'A')} ${byPart(p, 'K')} ${sc}`);
+      },
+      comparator(p) {
+        const m = PARTS.comparator.model(p.props), sc = 'COMP_OC_WB', n = (pin) => byPart(p, pin);
+        subckts.set(sc, `.subckt ${sc} INP INN OUT GND\n* behavioural comparator with an open-collector output\nRin INP INN 10Meg\nBc C GND V=if(V(INN,INP)>0, 1, 0)\nS1 OUT GND C GND SCOMP_WB\n.model SCOMP_WB SW(Ron=40 Roff=1G Vt=0.5 Vh=0.1)\n.ends ${sc}`);
+        m.units.forEach(([a, b, o], k) => lines.push(`X${ident(p.name)}${m.units.length > 1 ? 'ABCD'[k] : ''} ${n(a)} ${n(b)} ${n(o)} ${n(m.gnd || m.vn)} ${sc} ; ${p.props.model}`));
+        lines.push(`R_${ident(p.name)}_Iq ${n(m.vp)} ${n(m.vn)} ${num(m.rq)} ; supply current`);
       },
       vcvs: (p) => dep(p, 'E'), vccs: (p) => dep(p, 'G'), ccvs: (p) => dep(p, 'H'), cccs: (p) => dep(p, 'F'),
     };
@@ -87,24 +108,17 @@
     }
     function mos(p, pch) {
       const vth = +(/Vth\s*[−-]?([\d.]+)/.exec(PARTS[p.type].summary(p)) || [0, pch ? 3 : 2])[1];
+      const { k = 10, ron = 0.03 } = WB.DEV[pch ? 'PMOS' : 'NMOS'][p.props.model] || {};
       const mdl = `M_${ident(p.props.model || (pch ? 'PMOS' : 'NMOS'))}_WB`;
-      models.set(mdl, `.model ${mdl} VDMOS(${pch ? 'pchan ' : ''}Vto=${pch ? -vth : vth} Kp=10 Rd=20m Rs=10m Cgs=1n Cgd=200p)`);
+      models.set(mdl, `.model ${mdl} VDMOS(${pch ? 'pchan ' : ''}Vto=${pch ? -vth : vth} ${ron > 0.5 ? `Kp=${num(k)} Rd=${num(ron * 0.6)} Rs=${num(ron * 0.1)} Cgs=50p Cgd=10p` : 'Kp=10 Rd=20m Rs=10m Cgs=1n Cgd=200p'})`);
       lines.push(`${elName('M', p, 0, 1)} ${byPart(p, 'D')} ${byPart(p, 'G')} ${byPart(p, 'S')} ${mdl} ; ${p.props.model || ''} (generic VDMOS, Vth = ${pch ? '−' : ''}${vth} V)`);
     }
     function opamp(p) {
-      const dual = p.type === 'lm358' || p.props.model === 'LM358';
-      const hr = 1.5, lr = dual ? 0.02 : 1.5;
-      const sc = dual ? 'OPAMP_LM358_WB' : 'OPAMP_LM741_WB';
-      subckts.set(sc, `.subckt ${sc} INP INN VP VN OUT\n* behavioural op-amp: gain 100k, output ${hr} V below V+ and ${lr} V above V−, 50 Ω output\nRin INP INN 2Meg\nB1 N1 VN V=max(${lr}, min(V(VP,VN)-${hr}, 1e5*V(INP,INN)+V(VP,VN)/2))\nRout N1 OUT 50\n.ends ${sc}`);
-      const n = (pin) => byPart(p, pin);
-      if (dual) {
-        lines.push(`X${ident(p.name)}A ${n('3')} ${n('2')} ${n('8')} ${n('4')} ${n('1')} ${sc} ; LM358 half A`);
-        lines.push(`X${ident(p.name)}B ${n('5')} ${n('6')} ${n('8')} ${n('4')} ${n('7')} ${sc} ; LM358 half B`);
-        lines.push(`R_${ident(p.name)}_Iq ${n('8')} ${n('4')} 7k ; supply current`);
-      } else {
-        lines.push(`X${ident(p.name)} ${n('3')} ${n('2')} ${n('7')} ${n('4')} ${n('6')} ${sc} ; LM741`);
-        lines.push(`R_${ident(p.name)}_Iq ${n('7')} ${n('4')} 3k ; supply current`);
-      }
+      const L = WB.DEV.OPAMPS, name = p.type === 'lm358' ? 'LM358' : L[p.props.model] ? p.props.model : 'LM741', m = L[name];
+      const sc = `OPAMP_${name}_WB`, n = (pin) => byPart(p, pin), many = m.units.length > 1;
+      subckts.set(sc, `.subckt ${sc} INP INN VP VN OUT\n* behavioural op-amp: gain 100k, output ${m.hr} V below V+ and ${m.lr} V above V−, 50 Ω output\nRin INP INN 2Meg\nB1 N1 VN V=max(${m.lr}, min(V(VP,VN)-${m.hr}, 1e5*V(INP,INN)+V(VP,VN)/2))\nRout N1 OUT 50\n.ends ${sc}`);
+      m.units.forEach(([a, b, o], k) => lines.push(`X${ident(p.name)}${many ? 'ABCD'[k] : ''} ${n(a)} ${n(b)} ${n(m.vp)} ${n(m.vn)} ${n(o)} ${sc} ; ${name}${many ? ` amplifier ${'ABCD'[k]}` : ''}`));
+      lines.push(`R_${ident(p.name)}_Iq ${n(m.vp)} ${n(m.vn)} ${num(m.rq)} ; supply current`);
     }
     function dep(p, letter) {
       const cc = letter === 'H' || letter === 'F';

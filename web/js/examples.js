@@ -2299,22 +2299,279 @@ void loop() {
     },
   });
 
+  // ---------------------------------------------------------------- standard parts
+  EX.push({
+    name: 'Electronics · Full-wave bridge rectifier', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Four diodes turn both halves of a 50 Hz sine (20 V peak-to-peak) into the same
+// direction, so the 100 µF capacitor is charged 100 times per second.
+//  - scope CH1 (yellow) = the DC output across the 1 kΩ load
+//  - the output is the 10 V peak minus two diode drops (about 0.8 V each), minus the
+//    drop in the generator's 50 Ω output while the capacitor recharges
+// The generator's COM terminal is floating here. If it were joined to the scope's
+// ground, it would short-circuit one of the diodes, as on a real bench.
+// Try it: delete the capacitor to see the 100 Hz half-waves.`) };
+      breadboard(p);
+      add(p, 'br', 'bridge', hole('b10'), 0, {}, 'BR1');
+      add(p, 'c1', 'ecap', hole('c17'), 0, { farads: 100e-6 }, 'C1');
+      add(p, 'r1', 'resistor', hole('d17'), 0, { ohms: 1000 }, 'R1');
+      const G = '#1f1f1f', R = '#d62828';
+      rw(p, ['bb', 'c10'], ['bb', 'b17'], R);
+      wire(p, ['bb', 'a13'], ['bb', rail('TN', 13)], G);
+      wire(p, ['bb', 'a18'], ['bb', rail('TN', 19)], G);
+      wire(p, ['bb', 'a21'], ['bb', rail('TN', 21)], G);
+      add(p, 'fg', 'fgen', [120, 210], 0, { shape: 'sine', freq: 50, vpp: 20, offset: 0, floating: true }, 'FG1');
+      rw(p, ['fg', '+'], ['bb', 'a11'], '#f08c00');
+      rw(p, ['fg', 'COM'], ['bb', 'a12'], '#9b59b6');
+      add(p, 'osc', 'scope', [570, 550], 0, { tdiv: 5, vdiv: 2, vdiv2: 2, pos1: -2, pos2: 0 }, 'OSC1');
+      rw(p, ['osc', 'CH1'], ['bb', 'e17'], '#f2c200');
+      rw(p, ['osc', 'GND'], ['bb', rail('TN', 25)], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Electronics · Adjustable power supply with an LM317', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// The LM317 keeps 1.25 V between its OUT and ADJ pins. That voltage drives a
+// constant current through R1 (240 Ω) and on through the potentiometer to ground:
+//   Vout = 1.25 V × (1 + Rpot / R1)
+// Turn the potentiometer (0–2.2 kΩ) while the simulation runs: the multimeter shows
+// 1.25 V to about 12.7 V. The input must stay about 2 V above the output.
+// Try it: lower the power supply to 9 V and turn the output up to its limit.`) };
+      breadboard(p);
+      add(p, 'u1', 'lm317', hole('g8'), 0, {}, 'U1');            // ADJ 8, OUT 9, IN 10
+      add(p, 'r1', 'resistor', hole('i9'), 0, { ohms: 240 }, 'R1');
+      add(p, 'pot', 'pot', hole('i18'), 0, { ohms: 2200, pos: 0.3 }, 'RV1');
+      add(p, 'rl', 'resistor', hole('b9'), 0, { ohms: 1000 }, 'RL');
+      add(p, 'ps', 'psu', [170, 260], 0, { volts: 15, ilimit: 1 }, 'PS1');
+      add(p, 'dmm', 'multimeter', [560, 470], 0, { mode: 'V' }, 'DMM1');
+      const G = '#1f1f1f', R = '#d62828', O = '#f08c00', B = '#2f7de1';
+      rw(p, ['ps', '+'], ['bb', rail('BP', 1)], R);
+      rw(p, ['ps', '-'], ['bb', rail('BN', 1)], G);
+      wire(p, ['bb', 'j10'], ['bb', rail('BP', 10)], R);
+      rw(p, ['bb', 'j8'], ['bb', 'j13'], B);                     // R1 → ADJ
+      rw(p, ['bb', 'h13'], ['bb', 'h18'], B);                    // ADJ → potentiometer
+      wire(p, ['bb', 'j19'], ['bb', rail('BN', 19)], G);         // wiper → GND
+      wire(p, ['bb', 'f9'], ['bb', 'e9'], O);                    // OUT → load
+      wire(p, ['bb', 'a13'], ['bb', rail('TN', 13)], G);
+      wire(p, ['bb', rail('TN', 29)], ['bb', rail('BN', 29)], G);
+      rw(p, ['dmm', 'V'], ['bb', 'c9'], O);
+      rw(p, ['dmm', 'COM'], ['bb', rail('BN', 23)], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Electronics · Thyristor: a pulse switches the LED on', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// A thyristor (SCR) is a switch that latches. Press the button: a small gate current
+// (through 10 kΩ) switches it on, and it stays on after you let go.
+// It switches off only when its own current stops: slide the switch off and on again.
+// Try it: replace the thyristor with an NPN transistor. The LED then lights only
+// while the button is pressed.`) };
+      breadboard(p);
+      add(p, 'sw', 'switch', hole('b4'), 0, { on: true }, 'SW1');
+      add(p, 'r1', 'resistor', hole('c6'), 0, { ohms: 470 }, 'R1');
+      add(p, 'led', 'led', hole('d10'), 0, { color: 'green' }, 'LED1');
+      add(p, 'q', 'scr', hole('i12'), 0, {}, 'Q1');              // K 12, A 13, G 14
+      add(p, 'r2', 'resistor', hole('h14'), 0, { ohms: 10000 }, 'R2');
+      add(p, 'btn', 'button', hole('e18'), 0, { cap: 'red' }, 'SW2');
+      add(p, 'bat', 'battery', [170, 140], 0, { volts: 9 }, 'BAT1');
+      const G = '#1f1f1f', R = '#d62828';
+      rw(p, ['bat', '+'], ['bb', rail('TP', 1)], R);
+      rw(p, ['bat', '-'], ['bb', rail('TN', 1)], G);
+      wire(p, ['bb', 'a5'], ['bb', rail('TP', 5)], R);
+      rw(p, ['bb', 'e11'], ['bb', 'f13'], '#f08c00');            // LED → anode
+      wire(p, ['bb', 'a20'], ['bb', rail('TP', 20)], R);
+      wire(p, ['bb', 'j12'], ['bb', rail('BN', 11)], G);
+      wire(p, ['bb', rail('TN', 29)], ['bb', rail('BN', 29)], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Electronics · Running light: 555 timer + CD4017 counter', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Ten LEDs light up one after the other, without a microcontroller.
+//  - the 555 timer makes about 7 clock pulses per second:
+//      f = 1.44 / ((R1 + 2·R2) · C) = 1.44 / ((1 kΩ + 200 kΩ) · 1 µF)
+//  - the CD4017 counts them. Only one of its outputs Q0 … Q9 is high at a time
+// Only one LED is on at a time, so all ten can share one resistor (R3).
+// Try it: change C1 to 4.7 µF (slower). Or join RESET (pin 15) to Q6 (pin 5)
+// instead of ground: then only six LEDs run.`) };
+      add(p, 'bb', 'breadboard-full', [BBX, BBY], 0, {}, 'BB1');
+      add(p, 'u1', 'timer555', hole('f10'), 0, {}, 'U1');
+      add(p, 'r1', 'resistor', hole('b16'), 0, { ohms: 1000 }, 'R1');
+      add(p, 'r2', 'resistor', hole('d20'), 0, { ohms: 100000 }, 'R2');
+      add(p, 'c1', 'ecap', hole('c24'), 0, { farads: 1e-6 }, 'C1');
+      add(p, 'u2', 'cd4017', hole('f31'), 0, {}, 'U2');          // pins 1–8: f31–f38, 9–16: e38–e31
+      add(p, 'bar', 'bargraph', hole('f45'), 0, { color: 'red' }, 'BAR1');
+      add(p, 'r3', 'resistor', hole('b54'), 0, { ohms: 470 }, 'R3');
+      add(p, 'bat', 'battery', [170, 140], 0, { volts: 9 }, 'BAT1');
+      const G = '#1f1f1f', R = '#d62828';
+      rw(p, ['bat', '+'], ['bb', rail('TP', 1)], R);
+      rw(p, ['bat', '-'], ['bb', rail('TN', 1)], G);
+      wire(p, ['bb', rail('TP', 59)], ['bb', rail('BP', 59)], R);
+      wire(p, ['bb', rail('TN', 57)], ['bb', rail('BN', 57)], G);
+      wire(p, ['bb', 'a10'], ['bb', rail('TP', 10)], R);   // 555: VCC, GND, RESET
+      wire(p, ['bb', 'j10'], ['bb', rail('BN', 10)], G);
+      wire(p, ['bb', 'j13'], ['bb', rail('BP', 13)], R);
+      wire(p, ['bb', 'a16'], ['bb', rail('TP', 16)], R);
+      wire(p, ['bb', 'c20'], ['bb', 'c11'], '#f08c00');    // R1/R2 → DIS
+      wire(p, ['bb', 'a24'], ['bb', 'a12'], '#2f7de1');    // R2/C → THR
+      wire(p, ['bb', 'b12'], ['bb', 'g11'], '#2f7de1');    // THR → TRIG
+      wire(p, ['bb', 'a25'], ['bb', rail('TN', 25)], G);
+      rw(p, ['bb', 'h12'], ['bb', 'a33'], '#f2c200');      // 555 OUT → CLK (pin 14)
+      wire(p, ['bb', 'a31'], ['bb', rail('TP', 31)], R);   // VDD (16)
+      wire(p, ['bb', 'a32'], ['bb', rail('TN', 32)], G);   // RESET (15)
+      wire(p, ['bb', 'a34'], ['bb', rail('TN', 34)], G);   // CE (13)
+      wire(p, ['bb', 'j38'], ['bb', rail('BN', 38)], G);   // VSS (8)
+      [3, 2, 4, 7, 10, 1, 5, 6, 9, 11].forEach((pin, i) => rw(p, ['bb', pin <= 8 ? 'h' + (30 + pin) : 'c' + (47 - pin)], ['bb', 'i' + (45 + i)], ['#7b4a12', '#d62828', '#f08c00', '#f2c200', '#2f9e44', '#2f7de1', '#9b59b6', '#8a9096', '#00b3b3', '#e78ac3'][i]));
+      for (let i = 0; i < 9; i++) wire(p, ['bb', (i % 2 ? 'c' : 'd') + (45 + i)], ['bb', (i % 2 ? 'c' : 'd') + (46 + i)], G); // all cathodes
+      wire(p, ['bb', 'a58'], ['bb', rail('TN', 58)], G);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO R3 · DHT22: temperature and humidity', build: () => {
+      const p = P('board-uno-r3', `// Reads a DHT22 (AM2302) with the DHT library and warns with an LED.
+// While it runs, double-click the sensor to change its temperature and humidity.
+// The sensor needs 2 seconds between two measurements.
+#include <DHT.h>
+
+const int dhtPin = 2;
+const int ledPin = 9;
+DHT dht(dhtPin, DHT22);      // for the blue sensor: DHT11 (set its Type, too)
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(ledPin, OUTPUT);
+  dht.begin();
+}
+
+void loop() {
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  if (isnan(t) || isnan(h)) {
+    Serial.println("No answer from the sensor: check the wiring");
+  } else {
+    Serial.print("Temperature: ");
+    Serial.print(t, 1);
+    Serial.print(" C  Humidity: ");
+    Serial.print(h, 1);
+    Serial.println(" %");
+    digitalWrite(ledPin, t > 30 || h > 70);   // too warm or too humid
+  }
+  delay(2000);
+}
+`);
+      breadboard(p);
+      add(p, 'dht', 'dht', hole('b20'), 0, { model: 'DHT22', temp: 24.5, hum: 55 }, 'U2');
+      ledUnit(p, 1, 8, 'red');
+      boardGndToTopRail(p, 0);
+      signal(p, 'D9', 'a8', '#2f7de1', 10);
+      rw(p, ['board', '5V'], ['bb', 'c20'], '#d62828');
+      rw(p, ['board', 'D2'], ['bb', 'c21'], '#f2c200');
+      wire(p, ['bb', 'a23'], ['bb', rail('TN', 23)], '#1f1f1f');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO R3 · DS18B20 digital thermometer (1-Wire)', build: () => {
+      const p = P('board-uno-r3', `// The DS18B20 sends the temperature as a number over a single data wire.
+// The 4.7 kΩ pull-up resistor between DQ and 5 V is necessary: the sensor and the
+// Arduino only ever pull the line LOW. Several sensors can share the same wire.
+#include <OneWire.h>
+#include <DallasTemperature.h>
+
+OneWire oneWire(4);                    // data wire on pin 4
+DallasTemperature sensors(&oneWire);
+
+void setup() {
+  Serial.begin(9600);
+  sensors.begin();
+  Serial.print("Sensors found: ");
+  Serial.println(sensors.getDeviceCount());
+}
+
+void loop() {
+  sensors.requestTemperatures();       // the measurement takes 0.75 s
+  float t = sensors.getTempCByIndex(0);
+  if (t == DEVICE_DISCONNECTED_C) Serial.println("Sensor not found");
+  else Serial.println(t);
+  delay(250);
+}
+`);
+      breadboard(p);
+      add(p, 'ds', 'ds18b20', hole('b12'), 0, { temp: 21.5 }, 'U2');   // GND 12, DQ 13, VDD 14
+      add(p, 'r1', 'resistor', hole('d13'), 0, { ohms: 4700 }, 'R1');
+      boardGndToTopRail(p, 0);
+      wire(p, ['bb', 'a12'], ['bb', rail('TN', 11)], '#1f1f1f');
+      wire(p, ['bb', 'a14'], ['bb', rail('TP', 14)], '#d62828');
+      wire(p, ['bb', 'a17'], ['bb', rail('TP', 17)], '#d62828');
+      rw(p, ['board', '5V'], ['bb', rail('TP', 2)], '#d62828');
+      rw(p, ['board', 'D4'], ['bb', 'c13'], '#f2c200');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'UNO R3 · Stepper motor 28BYJ-48 with a ULN2003', build: () => {
+      const p = P('board-uno-r3', `// A stepper motor turns by exact angles. An Arduino pin cannot supply its coils
+// (100 mA each), so four Darlington switches of the ULN2003 do it.
+// The motor's shaft needs 2048 steps for one turn.
+// Note the pin order in the constructor: 8, 10, 9, 11. With 8, 9, 10, 11 the coils
+// are switched in the wrong order and the motor only hums. Try it!
+#include <Stepper.h>
+
+const int stepsPerTurn = 2048;
+Stepper motor(stepsPerTurn, 8, 10, 9, 11);
+
+void setup() {
+  Serial.begin(9600);
+  motor.setSpeed(12);                  // turns per minute (15 at most)
+}
+
+void loop() {
+  Serial.println("a quarter turn clockwise");
+  motor.step(stepsPerTurn / 4);
+  delay(500);
+  Serial.println("and back");
+  motor.step(-stepsPerTurn / 4);
+  delay(500);
+}
+`);
+      breadboard(p);
+      add(p, 'u2', 'uln2003', hole('f10'), 0, {}, 'U2');          // IN1–7, GND: f10–f17; OUT1–7, COM: e10–e17
+      add(p, 'm', 'stepper28', [760, 190], 0, {}, 'M1');
+      const G = '#1f1f1f', R = '#d62828';
+      boardGndToTopRail(p, 0);
+      rw(p, ['board', '5V'], ['bb', rail('TP', 2)], R);
+      wire(p, ['bb', rail('TN', 29)], ['bb', rail('BN', 29)], G);
+      wire(p, ['bb', 'j17'], ['bb', rail('BN', 17)], G);
+      wire(p, ['bb', 'a17'], ['bb', rail('TP', 17)], R);
+      [['D8', 'j10', '#2f7de1'], ['D9', 'j11', '#9b59b6'], ['D10', 'j12', '#f2c200'], ['D11', 'j13', '#f08c00']].forEach(([a, b, c]) => rw(p, ['board', a], ['bb', b], c));
+      [['b10', 'A', '#2f6fd6'], ['b11', 'B', '#e78ac3'], ['b12', 'C', '#f2c200'], ['b13', 'D', '#f08c00']].forEach(([a, b, c]) => rw(p, ['bb', a], ['m', b], c));
+      rw(p, ['bb', rail('TP', 28)], ['m', 'COM'], R);
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
   const CATS = [
     ['DC circuits', ['No code · Battery, switch and LED', 'Electronics · Zener voltage regulator']],
     ['Transients (RC, RL, RLC)', ['Electronics · Capacitor charging (power supply + switch)', 'Electronics · RL circuit: inductor with a square wave', 'Electronics · RLC circuit: underdamped ringing', 'Electronics · Data plotter: capacitor charging curve (save as CSV)']],
-    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor']],
+    ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor', 'Electronics · Full-wave bridge rectifier']],
     ['AC power & three-phase', ['AC power · Power factor and its correction (motor + capacitor)', 'AC power · Three-phase star (Y) load: balanced and unbalanced', 'AC power · Three-phase delta (Δ) motor: two-wattmeter method and phasors', 'AC power · Transformer 230 V → 12 V']],
-    ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator']],
+    ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator', 'Electronics · Adjustable power supply with an LM317', 'Electronics · Thyristor: a pulse switches the LED on', 'Electronics · Running light: 555 timer + CD4017 counter']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'ESP32-S3 DevKitC · built-in RGB LED: colour wheel', 'ESP32-C3 SuperMini · on a breadboard: BOOT button switches an LED', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
     ['Arduino + measuring & analog', ['UNO Q · Measuring: multimeter & oscilloscope (v0.2)', 'UNO Q · PWM + RC filter = analog voltage', 'UNO R3 · Transistor motor driver (PWM speed)']],
-    ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · I2C LCD 16×2: only 4 wires', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep']],
+    ['Arduino output: displays, sound & motion', ['UNO Q · LED matrix bouncing dot', 'UNO R4 WiFi · LED matrix heartbeat', 'UNO R3 · LCD 16×2: hello + seconds counter', 'UNO R3 · I2C LCD 16×2: only 4 wires', 'UNO R3 · 74HC595 shift register: 8 LEDs', 'UNO R3 · Logic analyzer: watch shiftOut() and a 74HC595', 'UNO R3 · NeoPixel ring rainbow', 'UNO R3 · Melody on a piezo buzzer', 'UNO R4 WiFi · Servo sweep', 'UNO R3 · Stepper motor 28BYJ-48 with a ULN2003']],
     ['Wi-Fi (ESP32, simulated)', ['ESP32 DevKit · Wi-Fi web server: switch an LED, read a potentiometer']],
     ['Touch screens: Nextion & CYD', ['UNO R3 · Nextion 7" touch display: knob, bar, gauge and LED buttons', 'CYD · touch screen: draw, RGB LED buttons, light sensor', 'CYD · potentiometer gauge on IO35 + LED dimmer on IO27', 'CYD 7" · touch screen: draw, LED buttons, backlight brightness']],
-    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
+    ['Arduino input & sensors', ['UNO Q · TMP36 thermometer', 'UNO R3 · DHT22: temperature and humidity', 'UNO R3 · DS18B20 digital thermometer (1-Wire)', 'UNO R3 · Ultrasonic distance (HC-SR04)', 'UNO Q · PIR motion detector', 'UNO R3 · Keypad 4×4 to the Serial Monitor', 'UNO R3 · IR remote control', 'UNO Q · Modulino Buttons, Pixels & Buzzer', 'UNO Q · Modulino sensors (Knob, Distance, Thermo, Movement)']],
   ];
   const catOf = new Map();
   CATS.forEach(([cat, names]) => names.forEach((n) => catOf.set(n, cat)));

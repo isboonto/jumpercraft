@@ -17,7 +17,7 @@ use std::process::Command;
 const CLI_VERSION: &str = "1.6.0";
 // The libraries the simulator's parts can be used with (name@version for arduino-cli). An older
 // installation may lack some: avr_lib_install adds one when a sketch needs it.
-const LIBS: [&str; 2] = ["Servo", "LiquidCrystal I2C@1.1.2"];
+const LIBS: [&str; 3] = ["Servo", "LiquidCrystal I2C@1.1.2", "Stepper"];
 const NO_WINDOW: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 
 static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

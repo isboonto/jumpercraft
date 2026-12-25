@@ -8,7 +8,9 @@ export function examples(part, parts) {
   WB.EXAMPLES.forEach((x, i) => {
     if (i % parts !== part) return;
     test(x.slug, async () => {
-      open(x.build());
+      const p = x.build();
+      for (const w of p.wires) for (const e of [w.a, w.b]) assert.ok(WB.worldPin(p.parts.find((q) => q.id === e.part), e.pin), `a wire ends at ${e.part}.${e.pin}, which does not exist`);
+      open(p);
       const r = await run({ ms: 1000 });
       assert.deepEqual(r.errors, []);
       assert.deepEqual(r.warnings, []);

@@ -14,6 +14,17 @@
     return d;
   };
 
+  // The type numbers a part can be set to ("Type" in the inspector), for the search: typing BC337
+  // finds the NPN transistor, and adds it as a BC337.
+  const typeOptions = (d) => { const f = (d.inspector || []).find((q) => q.key === 'model'); return f && f.type === 'select' ? f.options.map((o) => (Array.isArray(o) ? o : [o, o])) : []; };
+  WB.partWords = (d) => ((d.keywords || '') + ' ' + typeOptions(d).map(([k, l]) => (l.includes(k) ? l : k + ' ' + l)).join(' ')).trim();
+  WB.typeFor = function (d, text) {
+    const q = String(text || '').trim().toLowerCase();
+    if (q.length < 3 || !/\d/.test(q)) return undefined;
+    const o = typeOptions(d), hit = o.find(([k]) => String(k).toLowerCase() === q) || o.find(([k, l]) => (k + ' ' + l).toLowerCase().split(/[\s(),]+/).some((w) => w.startsWith(q)));
+    return hit && hit[0];
+  };
+
   WB.worldPins = function (part) {
     const def = PARTS[part.type];
     if (!def) return [];
@@ -592,7 +603,16 @@
   });
 
   // ---------------------------------------------------------------- Diode
-  const DIODES = { '1N4148': { vf: 0.65, rs: 2, label: '1N4148 (small signal)' }, '1N4001': { vf: 0.75, rs: 0.3, label: '1N4001 (rectifier)' }, schottky: { vf: 0.3, rs: 0.5, label: '1N5817 (Schottky)' } };
+  // imax: largest average forward current, vr: largest reverse voltage
+  const DIODES = {
+    '1N4148': { vf: 0.65, rs: 2, imax: 0.2, vr: 100, label: '1N4148 (small signal)' },
+    '1N4001': { vf: 0.75, rs: 0.3, imax: 1, vr: 50, big: true, label: '1N4001 (rectifier, 1 A, 50 V)' },
+    '1N4007': { vf: 0.75, rs: 0.3, imax: 1, vr: 1000, big: true, label: '1N4007 (rectifier, 1 A, 1000 V)' },
+    '1N5408': { vf: 0.75, rs: 0.05, imax: 3, vr: 1000, big: true, label: '1N5408 (rectifier, 3 A, 1000 V)' },
+    schottky: { vf: 0.3, rs: 0.5, imax: 1, vr: 20, label: '1N5817 (Schottky, 1 A, 20 V)' },
+    '1N5819': { vf: 0.32, rs: 0.25, imax: 1, vr: 40, big: true, label: '1N5819 (Schottky, 1 A, 40 V)' },
+    BAT85: { vf: 0.28, rs: 3, imax: 0.2, vr: 30, label: 'BAT85 (small Schottky, 200 mA)' },
+  };
   WB.defPart('diode', {
     label: 'Diode', category: 'Passive', prefix: 'D',
     defaults: { model: '1N4148' },
@@ -601,8 +621,16 @@
     summary: (p) => (DIODES[p.props.model] || DIODES['1N4148']).label,
     inspector: [{ key: 'model', label: 'Type', type: 'select', options: Object.keys(DIODES).map((k) => [k, DIODES[k].label]) }],
     elements(c) { const d = DIODES[c.props.model] || DIODES['1N4148']; return [{ t: 'D', a: c.n('A'), b: c.n('K'), vf: d.vf, rs: d.rs }]; },
+    visualize(c) {
+      const d = DIODES[c.props.model] || DIODES['1N4148'], e = c.els[0];
+      if (!e) return {};
+      if (e.i > d.imax * 1.02) c.warn(`${c.name}: ${e.i.toFixed(2)} A is too much for this diode (max ${d.imax >= 1 ? d.imax + ' A' : d.imax * 1000 + ' mA'}).`);
+      const vr = c.V('K') - c.V('A');
+      if (vr > d.vr * 1.02) c.warn(`${c.name}: ${Math.round(vr)} V in reverse is too much for this diode (max ${d.vr} V).`);
+      return {};
+    },
     render(p) {
-      const big = p.props.model === '1N4001';
+      const big = !!(DIODES[p.props.model] || {}).big;
       return `<line x1="0" y1="0" x2="40" y2="0" ${LEG}/>
         <rect x="${big ? 9 : 11}" y="${big ? -5 : -4}" width="${big ? 22 : 18}" height="${big ? 10 : 8}" rx="2" fill="${big ? '#1d1d1f' : '#c0392b'}" fill-opacity="${big ? 1 : 0.8}" stroke="#0007" stroke-width=".6"/>
         <rect x="${big ? 26 : 25}" y="${big ? -5 : -4}" width="2.6" height="${big ? 10 : 8}" fill="${big ? '#d8d8d8' : '#111'}"/>
@@ -613,10 +641,12 @@
   // ---------------------------------------------------------------- Zener diode
   // Forward: like a diode. Reverse: conducts once the voltage exceeds Vz (breakdown),
   // which holds the cathode about Vz above the anode — a simple voltage regulator.
-  const ZENERS = {
-    '3V3': { vz: 3.3, label: '3.3 V (1N4728A)' }, '5V1': { vz: 5.1, label: '5.1 V (1N4733A)' },
-    '9V1': { vz: 9.1, label: '9.1 V (1N4739A)' }, '12V': { vz: 12, label: '12 V (1N4742A)' },
-  };
+  const ZENERS = {};
+  // the 1N47xx series, 1 W: 1N4728A = 3.3 V … 1N4749A = 24 V
+  [3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1, 10, 11, 12, 13, 15, 16, 18, 20, 22, 24].forEach((vz, i) => {
+    ZENERS[vz < 10 ? vz.toFixed(1).replace('.', 'V') : vz + 'V'] = { vz, label: `${vz} V (1N${4728 + i}A)` };
+  });
+  WB.DEV = { DIODES, ZENERS };
   WB.defPart('zener', {
     label: 'Zener diode', category: 'Passive', prefix: 'D', dynamic: true,
     defaults: { model: '5V1' },
