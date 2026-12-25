@@ -190,6 +190,9 @@
       nw = -pnjlim(-nw - vz, -old - vz, bvt, bvt * Math.log(bvt / (Math.SQRT2 * IZT))) - vz;
     }
     e.vj = nw;
+    // Hardly any current: rounding (a 0.05 Ω ammeter beside an open switch) moves the voltage a little at every
+    // step. That must not keep the iteration going, or a thyristor in series never gets to decide (e.late).
+    if (Math.abs(nw - old) < 1e-3 && Math.abs(nw - target) < 1e-3 && Math.abs(junction(e, nw)[0] - junction(e, old)[0]) < 1e-13) return false;
     return Math.abs(nw - old) > 1e-9 + 1e-9 * Math.abs(nw) || Math.abs(nw - target) > 1e-6;
   }
 
