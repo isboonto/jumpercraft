@@ -2743,6 +2743,336 @@ void loop() {
     },
   });
 
+  // ---------------------------------------------------------------- Testing parts: measure a value of a
+  // real part as its datasheet does, and compare (tests/parts-datasheet.test.mjs checks the readings)
+  // The steps on a note beside the circuit: without a board the sketch panel, with the comments, is greyed out
+  const steps = (p, text, pos) => add(p, 'note', 'note', pos || [712, 60], 0, { text, color: 'yellow', size: 10, width: 240 }, 'N1');
+
+  EX.push({
+    name: 'Testing parts · BC337 transistor: current gain (hFE)', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// How much does this transistor amplify? Measure both currents and divide:
+//   hFE = collector current / base current = DMM2 / DMM1
+// Test conditions, as in the BC337 datasheet: V(CE) = 1 V, collector current about 100 mA.
+//  - CH1 of the power supply (5 V) drives the base through R1 (10 kΩ)
+//  - CH2 (1 V) is the collector voltage
+// Datasheet: hFE = 100 to 630 for all BC337. The number after the name narrows it:
+// BC337-16: 100-250, BC337-25: 160-400, BC337-40: 250-630.
+// Real transistors of one type differ this much, so never build a circuit that needs
+// an exact hFE.
+// Try it: set CH1 to 3 V (less base current): the ratio stays about the same.
+// Then choose another type (double-click Q1) and compare: BD139 or TIP31C have less gain.
+// Their legs are in another order, so rewire them.`) };
+      breadboard(p);
+      add(p, 'q', 'npn', hole('f14'), 0, { model: 'BC337' }, 'Q1');      // C 14, B 15, E 16
+      add(p, 'r1', 'resistor', hole('i11'), 0, { ohms: 10000 }, 'R1');   // 11 → 15
+      add(p, 'ps', 'psu2', [20, 400], 0, { mode: 'indep', v1: 5, i1: 0.1, v2: 1, i2: 0.5 }, 'PS1');
+      add(p, 'ib', 'multimeter', [380, 500], 0, { mode: 'A' }, 'DMM1');
+      add(p, 'ic', 'multimeter', [530, 500], 0, { mode: 'A' }, 'DMM2');
+      const G = '#1f1f1f', R = '#d62828', B = '#2f7de1', O = '#f08c00';
+      rw(p, ['ps', '1+'], ['ib', 'A'], R);
+      rw(p, ['ib', 'COM'], ['bb', 'j11'], B);
+      rw(p, ['ps', '2+'], ['ic', 'A'], R);
+      rw(p, ['ic', 'COM'], ['bb', 'j14'], O);
+      wire(p, ['bb', 'j16'], ['bb', rail('BN', 16)], G);
+      rw(p, ['ps', '1-'], ['bb', rail('BN', 1)], G);
+      rw(p, ['ps', '2-'], ['bb', rail('BN', 2)], G);
+      steps(p, 'BC337: CURRENT GAIN\n\n1. Start. DMM1 shows the base current, DMM2 the collector current.\n\n2. Divide: hFE = DMM2 / DMM1\n\n3. Compare with the datasheet (V(CE) = 1 V, 100 mA):\n   BC337: 100 to 630\n   BC337-16: 100 to 250\n   BC337-25: 160 to 400\n   BC337-40: 250 to 630\n\n4. Set CH1 to 3 V and divide again. Is the gain still about the same?');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · 2N7000 MOSFET: gate threshold voltage', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// At which gate voltage does a MOSFET start to conduct?
+// Gate and drain are joined, and R1 lets about 1 mA flow. The transistor then sets its
+// own gate voltage to just what 1 mA needs: that is the threshold voltage V(GS)th.
+//  - DMM1 = drain current (about 1 mA, the datasheet's test current)
+//  - DMM2 = V(GS)th
+// Datasheet of the 2N7000: 0.8 V minimum, 2.1 V typical, 3 V maximum.
+// At the threshold it only begins to conduct. To switch a load fully on, the gate needs
+// clearly more: the 2N7000's on-resistance is given at 4.5 V and 10 V.
+// Try it: choose a BS170 (turn it around, its legs are D G S) and measure again.
+// Which MOSFETs could a 3.3 V board such as the ESP32 switch?`) };
+      breadboard(p);
+      add(p, 'q', 'nmos', hole('f12'), 0, { model: '2N7000' }, 'Q1');    // S 12, G 13, D 14
+      add(p, 'r1', 'resistor', hole('i14'), 0, { ohms: 10000 }, 'R1');   // 14 → 18
+      add(p, 'ps', 'psu', [130, 260], 0, { volts: 12, ilimit: 0.1 }, 'PS1');
+      add(p, 'id', 'multimeter', [380, 500], 0, { mode: 'A' }, 'DMM1');
+      add(p, 'vgs', 'multimeter', [530, 500], 0, { mode: 'V' }, 'DMM2');
+      const G = '#1f1f1f', R = '#d62828', O = '#f08c00', Y = '#f2c200';
+      rw(p, ['ps', '+'], ['id', 'A'], R);
+      rw(p, ['id', 'COM'], ['bb', 'j18'], O);
+      wire(p, ['bb', 'h13'], ['bb', 'h14'], Y);                          // gate = drain
+      wire(p, ['bb', 'j12'], ['bb', rail('BN', 13)], G);
+      rw(p, ['ps', '-'], ['bb', rail('BN', 1)], G);
+      rw(p, ['vgs', 'V'], ['bb', 'j14'], Y);
+      rw(p, ['vgs', 'COM'], ['bb', rail('BN', 22)], G);
+      steps(p, '2N7000: GATE THRESHOLD\n\n1. Start. DMM1 shows the drain current: about 1 mA, the test current.\n\n2. DMM2 shows V(GS)th, the gate voltage at which the MOSFET begins to conduct.\n\n3. Compare with the datasheet:\n   minimum 0.8 V\n   typical 2.1 V\n   maximum 3 V\n\nTo switch a load fully on, the gate needs clearly more: 4.5 to 10 V.');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · 1N4733A Zener diode: voltage and dynamic resistance', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Is this really a 5.1 V Zener diode, and how steady is its voltage?
+// The datasheet gives the voltage at a test current of 49 mA. The supply (10 V) and
+// R1 (100 Ω) set about that current:
+//  - DMM1 = Zener current
+//  - DMM2 = Zener voltage
+// Datasheet of the 1N4733A: 5.1 V ± 5 % at 49 mA, so 4.85 V to 5.36 V is good.
+// Dynamic resistance: note both readings, set the supply to 8 V and note them again.
+//   r = change of voltage / change of current
+// Datasheet: 7 Ω at most. The smaller it is, the steadier the voltage.
+// Try it: stop and swap the diode's two ends. It now conducts forward at about 0.7–1 V,
+// like any silicon diode. That is also how you find the band side of an unmarked one.`) };
+      breadboard(p);
+      add(p, 'r1', 'resistor', hole('g8'), 0, { ohms: 100 }, 'R1');      // 8 → 12
+      add(p, 'z', 'zener', hole('h16'), 180, { model: '5V1' }, 'D1');    // K 12, A 16
+      add(p, 'ps', 'psu', [130, 260], 0, { volts: 10, ilimit: 0.2 }, 'PS1');
+      add(p, 'iz', 'multimeter', [380, 500], 0, { mode: 'A' }, 'DMM1');
+      add(p, 'vz', 'multimeter', [530, 500], 0, { mode: 'V' }, 'DMM2');
+      const G = '#1f1f1f', R = '#d62828', O = '#f08c00', Y = '#f2c200';
+      rw(p, ['ps', '+'], ['iz', 'A'], R);
+      rw(p, ['iz', 'COM'], ['bb', 'j8'], O);
+      wire(p, ['bb', 'j16'], ['bb', rail('BN', 16)], G);
+      rw(p, ['ps', '-'], ['bb', rail('BN', 1)], G);
+      rw(p, ['vz', 'V'], ['bb', 'j12'], Y);
+      rw(p, ['vz', 'COM'], ['bb', rail('BN', 22)], G);
+      steps(p, '1N4733A: ZENER VOLTAGE\n\n1. Start. DMM1 shows the current (about 49 mA, the test current), DMM2 the Zener voltage.\n\n2. Compare with the datasheet:\n   5.1 V ± 5 %, so 4.85 to 5.36 V\n\n3. Write down both readings. Set the supply to 8 V and write them down again.\n\n4. Dynamic resistance:\n   change of voltage / change of current\n   Datasheet: 7 Ω at most');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · LM7805 regulator: output voltage with and without a load', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Does the regulator hold 5 V when a load is connected?
+//  - DMM1 = output voltage, DMM2 = load current
+// 1. Without a load: the output must be between 4.8 V and 5.2 V (datasheet, 25 °C).
+// 2. Slide the switch to connect the load (two 100 Ω resistors: 100 mA).
+//    The voltage may drop by 100 mV at most (datasheet: load regulation, up to 1.5 A).
+// 3. Lower the power supply step by step. Below about 7 V the output is no longer 5 V:
+//    the regulator needs about 2 V more at its input than it gives (dropout voltage).
+// On a real board, add 0.33 µF at the input and 0.1 µF at the output, close to the legs.
+// Try it: work out the heat, P = (Vin − 5 V) × I. How much is it at 12 V and 100 mA?`) };
+      breadboard(p);
+      add(p, 'u', 'regulator', hole('g8'), 0, { model: '7805' }, 'U1');  // IN 8, GND 9, OUT 10
+      add(p, 'sw', 'switch', hole('g15'), 0, { on: false }, 'SW1');      // 1 15, C 16, 2 17
+      add(p, 'ra', 'resistor', hole('h20'), 0, { ohms: 100 }, 'R1');     // 20 → 24
+      add(p, 'rb', 'resistor', hole('i20'), 0, { ohms: 100 }, 'R2');
+      add(p, 'ps', 'psu', [130, 260], 0, { volts: 10, ilimit: 1 }, 'PS1');
+      add(p, 'vo', 'multimeter', [380, 500], 0, { mode: 'V' }, 'DMM1');
+      add(p, 'io', 'multimeter', [560, 500], 0, { mode: 'A' }, 'DMM2');
+      const G = '#1f1f1f', R = '#d62828', O = '#f08c00', Y = '#f2c200';
+      rw(p, ['ps', '+'], ['bb', 'j8'], R);
+      rw(p, ['ps', '-'], ['bb', rail('BN', 1)], G);
+      wire(p, ['bb', 'j9'], ['bb', rail('BN', 9)], G);
+      wire(p, ['bb', 'i10'], ['bb', 'i16'], O);
+      rw(p, ['bb', 'j17'], ['io', 'A'], O);
+      rw(p, ['io', 'COM'], ['bb', 'j20'], Y);
+      wire(p, ['bb', 'j24'], ['bb', rail('BN', 25)], G);
+      rw(p, ['vo', 'V'], ['bb', 'j10'], O);
+      rw(p, ['vo', 'COM'], ['bb', rail('BN', 11)], G);
+      steps(p, 'LM7805: OUTPUT VOLTAGE\n\n1. Start. DMM1 shows the output without a load.\n   Datasheet: 4.8 to 5.2 V\n\n2. Click the switch to connect the load. DMM2 shows 100 mA.\n   The output may drop by 100 mV at most.\n\n3. Lower the supply step by step. Below about 7 V the output is no longer 5 V: the regulator needs about 2 V more than it gives.');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · BT151 thyristor: trigger and holding current', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// Two currents decide how a thyristor behaves. Measure both with the two knobs.
+//  - DMM1 = gate current, DMM2 = anode current (through the LED)
+// 1. Trigger current: turn RV1 slowly down until the LED lights. The gate current at
+//    that moment is I(GT). Datasheet of the BT151: 15 mA at most.
+// 2. Slide the switch: the gate is now open, but the LED stays on. It has latched.
+// 3. Holding current: turn RV2 slowly up, so that the anode current falls. The last
+//    value before the LED goes out is I(H). Datasheet: 20 mA at most.
+// Turning RV2 back does not switch it on again; that takes a new gate current.
+// Real parts often need less than the maximum. A circuit must supply the maximum, so
+// that it works with every BT151.
+// Try it: choose a C106 (double-click Q1). It triggers with far less gate current.`) };
+      breadboard(p);
+      add(p, 'q', 'scr', hole('g7'), 0, { model: 'BT151' }, 'Q1');       // K 7, A 8, G 9
+      add(p, 'sw', 'switch', hole('g12'), 0, { on: false }, 'SW1');      // 1 12, C 13, 2 14
+      add(p, 'r1', 'resistor', hole('i13'), 0, { ohms: 680 }, 'R1');     // 13 → 17
+      add(p, 'rv1', 'pot', hole('g17'), 0, { ohms: 5000, pos: 1 }, 'RV1'); // 1 17, W 18
+      add(p, 'led', 'led', hole('d9'), 0, { color: 'green' }, 'LED1');   // A 9, K 10
+      add(p, 'r2', 'resistor', hole('b9'), 0, { ohms: 470 }, 'R2');      // 9 → 13
+      add(p, 'rv2', 'pot', hole('d13'), 0, { ohms: 5000, pos: 0 }, 'RV2'); // 1 13, W 14
+      add(p, 'ps', 'psu', [130, 260], 0, { volts: 12, ilimit: 0.5 }, 'PS1');
+      add(p, 'ig', 'multimeter', [380, 500], 0, { mode: 'A' }, 'DMM1');
+      add(p, 'ia', 'multimeter', [560, 500], 0, { mode: 'A' }, 'DMM2');
+      const G = '#1f1f1f', R = '#d62828', O = '#f08c00', B = '#2f7de1';
+      rw(p, ['ps', '+'], ['bb', rail('BP', 1)], R);
+      rw(p, ['ps', '-'], ['bb', rail('BN', 1)], G);
+      wire(p, ['bb', rail('TP', 29)], ['bb', rail('BP', 29)], R);
+      wire(p, ['bb', 'j7'], ['bb', rail('BN', 7)], G);
+      wire(p, ['bb', 'j18'], ['bb', rail('BP', 19)], R);
+      wire(p, ['bb', 'a14'], ['bb', rail('TP', 14)], R);
+      rw(p, ['bb', 'j12'], ['ig', 'A'], B);
+      rw(p, ['ig', 'COM'], ['bb', 'j9'], B);
+      rw(p, ['bb', 'a10'], ['ia', 'A'], O);
+      rw(p, ['ia', 'COM'], ['bb', 'j8'], O);
+      steps(p, 'BT151: TRIGGER AND HOLDING CURRENT\n\n1. Start. Turn RV1 (lower knob) slowly down until the LED lights. DMM1 now shows the trigger current.\n   Datasheet: 15 mA at most\n\n2. Click the switch. The gate is open, but the LED stays on: it has latched.\n\n3. Turn RV2 (upper knob) slowly up until the LED goes out. The last value on DMM2 is the holding current.\n   Datasheet: 20 mA at most\n\n4. Turn RV2 back. Does the LED light again?');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · LM741 op-amp: largest output voltage', build: () => {
+      const p = { parts: [], wires: [], code: NOCODE(`// How close does an op-amp's output get to its supply voltages?
+// The amplifier has a gain of 1 + R2 / R1 = 11. The input (4 V peak-to-peak, 100 Hz) is
+// too large on purpose: the output would need ±22 V, but the supply is ±15 V.
+//  - scope CH1 (yellow) = input, CH2 (cyan) = output, cut off flat at the top and bottom
+// Read the height of the flat parts. Datasheet of the LM741 at ±15 V with 10 kΩ:
+// at least ±12 V, typically ±14 V. It never reaches ±15 V.
+// Try it: lower the function generator to 2 Vpp. The output is a clean sine again, 22 Vpp.
+// Then choose an MCP6002 or LM358 in the datasheets: which one suits a 5 V Arduino circuit?
+// Not simulated: the slew rate. A real LM741 changes by only 0.5 V per µs, so at this
+// output it also distorts signals above about 6 kHz.`) };
+      add(p, 'u', 'opamp', [440, 240], 0, { model: 'LM741' }, 'U1');
+      add(p, 'r1', 'resistor', [330, 330], 0, { ohms: 10000 }, 'R1');
+      add(p, 'r2', 'resistor', [440, 140], 0, { ohms: 100000 }, 'R2');
+      add(p, 'rl', 'resistor', [560, 330], 0, { ohms: 10000 }, 'RL');
+      add(p, 'ps', 'psu2', [20, 620], 0, { mode: 'series', v1: 15, i1: 0.1, v2: 15, i2: 0.1 }, 'PS1');
+      add(p, 'fg', 'fgen', [90, 240], 0, { shape: 'sine', freq: 100, vpp: 4, offset: 0 }, 'FG1');
+      add(p, 'osc', 'scope', [760, 620], 0, { tdiv: 2, vdiv: 5, vdiv2: 5, pos1: 0, pos2: 0 }, 'OSC1');
+      const G = '#1f1f1f', R = '#d62828', B = '#2f7de1', Y = '#f2c200', C = '#00b3b3', O = '#f08c00';
+      rw(p, ['ps', '1+'], ['u', '7'], R);
+      rw(p, ['ps', '2-'], ['u', '4'], B);
+      rw(p, ['ps', '2+'], ['fg', 'COM'], G);
+      rw(p, ['fg', '+'], ['u', '3'], Y);
+      rw(p, ['fg', 'COM'], ['r1', '1'], G);
+      rw(p, ['r1', '2'], ['u', '2'], O);
+      rw(p, ['u', '2'], ['r2', '1'], O);
+      rw(p, ['r2', '2'], ['u', '6'], C);
+      rw(p, ['u', '6'], ['rl', '1'], C);
+      rw(p, ['rl', '2'], ['ps', '2+'], G);
+      rw(p, ['osc', 'GND'], ['ps', '2+'], G);
+      rw(p, ['osc', 'CH1'], ['u', '3'], Y);
+      rw(p, ['osc', 'CH2'], ['u', '6'], C);
+      steps(p, 'LM741: LARGEST OUTPUT VOLTAGE\n\n1. Start. The gain is 11 and the input 4 Vpp, so the output should reach ±22 V. The supply is only ±15 V.\n\n2. Read the height of the flat parts of CH2 (cyan, 5 V per division).\n   Datasheet with 10 kΩ:\n   at least ±12 V, typical ±14 V\n\n3. Set the generator to 2 Vpp. The output is a clean sine again, 22 Vpp.', [690, 90]);
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · UNO R3: diode and LED tester', build: () => {
+      const p = P('board-uno-r3', `// Tests a diode in both directions, like the diode range of a multimeter, and says
+// what kind of diode it is.
+//   pin 9 - 470 ohm - A0 - anode |>| cathode - A1 - pin 8
+// Try it: stop, double-click D1 and choose another diode. Or replace it with an LED,
+// turn it around, or take it out.
+// (The blue wires go to pin 9 and pin 8, the yellow ones to A0 and A1.)
+
+const int drivePin = 9;    // to the anode, through 470 ohm
+const int returnPin = 8;   // to the cathode
+
+// the voltage from anode to cathode, in volts
+float across() {
+  delay(20);
+  return (analogRead(A0) - analogRead(A1)) * 5.0 / 1023;
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(drivePin, OUTPUT);
+  pinMode(returnPin, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(drivePin, HIGH);          // forward
+  digitalWrite(returnPin, LOW);
+  float forward = across();
+  digitalWrite(drivePin, LOW);           // reverse
+  digitalWrite(returnPin, HIGH);
+  float reverse = -across();
+  digitalWrite(returnPin, LOW);
+
+  Serial.print("Forward ");
+  Serial.print(forward, 2);
+  Serial.print(" V, reverse ");
+  Serial.print(reverse, 2);
+  Serial.print(" V: ");
+  if (forward < 0.1) Serial.println("SHORT CIRCUIT - defective");
+  else if (forward > 4.5 && reverse > 4.5) Serial.println("no part, or an open one - defective");
+  else if (forward > 4.5) Serial.println("connected the wrong way round");
+  else if (reverse < 4.5) Serial.println("conducts both ways - Zener diode or defective");
+  else if (forward < 0.5) Serial.println("OK, Schottky diode");
+  else if (forward < 1.0) Serial.println("OK, silicon diode");
+  else if (forward < 2.4) Serial.println("OK, red, yellow or green LED");
+  else Serial.println("OK, blue or white LED");
+  delay(1000);
+}
+`);
+      breadboard(p);
+      add(p, 'r1', 'resistor', hole('c8'), 0, { ohms: 470 }, 'R1');      // 8 → 12
+      add(p, 'd', 'diode', hole('d12'), 0, { model: '1N4007' }, 'D1');   // A 12, K 16
+      signal(p, 'D9', 'a8', '#2f7de1', 10);
+      signal(p, 'D8', 'a16', '#2f7de1', 0);
+      rw(p, ['board', 'A0'], ['bb', 'e12'], '#f2c200');
+      rw(p, ['board', 'A1'], ['bb', 'e16'], '#f2c200');
+      return p;
+    },
+  });
+
+  EX.push({
+    name: 'Testing parts · UNO R3: capacitance meter', build: () => {
+      const p = P('board-uno-r3', `// Measures a capacitor by the time it takes to charge. Through a resistor R it
+// reaches 63.2 % of the supply voltage after exactly one time constant:
+//   t = R x C, so C = t / R
+// Electrolytic capacitors are only accurate to about 20 %: a good "100 uF" one may
+// measure anything from 80 to 120 uF. Much less means that it is old and dried out.
+// Try it: stop, choose another value for C1 (47 to 470 uF) and run again.
+// For smaller ones, use a larger R1 (100 kohm) and change R in the sketch, too.
+
+const int chargePin = 8;        // through R1, 10 kohm
+const int dischargePin = 7;     // through R2, 220 ohm
+const float R = 10000;          // R1 in ohms
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(chargePin, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(chargePin, LOW);           // empty the capacitor first
+  pinMode(dischargePin, OUTPUT);
+  digitalWrite(dischargePin, LOW);
+  while (analogRead(A0) > 2) delay(10);
+  pinMode(dischargePin, INPUT);           // let go of it
+
+  unsigned long start = millis();
+  digitalWrite(chargePin, HIGH);
+  while (analogRead(A0) < 647) {          // 63.2 % of 1023
+    if (millis() - start > 10000) {
+      Serial.println("No capacitor, a short circuit, or more than 1000 uF");
+      return;
+    }
+  }
+  float t = (millis() - start) / 1000.0;  // seconds
+
+  Serial.print("Time constant ");
+  Serial.print(t, 2);
+  Serial.print(" s, C = ");
+  Serial.print(t / R * 1000000, 1);
+  Serial.println(" uF");
+  delay(500);
+}
+`);
+      breadboard(p);
+      add(p, 'r1', 'resistor', hole('c8'), 0, { ohms: 10000 }, 'R1');    // 8 → 12
+      add(p, 'r2', 'resistor', hole('b12'), 0, { ohms: 220 }, 'R2');     // 12 → 16
+      add(p, 'c1', 'ecap', hole('g12'), 0, { farads: 100e-6 }, 'C1');    // + 12, − 13
+      wire(p, ['bb', 'e12'], ['bb', 'f12'], '#f2c200');
+      signal(p, 'D8', 'a8', '#2f7de1', 10);
+      signal(p, 'D7', 'a16', '#9b59b6', 0);
+      rw(p, ['board', 'A0'], ['bb', 'j12'], '#f2c200');
+      rw(p, ['board', 'GND'], ['bb', rail('BN', 1)], '#1f1f1f');
+      wire(p, ['bb', 'j13'], ['bb', rail('BN', 13)], '#1f1f1f');
+      return p;
+    },
+  });
+
   // ---------------------------------------------------------------- menu categories
   // The Examples menu groups examples under these headings, in this order. Each example
   // name must appear exactly once; anything missing lands in "Other".
@@ -2752,6 +3082,7 @@ void loop() {
     ['AC circuits & filters', ['Electronics · RC low-pass filter (function generator + scope)', 'Electronics · Speaker: hear a function generator and an RC filter', 'Electronics · Bode plot: RC low-pass and Sallen-Key filters', 'Electronics · Half-wave rectifier with smoothing capacitor', 'Electronics · Full-wave bridge rectifier']],
     ['AC power & three-phase', ['AC power · Power factor and its correction (motor + capacitor)', 'AC power · Three-phase star (Y) load: balanced and unbalanced', 'AC power · Three-phase delta (Δ) motor: two-wattmeter method and phasors', 'AC power · Transformer 230 V → 12 V']],
     ['Semiconductors & ICs', ['Electronics · Diode V-I curve (scope in X-Y mode)', 'Electronics · LED I–V curve: DC sweep on the dual power supply (scope X-Y)', 'Electronics · 555 timer LED blinker', 'Electronics · LM358 op-amp: amplifier + comparator', 'Electronics · Adjustable power supply with an LM317', 'Electronics · Thyristor: a pulse switches the LED on', 'Electronics · Running light: 555 timer + CD4017 counter']],
+    ['Testing parts (datasheet checks)', ['Testing parts · BC337 transistor: current gain (hFE)', 'Testing parts · 2N7000 MOSFET: gate threshold voltage', 'Testing parts · 1N4733A Zener diode: voltage and dynamic resistance', 'Testing parts · LM7805 regulator: output voltage with and without a load', 'Testing parts · BT151 thyristor: trigger and holding current', 'Testing parts · LM741 op-amp: largest output voltage', 'Testing parts · UNO R3: diode and LED tester', 'Testing parts · UNO R3: capacitance meter']],
     ['Logic gates', ['Logic · Half adder: XOR and AND (truth table)', 'Logic · Majority vote: 3 inputs (Boolean expression)', 'Logic · 4-bit counter: clock, hex display and timing diagram']],
     ['Controlled sources', ['Controlled sources · Sallen-Key low-pass filter (VCVS)', 'Controlled sources · Sallen-Key high-pass filter (VCVS)', 'Controlled sources · Transistor small-signal model (CCCS)']],
     ['Arduino basics', ['Mega 2560 · LED chaser on pins 22–29 + speed knob on A8', 'ESP32-S3 DevKitC · built-in RGB LED: colour wheel', 'ESP32-C3 SuperMini · on a breadboard: BOOT button switches an LED', 'UNO Q · Blink (built-in LED)', 'UNO Q · Blink an external LED', 'UNO Q · Button controls LED', 'UNO Q · Fade an LED (PWM)', 'UNO Q · Potentiometer dimmer + Serial', 'UNO R3 · Traffic light', 'Nano · on a breadboard', 'Pico · potentiometer dims an LED (PWM)', 'ESP32 DevKit · potentiometer on GPIO34 (12-bit ADC) + LED dimmer']],
@@ -2766,7 +3097,7 @@ void loop() {
   for (const ex of EX) {
     ex.category = catOf.get(ex.name) || 'Other';
     // the heading already says what kind of circuit it is
-    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic|AC power) · /, '');
+    ex.label = ex.name.replace(/^(Electronics|No code|Controlled sources|Logic|AC power|Testing parts) · /, '');
     // its name in a link to the web version (…/app/#example=uno-r3-traffic-light); the website uses these
     ex.slug = ex.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     if (ex.category === 'Other') console.warn('JumperCraft: example without a menu category:', ex.name);
