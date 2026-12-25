@@ -24,7 +24,7 @@ This needs Rust (rustup) and the Microsoft Edge WebView2 runtime, which comes wi
 
 Your work is autosaved. **Save** / **Open** keep projects as **JumperCraft project files (`.wbproj`)**, named after your project. In the desktop app these use native Windows file dialogs, and the installer registers `.wbproj` with Windows, so double-clicking a project file opens it in JumperCraft. Older `.json` projects still open.
 
-A `.wbproj` file is readable JSON with a header (`"format": "wirebench-project"`, `formatVersion`, the JumperCraft version that saved it, the save date, title and board), then one line per part and per wire, and the sketch — so projects work well in Git.
+A `.wbproj` file is readable JSON with a header (`"format": "wirebench-project"`, `formatVersion` (3 since 2.0, 2 in 1.x), the JumperCraft version that saved it, the save date, title and board), then one line per part and per wire, and the sketch — so projects work well in Git.
 
 ## Architecture
 
