@@ -452,6 +452,15 @@
       }
       this.winStart = now;
     }
+    // A pin the sketch itself switches quickly (a stepper's coils, a clock) is not PWM. Where the circuit
+    // follows every edge it gets the real level, not the average; PWM from a timer and tone() (timer 2's
+    // interrupt switches the pin) are averaged as always.
+    bySketch(p) {
+      if (!this.app.clocked || !((this.ports[p.port].overrideMask >> p.bit) & 1)) return false;
+      const d = this.cpu.data, div = [0, 1, 8, 32, 64, 128, 256, 1024][d[0xb1] & 7]; // TCCR2B, OCR2A, TIMSK2
+      const tone = d[0x70] & 2 && div ? F / (2 * div * (d[0xb3] + 1)) : 0;
+      return !(tone && Math.abs(p.fast.freq - tone) < tone * 0.05);
+    }
     // port state → the board's pins in the circuit
     syncPins() {
       this.app.catchUp();
@@ -468,7 +477,7 @@
         const out = ps === S.Low || ps === S.High;
         const mode = out ? 'OUTPUT' : ps === S.InputPullUp ? 'INPUT_PULLUP' : 'INPUT';
         let value = ps === S.High ? 1 : 0, duty = null, tone = null;
-        if (out && p.fast && p.ov === null) {
+        if (out && p.fast && p.ov === null && !this.bySketch(p)) {
           value = 1;
           duty = Math.round(p.fast.duty * 1000) / 1000;
           tone = Math.round(p.fast.freq);
