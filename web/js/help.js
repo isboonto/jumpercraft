@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.5.0';
+  WB.VERSION = '1.6.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -347,6 +347,15 @@
         <li><b>Current flow</b>: moving dots show the current in every wire while the simulation runs (⇢ Flow in the toolbar).</li>
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
+      </ul>
+      <h3>What's new in 1.6</h3>
+      <ul>
+        <li><b>Many more standard parts.</b> Transistors (2N3904, BC337, BD139, TIP31C …), MOSFETs (IRF540N, 2N7000, BS170 …), diodes and Zeners from 3.3 to 24 V, a bridge rectifier, thyristors and TRIACs; op-amps (TL081, TL072, NE5532, MCP6002, LM324), comparators (LM393, LM339, LM311), the LM317, more 78xx and 79xx regulators and the TL431.</li>
+        <li><b>Chips, sensors and motors:</b> 74HC14, 74HC74, 74HC138, 74HC161, 74HC165, CD4017, CD4051, ULN2003, A4988; DHT11 / DHT22, DS18B20, LM35 and NTC sensors; the stepper motors 28BYJ-48 and NEMA 17.</li>
+        <li><b>Libraries</b> in the Quick simulation: <code>DHT.h</code>, <code>OneWire.h</code>, <code>DallasTemperature.h</code> and <code>Stepper.h</code>. <code>Stepper.h</code> also works in Real ATmega mode.</li>
+        <li><b>Search by type number:</b> <i>BC337</i> finds the NPN transistor and adds it as a BC337.</li>
+        <li>Seven new examples: bridge rectifier, LM317 power supply, thyristor, running light with a 555 and a CD4017, DHT22, DS18B20, and a stepper motor.</li>
+        <li>Real ATmega mode: pins that a sketch switches quickly are no longer taken for PWM in circuits with stepper motors or clocked chips.</li>
       </ul>
       <h3>What's new in 1.5</h3>
       <ul>

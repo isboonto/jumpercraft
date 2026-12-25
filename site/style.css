@@ -175,3 +175,4 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -.02em; }
 @media (max-width: 420px) {
   .brand span { display: none; }
 }
+.text .try { justify-content: flex-start; }

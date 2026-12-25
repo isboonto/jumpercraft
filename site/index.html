@@ -39,7 +39,7 @@
 
 <section class="hero">
   <div class="wrap">
-    <a class="news" href="#new"><b>New in 1.5</b> See the numbers your sketch prints as a graph →</a>
+    <a class="news" href="#new"><b>New in 1.6</b> The standard parts of an electronics course →</a>
     <p class="eyebrow">Free · open source · works offline</p>
     <h1>Build circuits. Run Arduino code.<br><span class="hl">Measure everything.</span></h1>
     <p class="lead">JumperCraft is a breadboard designer and electronics simulator made for teaching. Wire up an Arduino on a virtual breadboard, upload a real sketch, and watch it on a multimeter and an oscilloscope — no hardware, no account, nothing to install.</p>
@@ -68,19 +68,45 @@
 
 <section class="facts">
   <div class="wrap facts-in">
-    <div><b>90 parts</b><span>LEDs, sensors, motors, displays, ICs, op-amps…</span></div>
+    <div><b>110 parts</b><span>LEDs, sensors, motors, displays, ICs, op-amps…</span></div>
     <div><b>14 boards</b><span>Arduino UNO Q, R4, R3, Nano, Mega, ESP32, ESP32-S3, ESP32-C3, Raspberry Pi Pico</span></div>
     <div><b>10+ instruments</b><span>Multimeter, scopes, logic analyzer, Bode plotter…</span></div>
-    <div><b>56 examples</b><span>Ready-made circuits to open and explore</span></div>
+    <div><b>63 examples</b><span>Ready-made circuits to open and explore</span></div>
   </div>
 </section>
 
 <section id="new" class="cards new">
   <div class="wrap">
-    <h2 class="center">New in JumperCraft 1.5</h2>
+    <h2 class="center">New in JumperCraft 1.6</h2>
     <article class="row new-row">
       <div class="text">
-        <p class="tag">Serial Monitor graph</p>
+        <p class="tag">Standard parts</p>
+        <h3>The parts from your kit and your textbook</h3>
+        <p>Many more of the transistors, regulators, chips, sensors and motors that electronics courses use. Type a number such as <b>BC337</b> in the parts search and that part is ready to place.</p>
+        <ul>
+          <li>Every transistor and diode type has its own limits: too much current or voltage gives a warning that names the maximum.</li>
+          <li>Stepper motors turn step by step, and a wrong wire order makes them tremble, as on the bench.</li>
+          <li>The usual libraries work: <code>DHT</code>, <code>OneWire</code>, <code>DallasTemperature</code> and <code>Stepper</code>.</li>
+          <li>Seven new examples, from a bridge rectifier to a running light without a microcontroller.</li>
+        </ul>
+        <p class="fine">Every new part has a schematic symbol and is included in the SPICE export.</p>
+        <p class="try"><span>Try one:</span>
+          <a href="app/#example=uno-r3-stepper-motor-28byj-48-with-a-uln2003&amp;run">Stepper motor</a>
+          <a href="app/#example=running-light-555-timer-cd4017-counter&amp;run">Running light</a>
+        </p>
+      </div>
+      <figure class="shot"><img src="img/stepper.webp" width="1600" height="1000" loading="lazy" alt="An Arduino UNO R3 turns a 28BYJ-48 stepper motor through a ULN2003 driver chip on a breadboard; the Serial Monitor prints each quarter turn"></figure>
+    </article>
+    <h3 class="center">Also new in 1.6</h3>
+    <div class="grid grid4">
+      <div class="card"><h3>Transistors and diodes</h3><p>2N3904, BC337, BD139, TIP31C, IRF540N, 2N7000 and more, Zener diodes from 3.3 to 24 V, a bridge rectifier, thyristors and TRIACs.</p></div>
+      <div class="card"><h3>Op-amps and regulators</h3><p>TL081, TL072, NE5532 and LM324, the comparators LM393, LM339 and LM311, the adjustable LM317, 78xx, 79xx and the TL431.</p></div>
+      <div class="card"><h3>Digital chips</h3><p>74HC14, 74HC74, 74HC138, 74HC161 and 74HC165, the CD4017 counter and the CD4051 analog multiplexer.</p></div>
+      <div class="card"><h3>Sensors and drivers</h3><p>DHT11, DHT22, DS18B20, LM35 and NTC sensors; the stepper motors 28BYJ-48 and NEMA 17 with the ULN2003 and A4988.</p></div>
+    </div>
+    <article class="row new-row flip">
+      <div class="text">
+        <p class="tag">New in 1.5 · Serial Monitor graph</p>
         <h3>Print numbers, see curves</h3>
         <p>Press <b>Graph</b> in the Serial Monitor, and the numbers your sketch prints become lines, as in the Arduino IDE's Serial Plotter. Watch a capacitor charge, a sensor react or a control loop settle.</p>
         <ul>
@@ -99,7 +125,7 @@
       <div class="card"><h3>Easier wiring</h3><p>Automatic wires keep off the pins, a wire can start at another wire's end, and the keys 0–9 color wires with the resistor color code.</p></div>
       <div class="card"><h3>Closer to real circuits</h3><p>Switching off an inductor gives a high-voltage spark, a mains short circuit gives a warning, and reactive power is right for distorted currents.</p></div>
     </div>
-    <article class="row new-row flip">
+    <article class="row new-row">
       <div class="text">
         <p class="tag">New in 1.4 · Simulated Wi-Fi</p>
         <h3>Build an ESP32 web server, no hardware needed</h3>
@@ -121,7 +147,7 @@
       <div class="card"><h3>XIAO ESP32-C3</h3><p>Seeed Studio's thumb-sized board, with the pin names printed on it: D0–D10 and A0–A3.</p></div>
       <div class="card"><h3>ESP32 DevKitC</h3><p>The 38-pin board, next to the 30-pin DevKit V1. Flash and input-only pins are refused, as on the real chip.</p></div>
     </div>
-    <article class="row new-row">
+    <article class="row new-row flip">
       <div class="text">
         <p class="tag">New in 1.3 · Sketch debugger</p>
         <h3>See what your code is doing, line by line</h3>
@@ -265,8 +291,8 @@
       <div class="get-card">
         <h3>Windows app</h3>
         <p>Works fully offline, opens <code>.wbproj</code> files with a double-click, and updates itself.</p>
-        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download JumperCraft 1.5.0</a>
-        <p class="fine">Take <code>JumperCraft_1.5.0_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
+        <a class="btn btn-ghost" href="https://github.com/isboonto/jumpercraft/releases/latest">Download JumperCraft 1.6.0</a>
+        <p class="fine">Take <code>JumperCraft_1.6.0_x64-setup.exe</code>. Already installed? Help → Check for updates… gets it for you. The installer is not code-signed yet, so Windows may warn: choose <i>More info → Run anyway</i>.</p>
       </div>
     </div>
   </div>
@@ -280,7 +306,7 @@
       <table>
         <thead><tr><th></th><th>In the browser<small>Windows, Mac, Linux, Chromebook</small></th><th>Windows app</th></tr></thead>
         <tbody>
-          <tr><th>Circuits, instruments and all 53 examples</th><td class="y">Yes</td><td class="y">Yes</td></tr>
+          <tr><th>Circuits, instruments and all 63 examples</th><td class="y">Yes</td><td class="y">Yes</td></tr>
           <tr><th>Run Arduino sketches (Quick simulation)</th><td class="y">Yes</td><td class="y">Yes</td></tr>
           <tr><th>Sketch debugger</th><td class="y">Yes</td><td class="y">Yes</td></tr>
           <tr><th>Save and open project files</th><td class="y">Yes</td><td class="y">Yes</td></tr>
