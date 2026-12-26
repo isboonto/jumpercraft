@@ -1,4 +1,4 @@
-# JumperCraft 1.6
+# JumperCraft 1.7
 
 *Formerly called Wirebench (renamed in 1.0.0-beta.2, because that name was already in use).*
 
@@ -10,7 +10,7 @@ A free, offline breadboard designer and electronics simulator. Inspired by the b
 
 **In a browser, nothing to install:** open **https://isboonto.github.io/jumpercraft/app/** (the website, **https://isboonto.github.io/jumpercraft/**, has an *Open in your browser* button). The site is rebuilt by `.github/workflows/pages.yml` on every push to `main` that changes it: the landing page from the `site` folder, the app from the `web` folder. Run `node serve.js --site` to preview the same layout at http://localhost:8081.
 
-**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.6.1**. Take `JumperCraft_1.6.1_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
+**Windows installer:** download it from the [Releases page](https://github.com/isboonto/jumpercraft/releases) — the current release is **1.7.0**. Take `JumperCraft_1.7.0_x64-setup.exe` (or the `.msi`). The installers are not code-signed yet, so Windows SmartScreen may warn: choose *More info → Run anyway*. You can also build the installer yourself with `.\build.ps1 -Installer`.
 
 **Desktop app (Windows, native Rust):** run `target\release\jumpercraft.exe`. To build it yourself:
 
@@ -36,7 +36,7 @@ A `.wbproj` file is readable JSON with a header (`"format": "wirebench-project"`
 
 The solver runs as WebAssembly because the sketch runner needs answers *synchronously* (for example, `digitalRead()` must return immediately), and calls from the UI to the Rust process are asynchronous. If the WebAssembly module can't load, a JavaScript copy of the solver is used. Both give identical results on all examples. Run `cargo test -p wb-core` for the solver tests.
 
-New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the app. The Help menu also covers shortcuts, the parts and boards list, supported Arduino functions and libraries, and troubleshooting.
+New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the app. The Help menu also covers shortcuts, the parts and boards list, supported Arduino functions and libraries, and troubleshooting. The app is in English or Thai: **File → Language · ภาษา** (the translation is in `web/js/lang-th.js`).
 
 ## What it does
 
