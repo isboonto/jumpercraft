@@ -524,8 +524,13 @@
     TOPICS,
     render(topic) {
       const page = pages[topic] || pages.guide;
+      // in another language: that language's page (the long English guide stays available below it),
+      // or the English one with a line that says so
+      const own = WB.I18n.page(topic), L = WB.LANGS[WB.I18n.lang];
       const nav = `<div class="help-nav">${TOPICS.map(([id, label]) => `<button data-help="${id}"${id === topic ? ' class="on"' : ''}>${esc(label)}</button>`).join('')}</div>`;
-      const html = topic === 'about' ? changelogSections(page()) : page();
+      let html = topic === 'about' ? changelogSections(page()) : page();
+      if (own) html = own() + `<details class="about-ver"><summary>${esc(L.fullGuide)}</summary><div lang="en">${html}</div></details>`;
+      else if (L) html = `<p class="muted small">${esc(L.englishPage)}</p>` + html;
       return nav + `<div class="help-body${topic === 'about' ? ' about' : ''}">` + html + '</div>';
     },
   };
