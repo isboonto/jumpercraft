@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.6.1';
+  WB.VERSION = '1.7.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -329,6 +329,12 @@
     about: () => `
       ${aboutHeader()}
       <h3 class="about-h">What's new</h3>
+      <h3>What's new in 1.7</h3>
+      <ul>
+        <li><b>Thai</b>: choose <b>File → Language · ภาษา → ไทย</b>. The language changes at once, also during a simulation, and JumperCraft remembers it. English stays the default.</li>
+        <li>In Thai: menus, buttons, messages, part names (with the English term, and the parts search finds both), warnings about the circuit, common hints for errors in a sketch, and a short Getting started page.</li>
+        <li>Still in English: the other help pages, the examples and some rarer messages. Arduino code, part numbers and the compiler's own error messages stay English on purpose.</li>
+      </ul>
       <h3>What's new in 1.6</h3>
       <ul>
         <li>1.6.1: <b>Testing parts</b>, a new group of eight examples that measure real parts as their datasheets do: a transistor's gain, a MOSFET's threshold, a Zener diode, a 7805, a thyristor's trigger and holding current, an op-amp's largest output, and an Arduino as a diode tester and as a capacitance meter.</li>
