@@ -12,6 +12,8 @@
        for the <script> tags at the end of <body>, so without these they download one at a time
        (8 s on GitHub Pages instead of 2). Keep the list in step with the <script> tags — build.ps1 checks. -->
   <link rel="preload" href="js/util.js?v=1.6.1-5268024d" as="script">
+  <link rel="preload" href="js/lang-th.js?v=1.6.1-5268024d" as="script">
+  <link rel="preload" href="js/i18n.js?v=1.6.1-5268024d" as="script">
   <link rel="preload" href="js/icons.js?v=1.6.1-5268024d" as="script">
   <link rel="preload" href="js/parts.js?v=1.6.1-5268024d" as="script">
   <link rel="preload" href="js/parts-more.js?v=1.6.1-5268024d" as="script">
@@ -47,7 +49,7 @@
     <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="5" width="20" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7" cy="10" r="1.3" fill="currentColor"/><circle cx="11" cy="10" r="1.3" fill="currentColor"/><circle cx="15" cy="14" r="1.3" fill="currentColor"/><path d="M7 10 C 9 16, 13 16, 15 14" fill="none" stroke="#ffb020" stroke-width="1.8" stroke-linecap="round"/></svg><span>JumperCraft</span></div>
     <div class="tb-group">
       <div class="dropdown">
-        <button data-cmd="fileMenu" id="btn-file" title="New, open, save, print, export and theme">File ▾</button>
+        <button data-cmd="fileMenu" id="btn-file" title="New, open, save, print, export, theme and language">File ▾</button>
         <div class="menu" id="file-menu">
           <button data-cmd="new"><i data-ico="new"></i><span>New project</span></button>
           <button data-cmd="open"><i data-ico="open"></i><span>Open…</span><kbd>Ctrl+O</kbd></button>
@@ -75,6 +77,11 @@
             <button data-cmd="theme:default"><i data-ico="themeDefault"></i><span>Default</span><kbd>slate panels, light canvas</kbd></button>
             <button data-cmd="theme:light"><i data-ico="sun"></i><span>Light</span><kbd>light panels &amp; canvas</kbd></button>
             <button data-cmd="theme:dark"><i data-ico="moon"></i><span>Dark</span><kbd>dark panels &amp; canvas</kbd></button>
+          </div>
+          <hr><div class="menu-head" data-no-i18n>Language · ภาษา</div>
+          <div id="lang-menu" data-no-i18n>
+            <button data-cmd="lang:en" class="on" lang="en"><i data-ico="reference"></i><span>English</span></button>
+            <button data-cmd="lang:th" lang="th"><i data-ico="reference"></i><span>ไทย</span></button>
           </div>
         </div>
       </div>
@@ -291,6 +298,8 @@
   <input type="file" id="file-input" accept=".wbproj,.json,application/json" hidden>
 
   <script src="js/util.js?v=1.6.1-5268024d"></script>
+  <script src="js/lang-th.js?v=1.6.1-5268024d"></script>
+  <script src="js/i18n.js?v=1.6.1-5268024d"></script>
   <script src="js/icons.js?v=1.6.1-5268024d"></script>
   <script src="js/parts.js?v=1.6.1-5268024d"></script>
   <script src="js/parts-more.js?v=1.6.1-5268024d"></script>

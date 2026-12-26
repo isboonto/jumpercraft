@@ -454,7 +454,7 @@
       const def = PARTS[type];
       if (def.board && this.boardPart()) {
         const b = this.boardPart();
-        if (!confirm(`This project already has a ${PARTS[b.type].label}. Replace it with a ${def.label}? (Wires to matching pins are kept.)`)) return;
+        if (!confirm(WB.t(`This project already has a ${PARTS[b.type].label}. Replace it with a ${def.label}? (Wires to matching pins are kept.)`))) return;
         this.changeBoardType(b, type);
         return;
       }
@@ -678,8 +678,8 @@
       const def = PARTS[p.type];
       let html = this.partFigureHTML(p, def);
       html += withTitle
-        ? `<div class="insp-title"><input class="name" value="${WB.esc(p.name || '')}" title="Part label"></div><div class="muted small">${WB.esc(def.label)}${def.summary ? ' · ' + WB.esc(def.summary(p)) : ''}</div>`
-        : `<label class="field-label">Name</label><input class="name wide" value="${WB.esc(p.name || '')}"><div class="muted small" style="margin-top:4px">${WB.esc(def.label)}${def.summary ? ' · ' + WB.esc(def.summary(p)) : ''}</div>`;
+        ? `<div class="insp-title"><input class="name" value="${WB.esc(p.name || '')}" title="Part label"></div><div class="muted small"><span>${WB.esc(def.label)}</span>${def.summary ? ' · ' + WB.esc(def.summary(p)) : ''}</div>`
+        : `<label class="field-label">Name</label><input class="name wide" value="${WB.esc(p.name || '')}"><div class="muted small" style="margin-top:4px"><span>${WB.esc(def.label)}</span>${def.summary ? ' · ' + WB.esc(def.summary(p)) : ''}</div>`;
       if (def.board) {
         html += `<label class="field-label">Board type</label><select data-board>${Object.keys(WB.BOARDS).map((t) => `<option value="${t}"${t === p.type ? ' selected' : ''}>${WB.esc(WB.BOARDS[t].label)}</option>`).join('')}</select>
           <p class="muted small">${WB.esc(def.board.info)}</p>`;
@@ -833,7 +833,7 @@
       if (!dlg.classList.contains('open')) return;
       const p = this.part(dlg.dataset.part);
       if (!p) { this.closePropDialog(); return; }
-      dlg.querySelector('.pdlg-title').textContent = (p.name || '') + ' — ' + PARTS[p.type].label;
+      dlg.querySelector('.pdlg-title').innerHTML = `${WB.esc(p.name || '')} — <span>${WB.esc(PARTS[p.type].label)}</span>`; // its own element, so it can be translated
       this.renderPartForm(dlg.querySelector('.pdlg-body'), p, 'dlg', false);
     }
     closePropDialog() { $('#prop-dialog').classList.remove('open'); }
@@ -1315,6 +1315,10 @@
       this.applyTheme();
       this.toast(`${theme[0].toUpperCase() + theme.slice(1)} theme`);
     }
+    // English or another language (js/i18n.js); the page changes at once, also during a simulation
+    setLanguage(code) {
+      WB.I18n.set(code);
+    }
     cmd(c) {
       if (c.startsWith('help:')) { this.showHelp(c.slice(5)); return; }
       if (c === 'update:check') { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); WB.Update.open(); return; }
@@ -1327,6 +1331,7 @@
         this.toast(this.curvedWires ? 'New wires will be curved. Drag a curved wire anywhere to bend it.' : 'New wires will be straight and auto-routed.');
         return;
       }
+      if (c.startsWith('lang:')) { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); this.setLanguage(c.slice(5)); return; }
       if (c.startsWith('theme:')) { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); this.setTheme(c.slice(6)); return; }
       if (!c.endsWith('Menu')) document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open'));
       switch (c) {
@@ -1616,7 +1621,7 @@
       let o;
       try { o = JSON.parse(text); } catch (e) { alert(`Could not open ${fileName || 'this file'}: it is not a JumperCraft project (${e.message}).`); return false; }
       if (!o || typeof o !== 'object' || (o.format && o.format !== 'wirebench-project') || !Array.isArray(o.parts || [])) {
-        alert(`Could not open ${fileName || 'this file'}: it is not a JumperCraft project.`); return false;
+        alert(WB.t(`Could not open ${fileName || 'this file'}: it is not a JumperCraft project.`)); return false;
       }
       const c = this.checkNewer(o, String(fileName || o.title || '').split(/[\\/]/).pop());
       if (!c) return false;
@@ -3076,7 +3081,7 @@
       let r = await call('avr_compile', { code, fqbn });
       // a library the simulator supports, missing from an older installation: offer to add it
       const miss = !r.ok && /fatal error: ([\w.]+): No such file/.exec(r.log), lib = miss && AVR_LIBS[miss[1]];
-      if (lib && confirm(`This sketch needs the "${lib}" library, which is not installed yet.\n\nDownload it now from the Arduino library site (about 20 KB)? It goes into JumperCraft's own compiler folder; your Arduino IDE is not touched.`)) {
+      if (lib && confirm(WB.t(`This sketch needs the "${lib}" library, which is not installed yet.\n\nDownload it now from the Arduino library site (about 20 KB)? It goes into JumperCraft's own compiler folder; your Arduino IDE is not touched.`))) {
         this.log(`Installing the ${lib} library…`, 'info');
         await call('avr_lib_install', { name: lib });
         this.log(`✓ The ${lib} library is installed.`, 'ok');

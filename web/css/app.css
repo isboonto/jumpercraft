@@ -74,6 +74,10 @@
   --ui: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
+/* Thai: fonts that have it on Windows, Android / Linux and Mac, and room for the marks above and below */
+:root[lang='th'] { --ui: 'Segoe UI', 'Leelawadee UI', 'Noto Sans Thai', Thonburi, system-ui, -apple-system, Roboto, sans-serif; }
+:root[lang='th'] .tile span { line-height: 1.4; overflow-wrap: break-word; }
+:root[lang='th'] .help-body { line-height: 1.7; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 var(--ui); overflow: hidden; }
 button, select, input { font: inherit; color: inherit; }
 button {
