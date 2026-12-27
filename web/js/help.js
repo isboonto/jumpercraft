@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.7.0';
+  WB.VERSION = '1.8.0';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -347,6 +347,13 @@
         <li><b>Current flow</b>: moving dots show the current in every wire while the simulation runs (⇢ Flow in the toolbar).</li>
         <li><b>Data logger</b>: a floating window (📋 above the Serial Monitor) that turns the numbers your sketch prints into a table with their times, and saves it as CSV for MATLAB, Julia, Python or Excel. New example: <i>Data logger: capacitor charging, saved as CSV</i>.</li>
         <li><b>Real transistor model</b>: NPN, PNP and TIP120 transistors follow SPICE's Gummel-Poon equations with published model values (exponential junctions, β, Early effect, saturation), checked against an independent solution of the same equations and the datasheet values.</li>
+      </ul>
+      <h3>What's new in 1.8</h3>
+      <ul>
+        <li><b>Schematic tab</b>, next to <b>Breadboard</b>: build the circuit with symbols. Drag them in, click pin to pin to wire them, add ground symbols, rotate, copy and undo. Run the circuit there too: press buttons and turn knobs on the symbols.</li>
+        <li><b>Automatic jumper wires:</b> open the Breadboard tab and the connections you made with symbols are there as tidy right-angle wires. Delete a wire in the schematic and its jumper goes too.</li>
+        <li><b>Wires you add on the breadboard</b> show in the schematic as dashed lines. Click one, or press <b>Wire all</b>, to draw it. <b>Auto-arrange</b> lays out the whole schematic.</li>
+        <li><b>Devices and Symbols</b> tabs in the parts list show each part as the real device or as its symbol. They switch along with the workspace.</li>
       </ul>
       <h3>What's new in 1.7</h3>
       <ul>

@@ -502,7 +502,7 @@
     'Data plotter graph': 'กราฟของ Data plotter',
     // ------------------------------------------------------------ dialogs
     'Save changes to "{0}"?': 'บันทึกการแก้ไขใน "{0}" หรือไม่?',
-    'This project has changes that are not saved to a file. Save them before {0}?': 'โปรเจกต์นี้มีการแก้ไขที่ยังไม่ได้บันทึกลงไฟล์ ต้องการบันทึกก่อน{0t}หรือไม่?',
+    'This project has changes that are not saved to a file. Save them before {0}?': 'โปรเจกต์นี้มีการแก้ไขที่ยังไม่ได้บันทึกลงไฟล์ ต้องการบันทึกก่อน{0t} หรือไม่?',
     'installing the update': 'ติดตั้งอัปเดต',
     'closing JumperCraft': 'ปิด JumperCraft',
     'starting a new project': 'เริ่มโปรเจกต์ใหม่',
