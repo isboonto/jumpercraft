@@ -40,6 +40,10 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 
 ## What it does
 
+**Schematic editor**
+- Build the same circuit with symbols in the **Schematic** tab, next to **Breadboard**. The parts list shows each part's symbol beside its picture.
+- Wires go round the symbols and follow them when they move. Connections made in one tab show as dashed lines in the other, and the simulation uses both.
+
 **Breadboard editor**
 - Drag parts from the left panel onto the canvas, or click a part to add it.
 - Click a pin or hole to start a wire, then click another pin to finish it. Clicking empty space adds bend points. You can also drag from pin to pin.
@@ -166,6 +170,7 @@ web/js/avr.js         Real ATmega mode: Intel HEX loader, ATmega328P / 2560 set-
 web/js/vendor/        avr8js (MIT, Wokwi), bundled unchanged into one script
 web/js/editor.js      canvas editor (drag, wire, zoom, select)
 web/js/schematic.js   schematic sheet for Export → Schematic diagram (symbols, placement, wire routing)
+web/js/schview.js     the Schematic tab: building and editing the circuit with symbols
 web/js/spice.js       SPICE netlist for LTspice (Export → SPICE netlist)
 web/js/plotter.js     Data plotter: records channels over a run, Plotter tab graph, CSV export
 web/js/examples.js    example projects
