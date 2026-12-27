@@ -110,6 +110,7 @@
       if (w.route === true) wire.route = true;
       if (typeof w.auto === 'boolean') wire.auto = w.auto;
       if (w.curve === true) wire.curve = true;
+      if (w.sch === true) wire.sch = true; // drawn for a connection of the schematic (SchView.autoWire)
       wires.push(wire);
     }
     // 2.x schematic view: wires are polylines in schematic coordinates (connected by geometry),
@@ -432,6 +433,7 @@
       return true;
     }
     changed() {
+      if (WB.SchView.on) WB.SchView.pruneWires();
       this.topo = null;
       for (const id of [...this.selection]) if (!this.part(id) && !this.wire(id)) this.selection.delete(id);
       this.editor.render();
@@ -449,6 +451,8 @@
       this.project.wires = o.wires;
       this.project.schWires = o.schWires || [];
       this.project.schSyms = o.schSyms || [];
+      WB.SchView.adoptWires();
+      if (!WB.SchView.on) WB.SchView.autoWire();
       this.project.pcb = o.pcb || null;
       this.changed();
     }
@@ -562,13 +566,15 @@
       if (this.editor.drawing) { this.editor.cancelDraw(); return; } // Delete while drawing a wire: only drop that wire
       if (WB.SchView.on && WB.SchView.sel) return WB.SchView.del(); // a schematic wire or ground symbol
       if (!this.selection.size) return;
-      this.mutate(() => {
+      const dashed = WB.SchView.on ? 0 : WB.SchView.bbRatLines().length;
+      const done = this.mutate(() => {
         const ids = this.selection, tidy = WB.SchView.beforeDelete(ids);
         this.project.parts = this.project.parts.filter((p) => !ids.has(p.id));
         this.project.wires = this.project.wires.filter((w) => !ids.has(w.id) && !ids.has(w.a.part) && !ids.has(w.b.part));
         tidy();
         this.selection = new Set();
       });
+      if (done && !WB.SchView.on && WB.SchView.bbRatLines().length > dashed) this.toast('Still connected in the Schematic tab (dashed line). Delete the wire there to disconnect it.');
     }
     rotateSelection(dir) {
       if (WB.SchView.on) return WB.SchView.rotate(dir || 90);
@@ -998,7 +1004,7 @@
         const types = cat === 'General' ? WB.GENERAL.filter((t) => PARTS[t]) : Object.keys(PARTS).filter((t) => PARTS[t].category === cat);
         if (!types.length) continue;
         const shut = this.hiddenCats.has(cat);
-        let syms = 0; // a category without a single symbol (breadboards) is hidden in the Schematic tab
+        let syms = 0; // a category without a single symbol (breadboards) is hidden among the symbols
         html += `<div class="cat${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"><button class="cat-title" draggable="true" title="Click to hide / show ${WB.esc(cat)} · drag to move it · right-click for more"><span class="chev">${shut ? '▸' : '▾'}</span><span>${WB.esc(cat)}</span><span class="count">${types.length}</span></button><div class="tiles">`;
         for (const t of types) {
           const def = PARTS[t];
@@ -1016,6 +1022,8 @@
         if (!syms) html = html.replace(`<div class="cat${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"`, `<div class="cat no-sym${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"`);
       }
       pal.innerHTML = html;
+      pal.querySelectorAll('.cat').forEach((c) => { const n = c.querySelector('.count'), t = [...c.querySelectorAll('.tile')]; n.dataset.dev = t.length; n.dataset.sym = t.filter((x) => !x.classList.contains('no-sym')).length; });
+      this.showParts(document.body.classList.contains('parts-sym') ? 'sym' : 'dev');
       pal.querySelectorAll('.cat-title').forEach((b) => {
         b.addEventListener('click', () => {
           const cat = b.parentElement.dataset.cat;
@@ -1046,6 +1054,13 @@
         pal.querySelectorAll('.cat').forEach((c) => { c.style.display = (q && c.dataset.cat === 'General') || ![...c.querySelectorAll('.tile')].some((t) => t.style.display !== 'none') ? 'none' : ''; });
         pal.classList.toggle('searching', !!q);
       });
+    }
+    // The parts list as devices ('dev') or as schematic symbols ('sym'). Opening a tab of the
+    // workspace picks the one that goes with it (SchView.markTab); the user can change it.
+    showParts(kind) {
+      document.body.classList.toggle('parts-sym', kind === 'sym');
+      document.querySelectorAll('#parts-tabs button').forEach((b) => { const on = b.dataset.cmd === 'parts:' + kind; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      document.querySelectorAll('#palette .count').forEach((c) => { c.textContent = c.dataset[kind]; });
     }
     // Hide / show one category of the parts list (remembered between sessions).
     setCategory(cat, show) {
@@ -1443,6 +1458,8 @@
         case 'showLogger': WB.Logger.open(); break;
         case 'truthTable': WB.Logic.open(this); break;
         case 'view:bb': WB.PcbView.show(false); WB.SchView.show(false); break;
+        case 'parts:dev': this.showParts('dev'); break;
+        case 'parts:sym': this.showParts('sym'); break;
         case 'view:sch': WB.PcbView.show(false); WB.SchView.show(true); break;
         case 'view:pcb': WB.SchView.show(false); WB.PcbView.show(true); break;
         case 'logCsv': this.saveLogCsv(); break;
@@ -1482,6 +1499,7 @@
       // larger power supplies in 1.0) are routed again instead of ending in a slanted piece
       const stale = this.project.wires.filter((w) => w.auto && WB.Router.slanted(this, w));
       if (stale.length) WB.Router.routeMany(this, stale);
+      WB.SchView.adoptWires();
       this.selection = new Set();
       if (WB.SchView && WB.SchView.on) setTimeout(() => WB.SchView.show(true), 0);
       if (WB.PcbView && WB.PcbView.on) setTimeout(() => WB.PcbView.show(true), 0);
@@ -1680,7 +1698,7 @@
       return '{\n'
         + Object.entries(head).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n') + '\n'
         + `  "parts": ${list(this.project.parts, ['id', 'type', 'name', 'x', 'y', 'rot', 'props', 'sch', 'pcb'])},\n`
-        + `  "wires": ${list(this.project.wires, ['id', 'a', 'b', 'color', 'pts', 'auto'])},\n`
+        + `  "wires": ${list(this.project.wires, ['id', 'a', 'b', 'color', 'pts', 'auto', 'sch'])},\n`
         + ((this.project.schWires || []).length ? `  "schWires": ${list(this.project.schWires, ['id', 'pts'])},\n` : '')
         + ((this.project.schSyms || []).length ? `  "schSyms": ${list(this.project.schSyms, ['id', 'kind', 'x', 'y'])},\n` : '')
         + (this.project.pcb ? `  "pcb": ${JSON.stringify(this.project.pcb)},\n` : '')

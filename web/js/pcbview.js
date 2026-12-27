@@ -199,6 +199,7 @@
       svg.addEventListener('pointerup', up);
       svg.addEventListener('pointercancel', up);
       svg.addEventListener('dblclick', (e) => { if (this.mode && this.mode.kind === 'trace' && this.mode.pts && this.mode.pts.length > 1) { this.finishTrace(); e.preventDefault(); } });
+      WB.SchView.keepClear(this.wrap.querySelector('.pcb-tools'));
       this.wrap.querySelector('.pcb-tools').addEventListener('click', (e) => { const b = e.target.closest('button[data-pcb]'); if (b) this.tool(b.dataset.pcb); });
       this.wrap.querySelector('[data-pcb="width"]').addEventListener('change', (e) => { this.width = +e.target.value; if (this.sel && this.sel.kind === 'trace' && !app.locked()) { const t = app.project.pcb.traces.find((o) => o.id === this.sel.id); if (t) app.mutate(() => { t.w = this.width; }); this.render(); } });
       for (const k of ['w', 'h']) this.wrap.querySelector(`[data-pcb="${k}"]`).addEventListener('change', (e) => {

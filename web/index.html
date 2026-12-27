@@ -151,6 +151,10 @@
   <main>
     <aside id="left">
       <div class="side-head"><button class="sec-toggle" data-sec="parts" title="Hide / show the parts list">▾</button><span>Parts</span> <input id="part-search" placeholder="Search…" autocomplete="off"><button class="cats-all" data-cmd="toggleAllCats" title="Collapse / expand all part categories">⇕</button></div>
+      <div id="parts-tabs" role="tablist" aria-label="Pictures in the parts list">
+        <button data-cmd="parts:dev" role="tab" aria-selected="true" class="on" title="Show the parts as real devices">Devices</button>
+        <button data-cmd="parts:sym" role="tab" aria-selected="false" title="Show the parts as schematic symbols">Symbols</button>
+      </div>
       <div id="palette"></div>
       <div class="side-head"><button class="sec-toggle" data-sec="inspector" title="Hide / show the inspector">▾</button><span>Inspector</span></div>
       <div id="inspector"></div>

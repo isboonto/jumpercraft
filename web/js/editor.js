@@ -1000,6 +1000,9 @@
       const clone = this.vp.cloneNode(true);
       clone.removeAttribute('transform');
       clone.querySelectorAll('.sel, .handle, .w-hit, .w-glow, #layer-over').forEach((el) => el.remove());
+      // connections made in the schematic: drawn now, since the layer is empty while that tab is open
+      const rats = clone.querySelector('#layer-rats');
+      if (rats) rats.innerHTML = WB.SchView.ratMarkup();
       clone.querySelectorAll('.pin:not(.hole)').forEach((el) => el.remove());
       clone.querySelectorAll('.hole.occ').forEach((el) => el.setAttribute('fill', '#2f9e5a'));
       const defs = document.getElementById('wbDefs').outerHTML;

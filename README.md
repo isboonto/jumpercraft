@@ -41,8 +41,8 @@ New to JumperCraft? Open **Help → Getting started** (or press **F1**) in the a
 ## What it does
 
 **Schematic editor**
-- Build the same circuit with symbols in the **Schematic** tab, next to **Breadboard**. The parts list shows each part's symbol beside its picture.
-- Wires go round the symbols and follow them when they move. Connections made in one tab show as dashed lines in the other, and the simulation uses both.
+- Build the same circuit with symbols in the **Schematic** tab, next to **Breadboard**. The parts list has **Devices** and **Symbols** tabs that switch along with it.
+- Wires go round the symbols and follow them when they move. When the Breadboard tab opens, connections made in the schematic become jumper wires there, routed at right angles around the parts. Connections made on the breadboard show in the schematic as dashed lines (**Wire all** draws them). The simulation uses both.
 
 **Breadboard editor**
 - Drag parts from the left panel onto the canvas, or click a part to add it.
@@ -128,7 +128,7 @@ Your sketch is **translated from Arduino C++ into JavaScript** and runs in the b
 - Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and values truncate and wrap to the size of their type, in calculations as well: `int` is 16-bit on the UNO R3, Nano and Mega (`300 * 200` overflows; write `300L * 200`) and 32-bit on the other boards, and unsigned numbers never go below 0. A constant calculation that overflows gives a warning.
 - Timing runs in real time with millisecond accuracy, not cycle accuracy.
 - On the UNO Q only the microcontroller (STM32) side runs. The Linux/Python side of App Lab isn't simulated, so `Bridge` calls are logged instead.
-- The Schematic tab (`web/js/schview.js`) edits the same circuit with symbols. A connection made in one tab only shows in the other as a dashed line; it is not drawn there by itself.
+- The Schematic tab (`web/js/schview.js`) edits the same circuit with symbols. `autoWire` draws its connections as jumper wires when the Breadboard tab opens (marked `sch` in the project file; they go when the connection is deleted in the schematic). A connection made only on the breadboard shows in the schematic as a dashed line until it is drawn there.
 
 **Real ATmega mode** (UNO R3, Nano, Mega 2560 — the menu above the sketch) runs the real compiled firmware instead, on an emulated ATmega328P or ATmega2560 ([avr8js](https://github.com/wokwi/avr8js) by Wokwi, MIT License), so any sketch and library that compiles for the board runs, with C integer behaviour and cycle-accurate timing inside the chip.
 

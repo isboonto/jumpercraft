@@ -989,14 +989,14 @@
     const sym = SYMBOLS[p.type] || def.category === 'Logic' || pins.length <= 24 ? symFor(p, def) : null;
     if (!sym) return null;
     const L = sym.nostub ? 0 : lead || STUB;
-    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - (lead ? 2 : 12), x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
+    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - (lead && sym.h > 45 ? 2 : lead ? 9 : 12), x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
     for (const pin of sym.pins) {
       const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * L, ey = pin.y + dy * L;
       if (L) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
       if (pin.num != null) s += T(pin.x + dx * 9, pin.y - 3, pin.num, { fs: 7, anchor: 'middle', fill: '#444' });
       x0 = Math.min(x0, ex); y0 = Math.min(y0, ey); x1 = Math.max(x1, ex); y1 = Math.max(y1, ey);
     }
-    const m = 4;
+    const m = lead ? 7 : 4;
     return `<svg viewBox="${x0 - m} ${y0 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}" preserveAspectRatio="xMidYMid meet" font-family="Arial, Helvetica, sans-serif">${s}</svg>`;
   }
 
