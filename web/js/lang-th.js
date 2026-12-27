@@ -744,6 +744,11 @@
     '{0}: pulse SIG HIGH (OUTPUT) for about 5 µs, then switch the pin to INPUT and call pulseIn().': '{0}: ส่งพัลส์ HIGH ที่ SIG (OUTPUT) ประมาณ 5 µs แล้วเปลี่ยนขาเป็น INPUT และเรียก pulseIn()',
     '{0}: no trigger pulse seen on Trig. Pulse it HIGH for 10 µs before pulseIn().': '{0}: ไม่พบพัลส์ทริกเกอร์ที่ Trig ให้ส่ง HIGH นาน 10 µs ก่อนเรียก pulseIn()',
     // the Schematic tab
+    'Pictures in the parts list': 'รูปในรายการอุปกรณ์',
+    'Devices': 'อุปกรณ์จริง',
+    'Symbols': 'สัญลักษณ์',
+    'Show the parts as real devices': 'แสดงอุปกรณ์เป็นรูปของจริง',
+    'Show the parts as schematic symbols': 'แสดงอุปกรณ์เป็นสัญลักษณ์วงจร',
     'Views of the same circuit': 'มุมมองของวงจรเดียวกัน',
     'Build the circuit with real parts on a breadboard': 'ต่อวงจรด้วยอุปกรณ์จริงบนเบรดบอร์ด',
     'Build the same circuit with schematic symbols': 'ต่อวงจรเดียวกันด้วยสัญลักษณ์วงจร',
@@ -765,6 +770,9 @@
     'Select a part first': 'เลือกอุปกรณ์ก่อน',
     'Every connection is already drawn.': 'วาดครบทุกจุดเชื่อมต่อแล้ว',
     'Press its buttons on the Breadboard tab: a symbol has none.': 'กดปุ่มของอุปกรณ์นี้ในแท็บเบรดบอร์ด เพราะสัญลักษณ์ไม่มีปุ่ม',
+    'Added 1 wire for a connection from the Schematic tab': 'เพิ่มสาย 1 เส้นตามการเชื่อมต่อในแท็บผังวงจร',
+    'Added {0} wires for the connections from the Schematic tab': 'เพิ่มสาย {0} เส้นตามการเชื่อมต่อในแท็บผังวงจร',
+    'Still connected in the Schematic tab (dashed line). Delete the wire there to disconnect it.': 'ยังเชื่อมต่ออยู่ในแท็บผังวงจร (เส้นประ) ให้ลบสายในแท็บนั้นเพื่อตัดการเชื่อมต่อ',
     '{0} has no schematic symbol: it is on the Breadboard tab.': '{0t} ไม่มีสัญลักษณ์วงจร จึงอยู่ในแท็บเบรดบอร์ด',
     'Breadboard': 'เบรดบอร์ด',
   };

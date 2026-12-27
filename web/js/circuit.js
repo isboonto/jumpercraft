@@ -50,13 +50,14 @@
       for (const it of list) if (it.hole && list.some((o) => o.part !== it.part)) occupied.add(it.k);
     }
     for (const w of project.wires) {
+      if (w.sch && opts && opts.noAuto) continue; // a wire that SchView.autoWire drew
       const ka = w.a.part + ':' + w.a.pin, kb = w.b.part + ':' + w.b.pin;
       if (!parent.has(ka) || !parent.has(kb)) continue;
       union(ka, kb);
       occupied.add(ka); occupied.add(kb);
     }
     // connections drawn in the schematic view (wires, ground symbols) join nets too
-    if (WB.SchView && !(opts && opts.noSchematic) && ((project.schWires || []).length || (project.schSyms || []).length)) {
+    if (WB.SchView && !(opts && opts.noSchematic) && WB.SchView.hasJoints(project)) {
       for (const g of WB.SchView.groups(project)) for (let i = 1; i < g.length; i++) if ((parent.has(g[0]) || g[0] === 'GND0') && (parent.has(g[i]) || g[i] === 'GND0')) union(g[0], g[i]);
     }
     const nodeOf = new Map();

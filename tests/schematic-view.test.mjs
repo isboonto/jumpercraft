@@ -28,7 +28,36 @@ test('the tabs show which view is open', () => {
   app.cmd('view:bb'); assert.deepEqual(on(), ['view:bb']);
 });
 
-test('every part in the list has its symbol beside its picture (all but breadboards and notes)', () => {
+test('two pins placed on each other connect, also without a wire anywhere in the drawing', () => {
+  start();
+  const a = add('resistor'), b = add('resistor'), [pa, pb] = [a, b].map((p) => WB.Schematic.symbol(p).pins);
+  b.sch = { x: a.sch.x + pa[1].x - pb[0].x, y: a.sch.y + pa[1].y - pb[0].y, rot: 0 }; app.changed();
+  const joined = (o) => { const { nodeOf } = WB.Circuit.build(app.project, o); return nodeOf.get(a.id + ':' + pa[1].id) === nodeOf.get(b.id + ':' + pb[0].id); };
+  assert.ok(joined());
+  app.cmd('view:bb');
+  assert.equal(app.project.wires.length, 1); assert.ok(joined({ noSchematic: true }));
+});
+
+test('a wire whose two ends come together leaves nothing behind', () => {
+  start();
+  const a = add('resistor'), q = WB.Schematic.symbol(a).pins, at = (i) => [a.sch.x + q[i].x, a.sch.y + q[i].y], [x, y] = at(1);
+  app.project.schWires.push({ id: 'w1', pts: [[x, y], [x, y]] });
+  app.selection = new Set([a.id]); S.rotate(90);
+  assert.ok(app.project.schWires.every((w) => w.pts.length > 1 && w.pts.some((p) => p.join() !== w.pts[0].join())));
+});
+
+test('the parts list switches between devices and symbols with the workspace, or by its own tabs', () => {
+  const on = () => document.querySelectorAll('#parts-tabs button').filter((b) => b.getAttribute('aria-selected') === 'true').map((b) => b.dataset.cmd).join();
+  start(); assert.equal(on(), 'parts:sym');
+  app.cmd('parts:dev'); assert.equal(on(), 'parts:dev');
+  add('led'); assert.equal(on(), 'parts:dev', 'the choice stays while the same tab is open');
+  app.cmd('view:bb'); app.cmd('view:sch'); assert.equal(on(), 'parts:sym');
+  app.cmd('view:bb'); assert.equal(on(), 'parts:dev');
+  app.cmd('parts:sym'); assert.equal(S.on, false, 'only the list changes');
+  app.cmd('parts:dev');
+});
+
+test('every part in the list has a symbol (all but breadboards and notes)', () => {
   const without = new Set(document.querySelectorAll('#palette .tile').filter((t) => !t.querySelector('.tile-sym')).map((t) => t.dataset.type));
   const expected = Object.keys(WB.PARTS).filter((t) => WB.PARTS[t].holes || WB.PARTS[t].annotation || !WB.PARTS[t].pins(WB.PARTS[t].defaults).length);
   assert.deepEqual([...without].sort(), expected.sort());
@@ -115,16 +144,121 @@ test('a copy gets its own place, wires and all, and is not joined to the origina
   assert.equal(nets().length, n + 1);
 });
 
+test('a picture of the breadboard shows the connections made in the schematic, from either tab', () => {
+  circuit();
+  const dashed = () => (S.ratMarkup().match(/<path /g) || []).length;
+  assert.equal(dashed(), 4);
+  assert.match(S.ratMarkup(), /stroke="#e8590c".*stroke-dasharray=/, 'drawn without the page\'s stylesheet');
+  app.cmd('view:bb');
+  assert.equal(dashed(), 0, 'there they are jumper wires');
+});
+
+// the connections between part pins (not breadboard holes) without the schematic
+const onBoard = () => {
+  const real = new Set(P().parts.filter((p) => !WB.PARTS[p.type].holes).map((p) => p.id));
+  return WB.Circuit.build(P(), { noSchematic: true, noPcb: true }).nets.map((g) => g.filter((k) => real.has(k.split(':')[0])).sort().join()).filter((s) => s.includes(',')).sort();
+};
+
+test('opening the Breadboard tab draws the connections of the schematic as right-angle jumper wires', () => {
+  circuit();
+  const undo = app.undoStack.length;
+  app.cmd('view:bb');
+  assert.equal(P().wires.length, 4);
+  assert.equal(P().wires.filter((w) => WB.Router.slanted(app, w)).length, 0);
+  assert.equal(app.undoStack.length, undo, 'not a step to undo');
+  app.cmd('view:sch'); app.cmd('view:bb');
+  assert.equal(P().wires.length, 4, 'once');
+});
+
+test('such a wire goes with its connection in the schematic, and comes back with undo', () => {
+  const { l } = circuit();
+  const lk = () => { const t = WB.Circuit.build(P()); return t.nets[t.nodeOf.get(l.id + ':K')].length; };
+  app.cmd('view:bb'); app.cmd('view:sch');
+  const n = lk(), at = pin(l, 'K').join();
+  S.sel = { kind: 'wire', id: P().schWires.find((w) => w.pts[0].join() === at || w.pts[w.pts.length - 1].join() === at).id };
+  app.deleteSelection();
+  assert.equal(P().wires.length, 3);
+  assert.equal(lk(), 1, 'the LED is off the battery');
+  app.undo();
+  assert.equal(P().wires.length, 4);
+  assert.equal(lk(), n);
+});
+
+test('deleted on the breadboard, it stays connected (dashed); re-plugged there, it is an ordinary wire', () => {
+  const { b, l } = circuit();
+  app.cmd('view:bb');
+  const w = P().wires.find((x) => [x.a, x.b].some((e) => e.part === l.id && e.pin === 'K'));
+  app.selection = new Set([w.id]); app.deleteSelection();
+  assert.equal(P().wires.length, 3);
+  assert.equal(S.bbRatLines().length, 1);
+  app.undo();
+  const v = P().wires.find((x) => x.id === w.id), e = v.a.part === l.id ? 'a' : 'b';
+  app.mutate(() => { v[e] = { part: b.id, pin: '+' }; }); // a mistake of the user's: it must survive
+  app.cmd('view:sch');
+  assert.equal(P().wires.find((x) => x.id === w.id).sch, undefined);
+  app.selection = new Set([l.id]); app.cmd('rotate');
+  assert.ok(P().wires.some((x) => x.id === w.id));
+});
+
+test('parts plugged into a breadboard are wired through free holes, all as before', () => {
+  for (const name of ['UNO R3 · Traffic light', 'Running light']) {
+    start(WB.EXAMPLES.find((e) => e.name.includes(name)).build());
+    const before = onBoard();
+    P().wires = []; app.changed();
+    assert.notDeepEqual(onBoard(), before);
+    app.cmd('view:bb');
+    assert.deepEqual(onBoard(), before, name);
+    const ends = P().wires.flatMap((w) => [w.a, w.b]).filter((e) => WB.PARTS[app.part(e.part).type].holes).map((e) => e.part + ':' + e.pin);
+    assert.equal(new Set(ends).size, ends.length, 'one wire per hole');
+    const legs = new Set(P().parts.filter((p) => !WB.PARTS[p.type].holes).flatMap((p) => WB.worldPins(p).map((q) => Math.round(q.x) + ',' + Math.round(q.y))));
+    for (const k of ends) { const [id, h] = k.split(':'), q = WB.worldPin(app.part(id), h); assert.ok(!legs.has(Math.round(q.x) + ',' + Math.round(q.y)), 'not in a hole with a leg'); }
+  }
+});
+
+test('the tab can be opened while the circuit runs', async () => {
+  const { s, l } = circuit();
+  app.startSim();
+  await advance(3000, () => app.results);
+  S.operate(s, { clientX: 0, clientY: 0, preventDefault() {} });
+  await advance(500);
+  const lit = () => (app.results.vis[l.id] || {}).b || 0, was = lit();
+  assert.ok(was > 0.3);
+  app.cmd('view:bb');
+  assert.equal(P().wires.length, 4);
+  await advance(300);
+  assert.ok(app.sim && Math.abs(lit() - was) < 0.01);
+  app.editor.onUp({ clientX: 0, clientY: 0 });
+  app.stopSim();
+});
+
+test('a burned out LED is crossed out on its symbol', async () => {
+  const { s, r } = circuit();
+  const crossed = () => { S.render(); return S.root.querySelector('.sch-parts').innerHTML.includes('sch-burnt'); };
+  r.props.ohms = 10;
+  app.startSim();
+  await advance(3000, () => app.results);
+  await advance(300);
+  assert.equal(crossed(), false);
+  S.operate(s, { clientX: 0, clientY: 0, preventDefault() {} });
+  await advance(500);
+  assert.equal(crossed(), true);
+  app.editor.onUp({ clientX: 0, clientY: 0 });
+  app.stopSim();
+  assert.equal(crossed(), false, 'a new run starts with a good LED');
+});
+
 test('a saved schematic opens as it was', () => {
   const { r } = circuit();
   app.selection = new Set([r.id]);
   app.cmd('rotate');
   const before = { nets: nets(), sch: P().parts.map((p) => p.sch), wires: WB.clone(P().schWires) };
+  app.cmd('view:bb'); // draws the jumper wires
   const text = app.projectFileText();
   start();
   assert.equal(P().parts.length, 0);
   app.loadProject(JSON.parse(text), true);
   assert.deepEqual({ nets: nets(), sch: P().parts.map((p) => p.sch), wires: P().schWires }, before);
+  assert.equal(P().wires.filter((w) => w.sch).length, 4);
   assert.deepEqual(app.unreadable(JSON.parse(text)), [], 'nothing in the file is unknown to this version');
 });
 

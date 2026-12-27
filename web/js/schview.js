@@ -37,6 +37,9 @@
   // does not connect to it, as in KiCad)
   const atVertex = (w, p) => w.pts.some((q) => q[0] === p[0] && q[1] === p[1]);
 
+  // can the schematic connect anything? Two pins placed on each other do so without any wire
+  const hasJoints = (P) => !!((P.schWires || []).length || (P.schSyms || []).length || P.parts.some((p) => p.sch));
+
   // Groups of connected terminals (pin keys and 'GND0') made by the schematic's wires and
   // ground symbols. Used by circuit.js (the simulation) and for the ratsnest.
   function groups(project) {
@@ -104,7 +107,7 @@
   // ---------------------------------------------------------------- the view
   const S = (WB.SchView = {
     app: null, on: false, view: { x: 40, y: 40, z: 1 }, sel: null, mode: null, hover: null,
-    groups,
+    groups, hasJoints,
     init(app) {
       this.app = app;
       const wrap = document.createElement('div');
@@ -127,7 +130,7 @@
       this.bind();
     },
     show(on) {
-      const app = this.app;
+      const app = this.app, was = this.on;
       this.on = on;
       document.getElementById('canvas').style.display = on ? 'none' : '';
       const zb = document.getElementById('zoombar'); if (zb) zb.style.display = '';
@@ -137,12 +140,17 @@
       app.closePropDialog();
       this.markTab();
       if (!on) {
+        if (was) {
+          const n = this.autoWire();
+          if (n) { app.topo = null; app.saveLocal(); app.updateModified(); app.toast(n === 1 ? 'Added 1 wire for a connection from the Schematic tab' : `Added ${n} wires for the connections from the Schematic tab`); }
+        }
         app.editor.render(); app.editor.applyView(); this.renderBB();
         // parts added in another tab may be out of sight there
         if (this.newOnBB && !(WB.PcbView && WB.PcbView.on)) { this.newOnBB = false; app.editor.fit(); }
         return;
       }
       app.selection = new Set([...app.selection].filter((id) => app.part(id))); // no jumper wires here
+      this.adoptWires();
       app.refreshInspector();
       const need = app.project.parts.filter((p) => !p.sch && WB.Schematic.symbol(p));
       if (need.length && need.length === app.project.parts.filter((p) => WB.Schematic.symbol(p)).length && !(app.project.schWires || []).length) {
@@ -152,10 +160,16 @@
       this.render();
       if (need.length) this.fit();
     },
+    // circuit warnings stay below a view's buttons, also when those wrap to more rows
+    keepClear(tools) {
+      if (!tools || typeof ResizeObserver === 'undefined') return;
+      new ResizeObserver(() => { if (tools.offsetHeight) document.getElementById('stage').style.setProperty('--tools-end', 34 + tools.offsetTop + tools.offsetHeight + 'px'); }).observe(tools);
+    },
     // the tab of the view that is open
     markTab() {
       const v = WB.PcbView && WB.PcbView.on ? 'pcb' : this.on ? 'sch' : 'bb';
       document.querySelectorAll('#view-switch button').forEach((b) => { const on = b.dataset.cmd === 'view:' + v; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+      if (v !== this.tab) { this.tab = v; this.app.showParts(v === 'sch' ? 'sym' : 'dev'); }
       document.body.classList.toggle('view-sch', v === 'sch');
       document.body.classList.toggle('view-pcb', v === 'pcb');
     },
@@ -233,6 +247,8 @@
     // the middle of one that moved). before: groups() from before; draws what is missing now.
     keepJoined(was) {
       const before = was.groups, P = this.app.project, piece = new Map(), pos = new Map();
+      // a wire whose two ends came together has no length left: what it joined is joined again below
+      P.schWires = (P.schWires || []).filter((w) => w.pts.some((q) => q[0] !== w.pts[0][0] || q[1] !== w.pts[0][1]));
       groups(P).forEach((g, i) => g.forEach((k) => piece.set(k, i)));
       for (const p of P.parts) for (const q of symPins(p)) pos.set(q.key, [q.x, q.y]);
       const id = (k) => (piece.has(k) ? piece.get(k) : k);
@@ -336,7 +352,10 @@
         const v = R && R.vis && R.vis[p.id];
         const lc = p.type === 'led' && WB.LEDC[p.props.color] ? WB.LEDC[p.props.color].on : '#ff3b30';
         const glow = v && (v.b > 0.05 || (p.type === 'logicout' && v.on)) ? `<circle cx="${(sym.box[0] + sym.box[2]) / 2}" cy="${(sym.box[1] + sym.box[3]) / 2}" r="${Math.max(14, (sym.box[2] - sym.box[0]) / 3)}" fill="${lc}" opacity="${0.15 + 0.25 * Math.min(1, v.b || 1)}" stroke="${lc}" stroke-opacity=".6"/>` : '';
-        h += `<g class="sch-part${sel ? ' sel' : ''}" data-id="${esc(p.id)}" transform="translate(${p.sch.x},${p.sch.y}) rotate(${rot})">${glow}<rect class="sch-hit" x="${sym.box[0]}" y="${sym.box[1]}" width="${sym.box[2] - sym.box[0]}" height="${sym.box[3] - sym.box[1]}" fill="transparent"/>${pressed}${rot ? sym.body : sym.svg}</g>${this.labels(p, sym, rot)}${this.reading(p, v)}`;
+        // burned out: a red cross over the symbol until the run ends
+        const [bx, by] = [(sym.bodyBox[0] + sym.bodyBox[2]) / 2, (sym.bodyBox[1] + sym.bodyBox[3]) / 2];
+        const burnt = v && v.burnt ? `<path class="sch-burnt" d="M${bx - 13},${by - 13} l26,26 m0,-26 l-26,26" stroke="#d92d20" stroke-width="3" stroke-linecap="round" fill="none" pointer-events="none"/>` : '';
+        h += `<g class="sch-part${sel ? ' sel' : ''}" data-id="${esc(p.id)}" transform="translate(${p.sch.x},${p.sch.y}) rotate(${rot})">${glow}<rect class="sch-hit" x="${sym.box[0]}" y="${sym.box[1]}" width="${sym.box[2] - sym.box[0]}" height="${sym.box[3] - sym.box[1]}" fill="transparent"/>${pressed}${rot ? sym.body : sym.svg}${burnt}</g>${this.labels(p, sym, rot)}${this.reading(p, v)}`;
       }
       q('.sch-parts').innerHTML = h;
       // wires
@@ -569,6 +588,7 @@
         this.menuAt = at;
       });
       window.addEventListener('pointerup', () => { if (this.on && app.sim) this.render(); });
+      this.keepClear(this.wrap.querySelector('.sch-tools'));
       this.wrap.querySelector('.sch-tools').addEventListener('click', (e) => {
         const b = e.target.closest('[data-sch]');
         if (b) this.tool(b.dataset.sch);
@@ -788,17 +808,84 @@
     // Connections made only in the schematic, drawn on the breadboard as dashed lines.
     bbRatLines() {
       const app = this.app, P = app.project;
-      if (!(P.schWires || []).length && !(P.schSyms || []).length) return [];
+      if (!hasJoints(P)) return [];
       const full = app.getTopo(), bb = WB.Circuit.build(P, { noSchematic: true, noPcb: true });
       const pos = new Map();
       for (const p of P.parts) { const def = PARTS[p.type]; if (!def || def.holes) continue; for (const q of WB.worldPins(p)) pos.set(p.id + ':' + q.id, [q.x, q.y]); }
       return ratsnest(full.nets, (k) => 'n' + bb.nodeOf.get(k), (k) => pos.get(k) || null);
     },
+    // Jumper wires for those connections (when the Breadboard tab opens): right-angle routes round
+    // the parts, from pins or, for a plugged-in leg, from a free hole of its row. They are marked
+    // w.sch: they follow the schematic (pruneWires) until the user re-plugs them (adoptWires).
+    // It joins nothing that isn't joined already, so it is safe while the simulation runs.
+    // Returns the number of wires added.
+    autoWire() {
+      const app = this.app, P = app.project;
+      if (!hasJoints(P)) return 0;
+      const full = WB.Circuit.build(P, { noPcb: true }), bb = WB.Circuit.build(P, { noSchematic: true, noPcb: true });
+      const at = new Map(), holes = new Set(), boxes = [], xy = (q) => Math.round(q.x) + ',' + Math.round(q.y);
+      for (const p of P.parts) {
+        const def = PARTS[p.type];
+        if (!def || def.annotation) continue;
+        for (const q of WB.worldPins(p)) { at.set(p.id + ':' + q.id, { x: q.x, y: q.y, kind: q.kind, hidden: q.hidden, hole: !!def.holes, part: p.id, pin: q.id }); if (def.holes) holes.add(xy(q)); }
+        if (!def.holes) boxes.push(WB.worldBBox(p));
+      }
+      const used = new Map(), use = (k) => used.set(k, (used.get(k) || 0) + 1);
+      for (const w of P.wires) { use(w.a.part + ':' + w.a.pin); use(w.b.part + ':' + w.b.pin); }
+      const covered = (q) => boxes.some((b) => q.x > b.x && q.x < b.x + b.w && q.y > b.y && q.y < b.y + b.h);
+      // where a wire can start, with what speaks against it (px of detour)
+      const ends = (keys) => {
+        const all = keys.filter((k) => at.has(k));
+        const good = all.filter((k) => { const q = at.get(k); return !q.hidden && (q.hole ? !bb.occupied.has(k) : !holes.has(xy(q))); });
+        return (good.length ? good : all.filter((k) => !at.get(k).hole)).map((k) => { const q = at.get(k); return { k, q, cost: q.hole && covered(q) ? 200 : 0 }; });
+      };
+      const cost = (e) => e.cost + (used.get(e.k) || 0) * (e.q.hole ? 1000 : 40);
+      const palette = WB.WIRE_COLORS.slice(2, 7), fresh = [];
+      full.nets.forEach((keys, net) => {
+        const pieces = new Map();
+        for (const k of keys) { const id = bb.nodeOf.get(k); if (!pieces.has(id)) pieces.set(id, []); pieces.get(id).push(k); }
+        if (pieces.size < 2) return;
+        const rest = [...pieces.values()].map(ends).filter((e) => e.length);
+        if (rest.length < 2) return;
+        const kinds = new Set(keys.map((k) => at.has(k) && at.get(k).kind));
+        const color = net === 0 || kinds.has('gnd') ? '#1f1f1f' : kinds.has('pwr') ? '#d62828' : palette[(P.wires.length + fresh.length) % palette.length];
+        const tree = rest.shift();
+        while (rest.length) {
+          let best = null;
+          for (let i = 0; i < rest.length; i++) for (const a of rest[i]) for (const b of tree) {
+            const c = Math.abs(a.q.x - b.q.x) + Math.abs(a.q.y - b.q.y) + cost(a) + cost(b);
+            if (!best || c < best.c) best = { c, i, a, b };
+          }
+          use(best.a.k); use(best.b.k);
+          fresh.push({ id: WB.uid('w'), a: { part: best.b.q.part, pin: best.b.q.pin }, b: { part: best.a.q.part, pin: best.a.q.pin }, pts: [], color, auto: true, sch: true });
+          tree.push(...rest.splice(best.i, 1)[0]);
+        }
+      });
+      if (!fresh.length) return 0;
+      P.wires.push(...fresh);
+      WB.Router.routeMany(app, fresh);
+      for (const w of fresh) if (!w.pts.length && WB.Router.slanted(app, w)) w.pts = WB.orthoPath(app.editor.pinPos(w.a), [], app.editor.pinPos(w.b)); // no way round the parts
+      return fresh.length;
+    },
+    // The autoWire wires that connect something the rest of the circuit doesn't
+    needed() {
+      const P = this.app.project;
+      if (!P.wires.some((w) => w.sch)) return [];
+      const { nodeOf } = WB.Circuit.build(P, { noAuto: true });
+      return P.wires.filter((w) => w.sch && nodeOf.get(w.a.part + ':' + w.a.pin) !== nodeOf.get(w.b.part + ':' + w.b.pin));
+    },
+    // After a change in the schematic: such a wire has lost its connection there, so it goes too
+    pruneWires() { const gone = new Set(this.needed()); if (gone.size) this.app.project.wires = this.app.project.wires.filter((w) => !gone.has(w)); },
+    // Before the schematic is edited: such a wire was re-plugged on the breadboard, so it is the user's now
+    adoptWires() { for (const w of this.needed()) delete w.sch; },
     renderBB() {
       const layer = document.getElementById('layer-rats');
       if (!layer) return;
-      const lines = this.app && !this.on ? this.bbRatLines() : [];
-      layer.innerHTML = lines.map(([a, b]) => `<path d="M${a[0]},${a[1]} L${b[0]},${b[1]}"/>`).join('');
+      layer.innerHTML = this.app && !this.on ? this.ratMarkup() : '';
+    },
+    // styled here, not in the stylesheet: exported pictures and prints don't have that
+    ratMarkup() {
+      return this.bbRatLines().map(([a, b]) => `<path d="M${a[0]},${a[1]} L${b[0]},${b[1]}" fill="none" stroke="#e8590c" stroke-width="1.4" stroke-dasharray="5 4"/>`).join('');
     },
   });
 })(window.WB);

@@ -835,17 +835,22 @@ body:not(.is-desktop) .desktop-only { display: none; }
 #stage #canvas { position: absolute; top: 34px; height: calc(100% - 34px); }
 #stage #warnings { top: 44px; }
 #sch-wrap { position: absolute; inset: 34px 0 0; }
-body.view-sch #warnings { top: 84px; }
+body.view-sch #stage #warnings { top: calc(var(--tools-end, 76px) + 8px); }
 body.view-sch #hint, body.view-sch #btn-canvas-theme, body.view-sch [data-cmd="tidy"], body.view-sch #ctx-menu [data-ctx="tidyAll"], body.view-sch #ctx-menu > hr { display: none; }
 
-/* parts list: the picture of each part and its schematic symbol, side by side; the open tab's one is larger */
-.tile-figs { display: flex; align-items: center; width: 100%; height: 52px; gap: 4px; }
-.tile-figs svg { flex: 1.3 1 0; min-width: 0; height: 100%; }
+/* parts list: Devices / Symbols tabs (app.showParts); each shows one picture per part */
+#parts-tabs { flex: none; display: flex; gap: 2px; margin: 6px 8px 0; padding: 2px; border: 1px solid var(--border); border-radius: 8px; }
+#parts-tabs button { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); white-space: nowrap; }
+#parts-tabs button:hover { color: var(--text); background: var(--hover); }
+#parts-tabs button.on { color: var(--active-fg); font-weight: 600; background: var(--active-bg); }
+body.hide-parts #parts-tabs { display: none; }
+.tile-figs { width: 100%; height: 52px; }
+.tile-figs svg { display: block; width: 100%; height: 100%; }
+.tile-figs .tile-sym { background: #fff; border-radius: 4px; }
 .tile-figs .tile-sym.line path, .tile-figs .tile-sym.line circle { stroke-width: 1.8px; }
-.tile-figs .tile-sym { flex-grow: 1; height: 80%; background: #fff; border-radius: 4px; }
-body.view-sch .tile-figs .tile-sym { order: -1; flex-grow: 1.6; height: 100%; }
-body.view-sch .tile-figs svg:not(.tile-sym) { flex-grow: 1; height: 80%; }
-body.view-sch .tile.no-sym, body.view-sch .cat.no-sym { display: none; }
+body:not(.parts-sym) .tile-sym, body.parts-sym .tile:not(.no-sym) .tile-figs svg:not(.tile-sym) { display: none; }
+/* parts without a symbol (breadboards, notes) are not listed there, but a search still finds them */
+body.parts-sym #palette:not(.searching) .no-sym { display: none; }
 #sch-wrap[hidden] { display: none; }
 #sch-svg { width: 100%; height: 100%; display: block; cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; font-family: Arial, Helvetica, sans-serif; }
 #sch-svg .sch-part { cursor: move; }
@@ -857,7 +862,7 @@ body.view-sch .tile.no-sym, body.view-sch .cat.no-sym { display: none; }
 #sch-wrap .sch-tip { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: #c2410c; background: rgba(255, 255, 255, .9); padding: 2px 6px; border-radius: 4px; }
 #sch-wrap .sch-tip:empty { display: none; }
 #sch-wrap .sch-tip.info { color: #4b5563; right: 220px; }
-#layer-rats path { stroke: #e8590c; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; pointer-events: none; }
+#layer-rats path { pointer-events: none; }
 
 body.is-desktop .web-only { display: none; }
 #btn-web { white-space: nowrap; }
