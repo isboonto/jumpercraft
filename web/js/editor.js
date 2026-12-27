@@ -372,7 +372,7 @@
         if (wire && a === 'color') { const c = b.getAttribute('data-color'); this.app.mutate(() => { wire.color = c; }); return; }
         if (a === 'copy') this.app.copySelection(false);
         else if (a === 'cut') this.app.copySelection(true);
-        else if (a === 'paste') { this.mouseWorld = this.menuWorld; this.mouseInside = true; this.app.paste(); }
+        else if (a === 'paste') { if (WB.SchView.on) WB.SchView.mouse = WB.SchView.menuAt; this.mouseWorld = this.menuWorld; this.mouseInside = true; this.app.paste(); }
         else if (a === 'duplicate') this.app.duplicateSelection();
         else if (a === 'rotate') this.app.rotateSelection(90);
         else if (a === 'rotateBack') this.app.rotateSelection(-90);
@@ -402,7 +402,7 @@
       stage.addEventListener('drop', (e) => {
         e.preventDefault();
         const type = e.dataTransfer.getData('text/x-wb-part') || e.dataTransfer.getData('text/plain');
-        if (PARTS[type]) this.app.addPart(type, this.toWorld(e));
+        if (PARTS[type]) this.app.addPart(type, WB.SchView.on ? WB.SchView.world(e) : this.toWorld(e));
       });
     }
 

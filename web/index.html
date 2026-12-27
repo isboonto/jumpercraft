@@ -137,7 +137,6 @@
     <div class="tb-spacer"></div>
     <button data-cmd="toggleLeft" id="btn-left" class="toggle active" title="Parts panel: show / hide the parts list and the inspector on the left (Ctrl+Shift+B)">◧<span class="lbl"> Parts</span></button>
     <button data-cmd="togglePanel" id="btn-panel" class="toggle" title="Code panel: show / hide the sketch, console and serial monitor on the right (Ctrl+B)">&lt;/&gt;<span class="lbl"> Code</span></button>
-    <div class="tb-group" id="view-switch" title="Breadboard or schematic view of the same circuit"><button data-cmd="view:bb" class="on">Breadboard</button><button data-cmd="view:sch">Schematic</button><button data-cmd="view:pcb">PCB</button></div>
     <button data-cmd="flow" id="btn-flow" class="toggle" title="Current flow: moving dots show the current in the wires while the simulation runs (from + to −; faster = more current)">⇢<span class="lbl"> Flow</span></button>
     <button data-cmd="mute" id="btn-mute" title="Sound on/off">🔊</button>
     <button data-cmd="recAudio" id="btn-rec" title="Record the sound the circuit plays and save it as a WAV file">⏺</button>
@@ -158,6 +157,11 @@
     </aside>
 
     <section id="stage">
+      <div id="view-switch" role="tablist" aria-label="Views of the same circuit">
+        <button data-cmd="view:bb" role="tab" aria-selected="true" class="on" title="Build the circuit with real parts on a breadboard">Breadboard</button>
+        <button data-cmd="view:sch" role="tab" aria-selected="false" title="Build the same circuit with schematic symbols">Schematic</button>
+        <button data-cmd="view:pcb" role="tab" aria-selected="false" title="Lay out the same circuit as a printed circuit board">PCB</button>
+      </div>
       <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
         <defs id="wbDefs">
           <filter id="wbGlow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3.5"/></filter>

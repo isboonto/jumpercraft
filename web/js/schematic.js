@@ -982,14 +982,14 @@
 
   // The symbol of one part on its own (for the inspector): body, pin stubs and pin numbers, no
   // reference or wires. null for boards and breadboards.
-  function preview(p) {
+  function preview(p, lead) { // lead: length of the pin lines (shorter in the parts list)
     const def = WB.PARTS[p.type];
     if (!def || def.board || def.holes || def.annotation) return null;
     const pins = def.pins(p.props || {});
     const sym = SYMBOLS[p.type] || def.category === 'Logic' || pins.length <= 24 ? symFor(p, def) : null;
     if (!sym) return null;
-    const L = sym.nostub ? 0 : STUB;
-    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - 12, x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
+    const L = sym.nostub ? 0 : lead || STUB;
+    let s = sym.body, x0 = (sym.x0 || 0) - 2, y0 = (sym.y0 || 0) - (lead ? 2 : 12), x1 = (sym.x0 || 0) + sym.w + 2, y1 = (sym.y0 || 0) + sym.h + 2;
     for (const pin of sym.pins) {
       const [dx, dy] = DIRV[pin.dir], ex = pin.x + dx * L, ey = pin.y + dy * L;
       if (L) s += `<path d="M${pin.x},${pin.y} L${ex},${ey}" ${LINE}/>`;
@@ -998,6 +998,24 @@
     }
     const m = 4;
     return `<svg viewBox="${x0 - m} ${y0 - m} ${x1 - x0 + 2 * m} ${y1 - y0 + 2 * m}" preserveAspectRatio="xMidYMid meet" font-family="Arial, Helvetica, sans-serif">${s}</svg>`;
+  }
+
+  // The symbol for the parts list: as in the inspector; a board (or a part with many pins) as the
+  // plain outline with its pins, since the names would be too small to read. null: no symbol.
+  function tile(p) {
+    const def = WB.PARTS[p.type];
+    if (!symbol(p)) return null; // no pins: nothing to place in a schematic
+    let svg = preview(p, 5), big = false;
+    if (!svg) {
+      const sym = symbol(p);
+      if (!sym) return null;
+      big = true;
+      const [x0, y0, x1, y1] = sym.box, w = x1 - x0, h = y1 - y0, n = Math.min(8, Math.ceil(def.pins(p.props || {}).length / 2)), L = Math.max(3, w / 60);
+      let s = '';
+      for (let i = 0; i < n; i++) { const y = y0 + h * (0.12 + (0.76 * i) / Math.max(1, n - 1)); s += `<path d="M${x0},${y} H${x0 + w * 0.16} M${x1},${y} H${x1 - w * 0.16}" stroke="#000" stroke-width="${L}"/>`; }
+      svg = `<svg viewBox="${x0 - L} ${y0 - L} ${w + 2 * L} ${h + 2 * L}" preserveAspectRatio="xMidYMid meet"><rect x="${x0 + w * 0.16}" y="${y0}" width="${w * 0.68}" height="${h}" rx="${L * 2}" fill="#fff" stroke="#000" stroke-width="${L}"/>${s}<text x="${(x0 + x1) / 2}" y="${(y0 + y1) / 2}" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="${w * 0.2}" text-anchor="middle" dominant-baseline="central">${WB.esc(def.prefix)}</text></svg>`;
+    }
+    return svg.replace('<svg ', `<svg class="tile-sym${big ? '' : ' line'}" `);
   }
 
   // ------------------------------------------------------------------ schematic view (2.x)
@@ -1025,10 +1043,11 @@
     const ref = p.name || '', val = def.board ? def.label : def.summary ? def.summary(p) : def.label;
     const v = String(val).length > 34 ? String(val).slice(0, 33) + '…' : String(val);
     const cx = (sym.x0 || 0) + sym.w / 2;
+    const body = s, bodyBox = [x0, y0, x1, y1]; // without the names: a turned symbol gets them upright
     if (sym.text === 'box') { s += T(cx, (sym.y0 || 0) - 8, ref, { anchor: 'middle', bold: true }) + T(cx, (sym.y0 || 0) + sym.h + 14, v, { fs: 9, anchor: 'middle' }); y0 = Math.min(y0, (sym.y0 || 0) - 20); y1 = Math.max(y1, (sym.y0 || 0) + sym.h + 18); }
     else if (sym.text === 'right') { const tx = x1 + 6, ty = (sym.y0 || 0) + sym.h / 2; s += T(tx, ty - 2, ref, { bold: true }) + T(tx, ty + 11, v, { fs: 9 }); x1 = Math.max(x1, tx + Math.max(tw(ref), tw(v, 9))); }
     else { const ty = Math.min(y0, (sym.y0 || 0) - 4) - 4; s += T(cx, ty - 12, ref, { anchor: 'middle', bold: true }) + T(cx, ty, v, { fs: 9, anchor: 'middle' }); y0 = ty - 24; }
-    const out = { svg: s, pins, box: [x0, y0, x1, y1] };
+    const out = { svg: s, pins, box: [x0, y0, x1, y1], body, bodyBox, ref, val: v };
     if (symCache.size > 400) symCache.clear();
     symCache.set(key, out);
     return out;
@@ -1098,5 +1117,5 @@
     return { pos, wires: split, gnds };
   }
 
-  WB.Schematic = { build, SYMBOLS, analyse, preview, symbol, autoLayout };
+  WB.Schematic = { build, SYMBOLS, analyse, preview, tile, text: T, symbol, autoLayout };
 })(window.WB);

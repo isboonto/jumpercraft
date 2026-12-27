@@ -474,17 +474,12 @@
       const props = WB.clone(def.defaults), model = WB.typeFor(def, text === undefined ? $('#part-search').value : text);
       if (model !== undefined) props.model = model;
       const [bx, by, bw, bh] = def.bbox(props);
-      if (!at && WB.SchView && WB.SchView.on) {
-        // added in the schematic view: on the (hidden) breadboard, a free place to the right of
-        // everything, so its legs don't land on another part's and connect by accident
-        let x1 = 0, y0 = Infinity;
-        for (const p of this.project.parts) {
-          const d = PARTS[p.type];
-          if (!d) continue;
-          const [px, py, pw] = d.bbox(p.props || {});
-          x1 = Math.max(x1, p.x + px + pw); y0 = Math.min(y0, p.y + py);
-        }
-        at = { x: x1 + 60 + bw / 2, y: (Number.isFinite(y0) ? y0 : 100) + bh / 2 };
+      const inSch = WB.SchView.on, schAt = inSch ? at : null;
+      if (inSch || WB.PcbView.on) {
+        // added in the schematic or PCB view: on the (hidden) breadboard, a free place to the right
+        // of everything, so its legs don't land on another part's and connect by accident
+        const f = this.rightOfAll();
+        at = { x: f.x + bw / 2, y: f.y + bh / 2 };
       }
       let inView = true;
       if (!at) {
@@ -493,9 +488,24 @@
         inView = free.inView;
       }
       const part = { id: WB.uid(def.prefix.toLowerCase()), type, x: WB.snap(at.x - bx - bw / 2), y: WB.snap(at.y - by - bh / 2), rot: 0, props, name: this.nextName(def.prefix) };
+      if (inSch) {
+        part.sch = WB.SchView.placeFor(part, schAt);
+        if (!part.sch) { delete part.sch; this.toast(`${def.label} has no schematic symbol: it is on the Breadboard tab.`); }
+      }
       this.mutate(() => { this.project.parts.push(part); this.selection = new Set([part.id]); });
       if (!inView) this.editor.fit(); // the free place was outside the view
       if (this.narrow()) this.setLeftPanel(false, true); // phones: show the new part instead of the parts list
+    }
+    // The top left corner of a free place on the breadboard, to the right of everything
+    rightOfAll() {
+      WB.SchView.newOnBB = true; // see SchView.show: fitted into view when the Breadboard tab opens
+      let x = 0, y = Infinity;
+      for (const p of this.project.parts) {
+        if (!PARTS[p.type]) continue;
+        const b = WB.worldBBox(p);
+        x = Math.max(x, b.x + b.w); y = Math.min(y, b.y);
+      }
+      return { x: x + 60, y: Number.isFinite(y) ? y : 100 };
     }
     // Where a part of this size goes when no place was chosen (double-click in the parts list): the
     // spot nearest to the middle of the view that covers no other part, in view if there is one.
@@ -533,7 +543,7 @@
       this.addPart('note');
       if (this.project.parts.length === before) return; // locked (simulation running)
       const p = this.project.parts[this.project.parts.length - 1];
-      const r = this.editor.svg.getBoundingClientRect();
+      const r = $('#stage').getBoundingClientRect();
       this.openPropDialog(p.id, r.left + r.width / 2 + 120, r.top + r.height / 2 - 60);
       const ta = $('#prop-dialog textarea');
       if (ta) { ta.focus(); ta.select(); }
@@ -550,15 +560,18 @@
     }
     deleteSelection() {
       if (this.editor.drawing) { this.editor.cancelDraw(); return; } // Delete while drawing a wire: only drop that wire
+      if (WB.SchView.on && WB.SchView.sel) return WB.SchView.del(); // a schematic wire or ground symbol
       if (!this.selection.size) return;
       this.mutate(() => {
-        const ids = this.selection;
+        const ids = this.selection, tidy = WB.SchView.beforeDelete(ids);
         this.project.parts = this.project.parts.filter((p) => !ids.has(p.id));
         this.project.wires = this.project.wires.filter((w) => !ids.has(w.id) && !ids.has(w.a.part) && !ids.has(w.b.part));
+        tidy();
         this.selection = new Set();
       });
     }
     rotateSelection(dir) {
+      if (WB.SchView.on) return WB.SchView.rotate(dir || 90);
       const parts = [...this.selection].map((id) => this.part(id)).filter(Boolean);
       if (!parts.length) return;
       this.mutate(() => {
@@ -585,7 +598,7 @@
       if (!parts.length) { this.toast('Select one or more parts to copy.'); return false; }
       const ids = new Set(parts.map((p) => p.id));
       const wires = this.project.wires.filter((w) => ids.has(w.a.part) && ids.has(w.b.part));
-      this.clipboard = { parts: WB.clone(parts), wires: WB.clone(wires), pastes: 0 };
+      this.clipboard = { parts: WB.clone(parts), wires: WB.clone(wires), sch: WB.SchView.inside(ids), pastes: 0 };
       if (cut) { this.deleteSelection(); this.toast(`Cut ${parts.length} part${parts.length > 1 ? 's' : ''}`); }
       else this.toast(`Copied ${parts.length} part${parts.length > 1 ? 's' : ''} — Ctrl+V to paste`);
       return true;
@@ -603,8 +616,9 @@
       const boxes = parts.map((p) => WB.worldBBox(p));
       const x0 = Math.min(...boxes.map((b) => b.x)), y0 = Math.min(...boxes.map((b) => b.y));
       let dx, dy;
-      const m = this.editor.mouseWorld;
-      if (m && this.editor.mouseInside) { dx = WB.snap(m.x - x0); dy = WB.snap(m.y - y0); }
+      const m = this.editor.mouseWorld, inSch = WB.SchView.on;
+      if (inSch) { const f = this.rightOfAll(); cb.pastes++; dx = WB.snap(f.x - x0); dy = WB.snap(f.y - y0); }
+      else if (m && this.editor.mouseInside) { dx = WB.snap(m.x - x0); dy = WB.snap(m.y - y0); }
       else { cb.pastes++; dx = dy = 30 * cb.pastes; }
       const map = {};
       for (const p of parts) { map[p.id] = WB.uid(PARTS[p.type].prefix.toLowerCase()); }
@@ -612,8 +626,10 @@
         for (const p of parts) {
           p.id = map[p.id]; p.x += dx; p.y += dy;
           p.name = this.nextName(PARTS[p.type].prefix);
+          delete p.pcb; if (!inSch) delete p.sch; // on top of the original there, it would connect to it
           this.project.parts.push(p);
         }
+        if (inSch) WB.SchView.placeCopies(parts, cb.sch, cb.pastes);
         for (const w of cb.wires) {
           if (!map[w.a.part] || !map[w.b.part]) continue;
           this.project.wires.push({ id: WB.uid('w'), a: { part: map[w.a.part], pin: w.a.pin }, b: { part: map[w.b.part], pin: w.b.pin }, pts: (w.pts || []).map(([x, y]) => [x + dx, y + dy]), color: w.color });
@@ -630,12 +646,17 @@
       if (!parts.length) { this.toast('Select a part to duplicate.'); return false; }
       if (parts.some((p) => PARTS[p.type].board)) { this.toast('Only one microcontroller board per project — boards can\'t be duplicated.'); return false; }
       const map = {};
-      const copies = parts.map((p) => { const c = WB.clone(p); c.id = WB.uid(PARTS[p.type].prefix.toLowerCase()); map[p.id] = c.id; c.x += off; c.y += off; return c; });
+      const inSch = WB.SchView.on;
+      let dx = off, dy = off;
+      if (inSch) { const f = this.rightOfAll(), b = parts.map((p) => WB.worldBBox(p)); dx = WB.snap(f.x - Math.min(...b.map((q) => q.x))); dy = WB.snap(f.y - Math.min(...b.map((q) => q.y))); }
+      const copies = parts.map((p) => { const c = WB.clone(p); c.id = WB.uid(PARTS[p.type].prefix.toLowerCase()); map[p.id] = c.id; c.x += dx; c.y += dy; delete c.pcb; if (!inSch) delete c.sch; return c; });
+      const sch = inSch ? WB.SchView.inside(new Set(parts.map((p) => p.id))) : null;
       this.mutate(() => {
         for (const c of copies) { c.name = this.nextName(PARTS[c.type].prefix); this.project.parts.push(c); }
         for (const w of this.project.wires.slice()) {
           if (map[w.a.part] && map[w.b.part]) this.project.wires.push({ id: WB.uid('w'), a: { part: map[w.a.part], pin: w.a.pin }, b: { part: map[w.b.part], pin: w.b.pin }, pts: (w.pts || []).map(([x, y]) => [x + off, y + off]), color: w.color });
         }
+        if (inSch) WB.SchView.placeCopies(copies, sch, 1, true);
         this.selection = new Set(copies.map((c) => c.id));
       });
       return true;
@@ -648,7 +669,7 @@
       this.selectionChanged();
     }
     clearSelection() { if (!this.selection.size) return; this.selection = new Set(); this.selectionChanged(); }
-    selectionChanged() { this.editor.refreshSelection(); this.editor.renderWires(); this.refreshInspector(); }
+    selectionChanged() { this.editor.refreshSelection(); this.editor.renderWires(); this.refreshInspector(); if (WB.SchView.on) WB.SchView.render(); }
 
     refreshInspector() {
       const el = $('#inspector');
@@ -977,17 +998,22 @@
         const types = cat === 'General' ? WB.GENERAL.filter((t) => PARTS[t]) : Object.keys(PARTS).filter((t) => PARTS[t].category === cat);
         if (!types.length) continue;
         const shut = this.hiddenCats.has(cat);
+        let syms = 0; // a category without a single symbol (breadboards) is hidden in the Schematic tab
         html += `<div class="cat${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"><button class="cat-title" draggable="true" title="Click to hide / show ${WB.esc(cat)} · drag to move it · right-click for more"><span class="chev">${shut ? '▸' : '▾'}</span><span>${WB.esc(cat)}</span><span class="count">${types.length}</span></button><div class="tiles">`;
         for (const t of types) {
           const def = PARTS[t];
           const props = WB.clone(def.defaults);
           const [x, y, w, h] = def.bbox(props);
           const pad = 4;
-          html += `<div class="tile" draggable="true" data-type="${t}" data-kw="${WB.esc(WB.partWords(def))}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
-            <svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}" preserveAspectRatio="xMidYMid meet">${def.render({ id: 'icon', type: t, props }, {})}</svg>
+          let sym = null;
+          try { sym = WB.Schematic.tile({ id: 'icon', type: t, props }); } catch (e) { /* no symbol: the picture only */ }
+          if (sym) syms++;
+          html += `<div class="tile${sym ? '' : ' no-sym'}" draggable="true" data-type="${t}" data-kw="${WB.esc(WB.partWords(def))}" title="${WB.esc(def.label)} — drag onto the canvas, or double-click to add">
+            <div class="tile-figs"><svg viewBox="${x - pad} ${y - pad} ${w + pad * 2} ${h + pad * 2}" preserveAspectRatio="xMidYMid meet">${def.render({ id: 'icon', type: t, props }, {})}</svg>${sym || ''}</div>
             <span>${WB.esc(def.label)}</span></div>`;
         }
         html += '</div></div>';
+        if (!syms) html = html.replace(`<div class="cat${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"`, `<div class="cat no-sym${shut ? ' collapsed' : ''}" data-cat="${WB.esc(cat)}"`);
       }
       pal.innerHTML = html;
       pal.querySelectorAll('.cat-title').forEach((b) => {
@@ -1208,8 +1234,8 @@
       this.qa.list.querySelectorAll('.qa-item').forEach((el, i) => el.classList.toggle('active', i === this.qa.sel));
     }
     quickAddPick(type) {
-      const q = this.qa, r = this.editor.svg.getBoundingClientRect(), v = this.editor.view;
-      const at = { x: (q.at.x - r.left - v.x) / v.s, y: (q.at.y - r.top - v.y) / v.s };
+      const q = this.qa, e = { clientX: q.at.x, clientY: q.at.y };
+      const at = WB.SchView.on ? WB.SchView.world(e) : this.editor.toWorld(e);
       const text = q.inp.value;
       this.closeQuickAdd();
       if (type === 'note') {
@@ -1259,9 +1285,9 @@
       }
       if (e.key === 'Escape' && $('#prop-dialog').classList.contains('open')) { this.closePropDialog(); document.activeElement.blur(); return; }
       if (e.key === 'Enter' && document.activeElement.closest && document.activeElement.closest('#prop-dialog')) { document.activeElement.blur(); return; }
-      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); this.editor.zoom(1.25); return; }
-      if (mod && e.key === '-') { e.preventDefault(); this.editor.zoom(0.8); return; }
-      if (mod && e.key === '0') { e.preventDefault(); this.editor.fit(); return; }
+      if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); this.viewer().zoom(1.25); return; }
+      if (mod && e.key === '-') { e.preventDefault(); this.viewer().zoom(0.8); return; }
+      if (mod && e.key === '0') { e.preventDefault(); this.cmd('fit'); return; }
       if (inField) return;
       // a number colours the selected wires (after wiring, the new wire is selected)
       if (!mod && !e.altKey && /^[0-9]$/.test(e.key) && this.colorWires(+e.key)) { e.preventDefault(); return; }
@@ -1283,19 +1309,20 @@
       else if (mod && k === 'x') { e.preventDefault(); this.copySelection(true); }
       else if (mod && k === 'v') { e.preventDefault(); this.paste(); }
       else if (mod && k === 'd') { e.preventDefault(); this.duplicateSelection(); }
-      else if (mod && k === 'a') { e.preventDefault(); this.selection = new Set(this.project.parts.map((p) => p.id).concat(this.project.wires.map((w) => w.id))); this.selectionChanged(); }
+      else if (mod && k === 'a') { e.preventDefault(); this.selection = new Set(this.project.parts.map((p) => p.id).concat(WB.SchView.on ? [] : this.project.wires.map((w) => w.id))); this.selectionChanged(); }
       else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteSelection(); }
       else if (e.key === 'r' || e.key === 'R') {
         const n = this.undoStack.length;
         this.rotateSelection(e.shiftKey ? -90 : 90);
         this.rotated = this.undoStack.length > n ? { key: e.key, at: performance.now(), undo: this.undoStack.length } : null;
       }
-      else if (e.key === 'f' || e.key === 'F') this.editor.fit();
+      else if (e.key === 'f' || e.key === 'F') this.cmd('fit');
       else if (!mod && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); this.cmd('note'); }
       else if (e.key === 'Escape') { this.editor.hideMenu(); if (this.editor.drawing) this.editor.cancelDraw(); else this.clearSelection(); }
-      else if (e.key === '+' || e.key === '=') this.editor.zoom(1.2);
-      else if (e.key === '-') this.editor.zoom(1 / 1.2);
+      else if (e.key === '+' || e.key === '=') this.viewer().zoom(1.2);
+      else if (e.key === '-') this.viewer().zoom(1 / 1.2);
     }
+    viewer() { return WB.SchView.on ? WB.SchView : this.editor; } // what the zoom buttons act on
     // Number key n: colour the selected wires. False when no wire (or also a part) is selected.
     colorWires(n) {
       const wires = [...this.selection].map((id) => this.wire(id));
@@ -1396,7 +1423,7 @@
         case 'tidy': this.tidyAllWires(); break;
         case 'copy': this.copySelection(false); break;
         case 'paste': this.paste(); break;
-        case 'zoom100': this.editor.setZoom(1); break;
+        case 'zoom100': this.viewer().setZoom(1); break;
         case 'canvasTheme': {
           const dark = !document.body.classList.contains('canvas-dark');
           document.body.classList.toggle('canvas-dark', dark);
@@ -1405,9 +1432,9 @@
           break;
         }
         case 'delete': this.deleteSelection(); break;
-        case 'zoomIn': this.editor.zoom(1.25); break;
-        case 'zoomOut': this.editor.zoom(0.8); break;
-        case 'fit': this.editor.fit(); break;
+        case 'zoomIn': this.viewer().zoom(1.25); break;
+        case 'zoomOut': this.viewer().zoom(0.8); break;
+        case 'fit': (WB.PcbView.on ? WB.PcbView : this.viewer()).fit(); break;
         case 'run': if (this.sim) this.stopSim(); else this.startSim(); break;
         case 'rerun': this.rerun(); break;
         case 'plotCsv': this.savePlotCsv(); break;

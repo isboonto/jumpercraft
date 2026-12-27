@@ -32,7 +32,7 @@
           <label class="pcb-size">Board <input data-pcb="w" type="number" min="10" max="500" step="1"> × <input data-pcb="h" type="number" min="10" max="500" step="1"> mm</label>
           <button data-pcb="fit" title="Fit (F)">Fit</button>
         </div><div class="pcb-tip"></div><div class="pcb-drc" hidden></div>`;
-      document.getElementById('stage').appendChild(wrap);
+      document.getElementById('canvas').after(wrap); // below the zoom bar, messages and dialogs
       this.wrap = wrap;
       this.svg = wrap.querySelector('#pcb-svg');
       this.root = wrap.querySelector('.pcb-root');
@@ -42,7 +42,7 @@
       const app = this.app;
       this.on = on;
       this.wrap.hidden = !on;
-      document.querySelectorAll('#view-switch button').forEach((b) => b.classList.toggle('on', b.dataset.cmd === (on ? 'view:pcb' : WB.SchView.on ? 'view:sch' : 'view:bb')));
+      WB.SchView.markTab();
       if (!on) return;
       document.getElementById('canvas').style.display = 'none';
       const zb = document.getElementById('zoombar'); if (zb) zb.style.display = 'none';

@@ -124,7 +124,7 @@ Your sketch is **translated from Arduino C++ into JavaScript** and runs in the b
 - Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and values truncate and wrap to the size of their type, in calculations as well: `int` is 16-bit on the UNO R3, Nano and Mega (`300 * 200` overflows; write `300L * 200`) and 32-bit on the other boards, and unsigned numbers never go below 0. A constant calculation that overflows gives a warning.
 - Timing runs in real time with millisecond accuracy, not cycle accuracy.
 - On the UNO Q only the microcontroller (STM32) side runs. The Linux/Python side of App Lab isn't simulated, so `Bridge` calls are logged instead.
-- The editor is a breadboard view; the schematic is generated from it as an export (File → Export → Schematic diagram), not edited directly. No PCB view.
+- The Schematic tab (`web/js/schview.js`) edits the same circuit with symbols. A connection made in one tab only shows in the other as a dashed line; it is not drawn there by itself.
 
 **Real ATmega mode** (UNO R3, Nano, Mega 2560 — the menu above the sketch) runs the real compiled firmware instead, on an emulated ATmega328P or ATmega2560 ([avr8js](https://github.com/wokwi/avr8js) by Wokwi, MIT License), so any sketch and library that compiles for the board runs, with C integer behaviour and cycle-accurate timing inside the chip.
 
