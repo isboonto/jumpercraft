@@ -895,6 +895,7 @@
   // V = 10 MΩ input, A = 50 mΩ shunt, Ω = 0.5 V test source through 1 kΩ.
   // V~ / A~ are true-RMS readings of the AC part of the signal (the DC part is removed).
   const METER_MODES = [['V', 'DC voltage (V)'], ['V~', 'AC voltage (V rms)'], ['A', 'DC current (A)'], ['A~', 'AC current (A rms)'], ['Ω', 'Resistance (Ω)']];
+  WB.fmtMeter = fmtMeter; // also on the meter's symbol in the schematic view
   function fmtMeter(mode, x) {
     if (x === null || x === undefined) return '- - - -';
     if (x === 'OL') return 'OL';

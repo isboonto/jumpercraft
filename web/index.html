@@ -35,6 +35,7 @@
   <link rel="preload" href="js/editor.js?v=1.7.0-37644a64" as="script">
   <link rel="preload" href="js/router.js?v=1.7.0-37644a64" as="script">
   <link rel="preload" href="js/schematic.js?v=1.7.0-37644a64" as="script">
+  <link rel="preload" href="js/schview.js?v=1.7.0-37644a64" as="script">
   <link rel="preload" href="js/spice.js?v=1.7.0-37644a64" as="script">
   <link rel="preload" href="js/examples.js?v=1.7.0-37644a64" as="script">
   <link rel="preload" href="js/help.js?v=1.7.0-37644a64" as="script">
@@ -145,6 +146,10 @@
     </aside>
 
     <section id="stage">
+      <div id="view-switch" role="tablist" aria-label="Views of the same circuit">
+        <button data-cmd="view:bb" role="tab" aria-selected="true" class="on" title="Build the circuit with real parts on a breadboard">Breadboard</button>
+        <button data-cmd="view:sch" role="tab" aria-selected="false" title="Build the same circuit with schematic symbols">Schematic</button>
+      </div>
       <svg id="canvas" xmlns="http://www.w3.org/2000/svg">
         <defs id="wbDefs">
           <filter id="wbGlow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3.5"/></filter>
@@ -167,6 +172,7 @@
         <g id="viewport">
           <g id="layer-parts"></g>
           <g id="layer-wires"></g>
+          <g id="layer-rats"></g>
           <g id="layer-over"></g>
         </g>
       </svg>
@@ -321,6 +327,7 @@
   <script src="js/editor.js?v=1.7.0-37644a64"></script>
   <script src="js/router.js?v=1.7.0-37644a64"></script>
   <script src="js/schematic.js?v=1.7.0-37644a64"></script>
+  <script src="js/schview.js?v=1.7.0-37644a64"></script>
   <script src="js/spice.js?v=1.7.0-37644a64"></script>
   <script src="js/examples.js?v=1.7.0-37644a64"></script>
   <script src="js/help.js?v=1.7.0-37644a64"></script>
