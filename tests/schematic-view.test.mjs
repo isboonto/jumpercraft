@@ -305,3 +305,16 @@ test('the pointer is a finger where a click starts or ends a wire', () => {
   app.stopSim();
   assert.equal(S.pointer(onPin), 'on-pin');
 });
+
+test('tapping Space fits the drawing of the tab that is open', () => {
+  circuit();
+  const key = (type) => globalThis.window.dispatchEvent({ type, code: 'Space', key: ' ', repeat: false, preventDefault() {}, stopPropagation() {} });
+  const tap = (moved) => { key('keydown'); if (moved) app.editor.spacePanned = true; key('keyup'); };
+  S.fit(); const fitted = { ...S.view }, bb = { ...app.editor.view };
+  S.view = { z: 3, x: 999, y: -999 };
+  tap(true);
+  assert.deepEqual(S.view, { z: 3, x: 999, y: -999 }, 'Space + drag moved the view: no fit');
+  tap(false);
+  assert.deepEqual(S.view, fitted);
+  assert.deepEqual(app.editor.view, bb, 'the breadboard stays as it was');
+});
