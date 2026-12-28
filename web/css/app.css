@@ -892,6 +892,7 @@ body.parts-sym #palette:not(.searching) .no-sym { display: none; }
 #sch-svg .sch-wire, #sch-svg .sch-rat { cursor: pointer; }
 #sch-svg.wiring, #sch-svg.wiring * { cursor: crosshair; }
 #sch-svg.on-pin, #sch-svg.on-pin * { cursor: pointer; }
+body.space-pan #sch-svg, body.space-pan #sch-svg *, body.space-pan #pcb-svg, body.space-pan #pcb-svg * { cursor: grabbing !important; }
 #sch-wrap .sch-tools { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
 #sch-wrap .sch-tools button { padding: 4px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #c9ced6; background: #fff; color: #1d2330; cursor: pointer; }
 #sch-wrap .sch-tools button:hover { background: #eef2f7; }

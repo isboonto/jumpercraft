@@ -389,12 +389,14 @@
         if (e.repeat || this.space) return;
         this.space = true; this.spacePanned = false;
         svg.classList.add('panning');
+        document.body.classList.add('space-pan'); // for the drawings on the other tabs
       });
       window.addEventListener('keyup', (e) => {
         if (e.code !== 'Space' || !this.space) return;
         this.space = false;
         svg.classList.remove('panning');
-        if (!this.spacePanned && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) this.fit();
+        document.body.classList.remove('space-pan');
+        if (!this.spacePanned && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) this.app.cmd('fit'); // whichever tab is open
       });
       // palette drop
       const stage = document.getElementById('stage');

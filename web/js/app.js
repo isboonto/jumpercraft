@@ -2271,7 +2271,7 @@
     // workspace's new size (it would otherwise be cut off, or sit small in a corner).
     fitAfterResize() {
       cancelAnimationFrame(this._fitRaf);
-      this._fitRaf = requestAnimationFrame(() => requestAnimationFrame(() => { if (this.editor) this.editor.fit(); }));
+      this._fitRaf = requestAnimationFrame(() => requestAnimationFrame(() => { if (!this.editor) return; this.editor.fit(); this.cmd('fit'); })); // the breadboard, and the tab that is open
     }
     saveLayout() {
       const b = document.body.classList;

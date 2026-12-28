@@ -473,7 +473,9 @@
           touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (touches.size === 2) { if (drag && drag.kind === 'move') { this.moveTo(drag, 0, 0); this.render(); } this.root.querySelector('.sch-over').innerHTML = ''; drag = { kind: 'pinch', at: pinch() }; return; }
         }
-        if (e.button === 1 || (e.button === 0 && e.altKey)) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y }; try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine without */ } return; }
+        const space = app.editor.space; // held down: drag to pan
+        if (space) app.editor.spacePanned = true;
+        if (e.button === 1 || (e.button === 0 && (e.altKey || space))) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y }; try { svg.setPointerCapture(e.pointerId); } catch (err) { /* fine without */ } return; }
         if (e.button !== 0) { if (this.mode) { this.cancel(); e.preventDefault(); } return; }
         const h = this.hit(e), locked = app.locked();
         // placing a ground symbol

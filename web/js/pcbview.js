@@ -144,7 +144,9 @@
         this.applyView();
       }, { passive: false });
       svg.addEventListener('pointerdown', (e) => {
-        if (e.button === 1 || (e.button === 0 && e.altKey)) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y }; try { svg.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } return; }
+        const space = app.editor.space; // held down: drag to pan
+        if (space) app.editor.spacePanned = true;
+        if (e.button === 1 || (e.button === 0 && (e.altKey || space))) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: this.view.x, vy: this.view.y }; try { svg.setPointerCapture(e.pointerId); } catch (er) { /* fine */ } return; }
         if (e.button !== 0) { if (this.mode) this.cancel(); return; }
         const h = this.hit(e), locked = app.locked(), P = app.project;
         if (this.mode && this.mode.kind === 'via') {
