@@ -304,11 +304,12 @@ fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     let setup = UPDATE_FILE.lock().unwrap().clone().ok_or("No update has been downloaded.")?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // a small batch file: wait for JumperCraft to close, install, start the new version
+    // (/NS: leave the shortcuts as they are, so a deleted desktop shortcut does not come back)
     let script = setup.with_file_name("install-update.cmd");
     let text = format!(
         "@echo off
 ping -n 3 127.0.0.1 >nul
-\"{}\" /S
+\"{}\" /S /NS
 start \"\" \"{}\"
 ",
         setup.display(),
