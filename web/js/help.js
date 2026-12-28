@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.8.2';
+  WB.VERSION = '1.8.3';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -332,6 +332,7 @@
       <h3 class="about-h">What's new</h3>
       <h3>What's new in 1.8</h3>
       <ul>
+        <li>1.8.3: in the Schematic tab, tap <b>Space</b> to fit the drawing in view, or hold Space and drag to move it. The drawing also fits itself again when you open or close a side panel.</li>
         <li>1.8.2: in the Schematic tab, the mouse pointer turns into a finger when it is close to a pin, where a click starts or ends a wire. While you draw a wire it is a crosshair.</li>
         <li>1.8.1: an update from inside the app (<b>Help → Check for updates…</b>) leaves your shortcuts alone. A desktop shortcut that you deleted no longer comes back. The update to 1.8.1 itself can still add it one last time.</li>
         <li><b>Schematic tab</b>, next to <b>Breadboard</b>: build the circuit with symbols. Drag them in, click pin to pin to wire them, add ground symbols, rotate, copy and undo. Run the circuit there too: press buttons and turn knobs on the symbols.</li>
