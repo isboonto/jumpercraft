@@ -856,6 +856,8 @@ body.parts-sym #palette:not(.searching) .no-sym { display: none; }
 #sch-svg .sch-part { cursor: move; }
 #sch-svg .sch-part.sel .sch-hit { fill: rgba(37, 99, 235, .08); stroke: #2563eb; stroke-width: 1; stroke-dasharray: 4 3; }
 #sch-svg .sch-wire, #sch-svg .sch-rat { cursor: pointer; }
+#sch-svg.wiring, #sch-svg.wiring * { cursor: crosshair; }
+#sch-svg.on-pin, #sch-svg.on-pin * { cursor: pointer; }
 #sch-wrap .sch-tools { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 4px; }
 #sch-wrap .sch-tools button { padding: 4px 9px; font-size: 12px; border-radius: 6px; border: 1px solid #c9ced6; background: #fff; color: #1d2330; cursor: pointer; }
 #sch-wrap .sch-tools button:hover { background: #eef2f7; }
