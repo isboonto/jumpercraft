@@ -449,6 +449,11 @@
       }
       return { kind: el.classList.contains('sch-gnd') ? 'gnd' : 'part', id: el.dataset.id, x, y };
     },
+    // the pointer to show: a finger where a click starts or ends a wire, a cross while one is drawn
+    pointer(h) {
+      if (this.mode) return h.kind === 'pin' || h.kind === 'wire' || (h.kind === 'gnd' && this.mode.pts) ? 'on-pin' : 'wiring';
+      return !this.app.locked() && (h.kind === 'pin' || (h.kind === 'wire' && h.vertex)) ? 'on-pin' : '';
+    },
     bind() {
       const svg = this.svg, app = this.app;
       let drag = null;
@@ -547,8 +552,10 @@
           if (dx !== drag.dx || dy !== drag.dy) { this.moveTo(drag, dx, dy); this.render(); }
           return;
         }
+        const h = this.hit(e), look = this.pointer(h);
+        svg.classList.toggle('on-pin', look === 'on-pin');
+        svg.classList.toggle('wiring', look === 'wiring');
         if (this.mode && this.mode.kind === 'wire') {
-          const h = this.hit(e);
           this.mode.end = h.kind === 'pin' || h.kind === 'wire' || h.kind === 'gnd';
           this.mode.cursor = h.kind === 'pin' || h.kind === 'wire' ? [h.x, h.y] : this.toWorld(e).map(snap);
           this.drawRubber();

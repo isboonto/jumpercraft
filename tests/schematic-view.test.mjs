@@ -290,3 +290,18 @@ for (const name of ['UNO R3 · Traffic light', 'Running light']) {
     }
   });
 }
+
+test('the pointer is a finger where a click starts or ends a wire', () => {
+  const { r } = circuit();
+  const vertex = { kind: 'wire', vertex: true }, middle = { kind: 'wire', vertex: false }, onPin = { kind: 'pin' }, body = { kind: 'part', id: r.id };
+  assert.deepEqual([onPin, vertex, middle, body, { kind: 'none' }].map((h) => S.pointer(h)), ['on-pin', 'on-pin', '', '', '']);
+  // while a wire is drawn, a wire or a ground symbol ends it too
+  S.startWire(pin(r, '1'));
+  assert.deepEqual([onPin, middle, { kind: 'gnd' }, body, { kind: 'none' }].map((h) => S.pointer(h)), ['on-pin', 'on-pin', 'on-pin', 'wiring', 'wiring']);
+  S.cancel();
+  // while running nothing can be wired
+  app.startSim();
+  assert.equal(S.pointer(onPin), '');
+  app.stopSim();
+  assert.equal(S.pointer(onPin), 'on-pin');
+});
