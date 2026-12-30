@@ -90,7 +90,7 @@
           <tr><th>Boards</th><td>All</td><td>UNO R3, Nano, Mega 2560</td></tr>
           <tr><th>Debugger</th><td>Yes: breakpoints, stepping, variables</td><td>No</td></tr>
           <tr><th>Error messages</th><td>Written for beginners, with hints</td><td>From the Arduino compiler (with a .hex file: none)</td></tr>
-          <tr><th>C++ and libraries</th><td>The common Arduino functions and the libraries in <b>Arduino functions</b>; no classes, pointers or templates of your own</td><td>Any sketch and library that compiles for the board. <i>Compile</i> has Servo, Stepper, LiquidCrystal_I2C, Wire, SPI, EEPROM and SoftwareSerial; for others, make a .hex file in the Arduino IDE</td></tr>
+          <tr><th>C++ and libraries</th><td>The common Arduino functions and the libraries in <b>Arduino functions</b>; no classes or templates of your own, and only simple pointers</td><td>Any sketch and library that compiles for the board. <i>Compile</i> has Servo, Stepper, LiquidCrystal_I2C, Wire, SPI, EEPROM and SoftwareSerial; for others, make a .hex file in the Arduino IDE</td></tr>
           <tr><th>Numbers</th><td>As on the board: on an UNO R3, <code>int</code> overflows at 32767</td><td>As on the chip</td></tr>
           <tr><th>Timing</th><td>Real time, to the millisecond</td><td>Exact to the clock cycle inside the chip (a slow computer runs it in slow motion)</td></tr>
           <tr><th>Parts</th><td>All</td><td>All except the LCD with 16 pins (use the I2C one), NeoPixels, the Nextion display, Modulino modules, ultrasonic sensors, DHT11 / DHT22, DS18B20 and the IR receiver</td></tr>
@@ -302,7 +302,7 @@
         <tr><td>Standard headers</td><td><code>math.h</code>, <code>stdlib.h</code>, <code>string.h</code> (<code>strcpy</code>, <code>strcmp</code>, <code>strtok</code>, <code>strstr</code>, <code>sscanf</code>, <code>strtol</code>, <code>memset</code>, <code>memcpy</code>, <code>memcmp</code> …), <code>stdint.h</code> … (accepted, nothing extra needed)</td></tr>
       </table>
       <h3>Not simulated</h3>
-      <p>User-defined <code>class</code>/<code>struct</code>, pointers, templates, and libraries not listed above (for example Wire/I²C by hand, SPI, HTTP clients, Bluetooth; Wi-Fi only as the ESP32 web server above). On the UNO Q only the microcontroller side runs; the Linux/Python side is not simulated.</p>`,
+      <p>User-defined <code>class</code>/<code>struct</code>, templates, pointers other than simple ones (<code>int *p = &amp;x</code>, <code>data + 2</code> and <code>*text++</code> work), and libraries not listed above (for example Wire/I²C by hand, SPI, HTTP clients, Bluetooth; Wi-Fi only as the ESP32 web server above). On the UNO Q only the microcontroller side runs; the Linux/Python side is not simulated.</p>`,
 
     trouble: () => `
       <h2>Troubleshooting</h2>

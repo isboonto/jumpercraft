@@ -318,3 +318,15 @@ test('tapping Space fits the drawing of the tab that is open', () => {
   assert.deepEqual(S.view, fitted);
   assert.deepEqual(app.editor.view, bb, 'the breadboard stays as it was');
 });
+
+test('Duplicate in the schematic keeps the shape of the breadboard wires', () => {
+  start({ parts: [], wires: [], code: '' });
+  const a = add('resistor'), b = add('led');
+  app.cmd('view:bb');
+  P().wires.push({ id: 'w1', a: { part: a.id, pin: '2' }, b: { part: b.id, pin: 'A' }, pts: [[a.x + 60, a.y + 90], [b.x, b.y + 90]], color: '#c00' });
+  app.changed(); app.cmd('view:sch');
+  app.selection = new Set([a.id, b.id]);
+  app.cmd('duplicate');
+  const c = P().parts[2], w = P().wires.find((o) => o.a.part === c.id);
+  assert.deepEqual(w.pts, [[a.x + 60, a.y + 90], [b.x, b.y + 90]].map(([x, y]) => [x + c.x - a.x, y + c.y - a.y]));
+});

@@ -660,7 +660,7 @@
       this.mutate(() => {
         for (const c of copies) { c.name = this.nextName(PARTS[c.type].prefix); this.project.parts.push(c); }
         for (const w of this.project.wires.slice()) {
-          if (map[w.a.part] && map[w.b.part]) this.project.wires.push({ id: WB.uid('w'), a: { part: map[w.a.part], pin: w.a.pin }, b: { part: map[w.b.part], pin: w.b.pin }, pts: (w.pts || []).map(([x, y]) => [x + off, y + off]), color: w.color });
+          if (map[w.a.part] && map[w.b.part]) this.project.wires.push({ id: WB.uid('w'), a: { part: map[w.a.part], pin: w.a.pin }, b: { part: map[w.b.part], pin: w.b.pin }, pts: (w.pts || []).map(([x, y]) => [x + dx, y + dy]), color: w.color });
         }
         if (inSch) WB.SchView.placeCopies(copies, sch, 1, true);
         this.selection = new Set(copies.map((c) => c.id));

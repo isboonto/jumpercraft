@@ -431,10 +431,12 @@
 
   const INT_TYPES = new Set(['short', 'int', 'long', 'byte', 'word', 'size_t', 'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'uint32_t', 'int32_t', 'uint64_t', 'int64_t', 'unsigned', 'signed']);
 
-  function convertDeclarators(body, type, vars, kind, full, ptr) {
+  function convertDeclarators(body, type, vars, kind, full, firstPtr) {
     const isClass = CLASSES.includes(type);
     const isInt = !!kind;
-    return splitTop(body, ',').map((raw) => {
+    return splitTop(body, ',').map((raw, nth) => {
+      const star = /^\s*\*[\s*]*/.exec(raw), ptr = nth ? !!star : firstPtr; // int *a, b, *c;  (b is an int)
+      if (star) raw = raw.slice(star[0].length);
       const m = raw.match(/^\s*([A-Za-z_]\w*)\s*((?:\[[^\]]*\]\s*)*)(?:\(([\s\S]*)\))?\s*(?:=\s*([\s\S]*))?$/);
       if (!m) return raw.trim();
       const name = m[1], dimsRaw = m[2], ctor = m[3], init = m[4];
@@ -444,9 +446,9 @@
       const dims = [...dimsRaw.matchAll(/\[([^\]]*)\]/g)].map((x) => x[1].trim() || '0');
       noteVar(name, typeDesc((full || type).split(' '), dims.length, ptr));
       if (type === 'String') STRINGS.add(name);
-      if (type === 'char' && !isInt && !dims.length) CHARS.add(name);
+      if (type === 'char' && !isInt && !dims.length && !ptr) CHARS.add(name);
       if (vars && !dims.length) {
-        if (isInt) vars.ints.set(name, vars.ints.has(name) && vars.ints.get(name) !== kind ? 'mixed' : kind);
+        if (isInt && !ptr) vars.ints.set(name, vars.ints.has(name) && vars.ints.get(name) !== kind ? 'mixed' : kind);
         else vars.others.add(name);
       }
       let val;
@@ -455,7 +457,7 @@
         if (v.startsWith('{')) v = v.replace(/\{/g, '[').replace(/\}/g, ']');
         const isLit = /^\d+$/.test(v);
         val = dims.length && (v.startsWith('[') || (type === 'char' && isLit)) ? `__arr([${dims.join(',')}], ${v}${type === 'char' && !ptr ? ', 1' : isInt && !ptr ? ', 0, ' + KCODE[kind] : ''})`
-          : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})`
+          : ptr ? v : isInt && !dims.length ? wrapInt(kind, v) : type === 'char' && !dims.length ? `__chr(${v})`
           : type === 'String' && !dims.length && !isLit ? `String(${v})` : v;
       } else if (ctor !== undefined) val = isClass ? `new ${type}(${ctor})` : `(${ctor})`;
       else if (dims.length) { if (/^\[\s*\]/.test(dimsRaw)) NOSIZE.add(name); val = `__arr([${dims.join(',')}], null${type === 'char' && !ptr ? ', 1' : ''})`; }
@@ -533,7 +535,7 @@
             code = code.slice(0, end + 1) + code.slice(end + 1, z).replace(new RegExp('(?<![\\w.$])' + nm + '(?![\\w$])', 'g'), nn) + code.slice(z);
           }
         }
-        const [type, kind, full, ptr] = tag.slice(3).split('#');
+        const [type, kind, full, ptr, amp] = tag.slice(3).split('#');
         let j = end + 1, d = 0;
         for (; j < code.length; j++) {
           const c = code[j];
@@ -547,8 +549,20 @@
         let decl;
         const colon = splitTop(body, ':');
         if (code[j] === ')' && colon.length === 2) {
-          decl = 'let \u0004' + typeDesc((full || type).split(' ')) + '\u0004' + colon[0].trim() + ' of ' + colon[1].trim(); // range-based for
-          DECLARED.add(colon[0].trim()); TYPES[colon[0].trim()] = full || type; noteVar(colon[0].trim(), typeDesc((full || type).split(' ')));
+          const nm = colon[0].trim(), list = colon[1].trim(), end = amp ? stmtEnd(code, j + 1) : 0;
+          let desc = typeDesc((full || type).split(' '));
+          // for (int &x : list) x = 0;  x is the element itself: a pointer to it, with x[0] in the loop
+          const el = type !== 'auto' ? desc : ((/^A1:(\w+)$/.exec([...(VARS.get(list) || [])].join()) || [])[1] || 'other');
+          const uses = new RegExp('(?<![\\w.$])' + nm + '(?![\\w$])', 'g');
+          const writes = new RegExp('(?<![\\w.$])' + nm + '\\s*(?:=(?!=)|[-+*/%&|^]=|<<=|>>=|\\+\\+|--|\\.\\s*(?:toUpperCase|toLowerCase|trim|replace|remove|setCharAt|concat)\\b)|(?:\\+\\+|--)\\s*' + nm + '(?![\\w$])');
+          const byRef = amp && el !== 'other' && writes.test(code.slice(j + 1, end));
+          if (byRef) {
+            code = code.slice(0, j + 1) + code.slice(j + 1, end).replace(uses, nm + '[0]') + code.slice(end);
+            if (el === 'str') STRINGS.add(nm);
+            desc = el === 'str' ? 'A1:str' : 'P:' + el;
+          }
+          decl = 'let \u0004' + desc + '\u0004' + nm + ' of ' + (byRef ? `__refs(${list})` : list); // range-based for
+          DECLARED.add(nm); TYPES[nm] = full || type; noteVar(nm, desc);
         } else decl = (tag[0] === 'C' ? 'const' : 'let') + ' ' + convertDeclarators(body, type, vars, kind, full, ptr);
         const pad = '\n'.repeat(Math.max(0, countNL(body) - countNL(decl)));
         if (isStatic && depth > 0) {
@@ -569,6 +583,18 @@
     }
   }
 
+  // the end of the statement that starts at k (of a loop: { … }, or up to its ;)
+  function stmtEnd(s, k) {
+    let d = 0;
+    for (; k < s.length; k++) {
+      const c = s[k];
+      if ('([{'.includes(c)) d++;
+      else if (')]}'.includes(c)) { d--; if (d < 0) return k; }
+      if (d === 0 && (c === ';' || c === '}') && !/^\s*else\b/.test(s.slice(k + 1, k + 40))) return k + 1;
+    }
+    return k;
+  }
+
   function matchClose(s, k) {
     let d = 0;
     for (; k < s.length; k++) {
@@ -584,6 +610,7 @@
     let out = '', last = 0, m;
     while ((m = re.exec(code))) {
       out += code.slice(last, m.index);
+      if (/\w$/.test(out)) out += ' '; // return(int)x
       let j = re.lastIndex;
       while (/\s/.test(code[j])) j++;
       const t = m[1];
@@ -596,9 +623,9 @@
         while (code[k] === '(' || code[k] === '[') k = matchClose(code, k);
       }
       const kind = intKind(m[0].replace(/[()*]/g, ' ').split(/\s+/));
-      if (kind && kind !== 'bool') { out += wrapInt(kind, code.slice(j, k)); last = k; re.lastIndex = k; continue; } // (int)x, (unsigned long)y: wraps to the type
+      if (kind && kind !== 'bool') { out += wrapInt(kind, convertCasts(code.slice(j, k))); last = k; re.lastIndex = k; continue; } // (int)x, (unsigned long)y: wraps to the type
       const fn = /^(float|double)$/.test(t) ? 'float' : t === 'char' ? 'char' : 'bool';
-      out += fn + '(' + code.slice(j, k) + ')';
+      out += fn + '(' + convertCasts(code.slice(j, k)) + ')';
       last = k;
       re.lastIndex = k;
     }
@@ -812,6 +839,8 @@
     for (const t of types) {
       code = code.replace(new RegExp('(?<![\\w.$])(?:enum\\s+)?' + t + '(?=\\s*[&*]?\\s+[A-Za-z_]|\\s*[&*]\\s*[A-Za-z_])', 'g'), 'int');
       code = code.replace(new RegExp('(?<![\\w.$])' + t + '\\s*::\\s*', 'g'), t + '.');
+      // State(x) and (State)x make a value of the enum from a number
+      code = code.replace(new RegExp('\\(\\s*(?:enum\\s+)?' + t + '\\s*\\)(?=\\s*[\\w(])', 'g'), '(int)').replace(new RegExp('(?<![\\w.$])' + t + '(?=\\s*\\()', 'g'), 'int');
     }
     return code;
   }
@@ -1022,6 +1051,8 @@
     // FreeRTOS (ESP32): xTaskCreate(…, &handle) stores the new task in the handle
     code = code.replace(/\b(?:TaskHandle_t|SemaphoreHandle_t|QueueHandle_t)\b(?=\s+[A-Za-z_])/g, 'auto').replace(/\b(?:TickType_t|BaseType_t|UBaseType_t)\b/g, (t) => (t === 'BaseType_t' ? 'int' : 'uint32_t'));
 
+    // static_cast<int>(x) is (int)(x)
+    code = code.replace(/\b(?:static|reinterpret|const)_cast\s*<([^<>;(){}]*)>\s*(?=\()/g, '($1)');
     code = convertEnums(code);
     code = code.replace(/\bPROGMEM\b/g, ''); // before the declarations: const char page[] PROGMEM = "…";
     // ESP32 attributes that only place code or data in memory: void IRAM_ATTR isr() { … }
@@ -1152,13 +1183,15 @@
 
     // Variable declarations -> marked, then converted
     const declRe = new RegExp('(^|[;{}(\\n:])([ \\t]*)((?:(?:const|static|volatile|unsigned|signed|constexpr)\\s+)*)' + VTYPE + MORE + '(\\s*[*&]+\\s*|\\s+)(?=[A-Za-z_])(?!(?:long|int|char|short|double)\\b)', 'g');
-    code = code.replace(declRe, (m, pre, ind, quals, type, sep) => {
+    code = code.replace(declRe, (m, pre, ind, quals, type, sep, off) => {
       const isPtr = sep.includes('*');
+      const ref = pre !== '(' && sep.includes('&') && /^([A-Za-z_]\w*)\s*=/.exec(code.slice(off + m.length));
+      if (ref) dupErrs.push(new CompileError(countNL(code.slice(0, off + pre.length)) + 1, `the reference '${ref[1]}' is not supported in the Quick simulation`, `Use the variable itself, or a pointer:  int *p = &x;  (int &x as a parameter of a function works.)`));
       const isConst = /\bconst\b|\bconstexpr\b/.test(quals) && !isPtr; // const char *p: p itself can change
       const isStatic = /\bstatic\b/.test(quals);
       const words = m.slice(pre.length + ind.length, m.length - sep.length).split(/\s+/).filter(Boolean);
       const kind = intKind(words);
-      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '#' + (isPtr ? '1' : '') + '\u0001';
+      return pre + ind + '\u0001' + (isConst ? 'C' : 'L') + (isStatic ? 'S' : '_') + ':' + (type === 'char' && kind ? 'int' : type) + '#' + kind + '#' + words.filter((x) => !/^(static|const|constexpr|volatile)$/.test(x)).join(' ').replace(/[*&]/g, '').trim() + '#' + (isPtr ? '1' : '') + (sep.includes('&') ? '#&' : '') + '\u0001';
     });
     const pd = processDecls(code);
     // static locals live outside their function; at the end, where every #define and global they use exists
@@ -1167,7 +1200,13 @@
 
     code = code.replace(/(?<=[;{}]\s*)\(\s*void\s*\)(?=\s*[A-Za-z_])/g, ''); // (void)x; only says that x isn't used
     // C-style casts: (int)x, (float)(a+b), (unsigned long)y
+    // (byte *)&x of a longer number: its bytes in memory, which the simulation doesn't have
+    for (const m of code.matchAll(/\(\s*(?:const\s+)?(byte|uint8_t|int8_t|char|unsigned\s+char)\s*\*\s*\)\s*&\s*([A-Za-z_]\w*)(?!\s*[\w.[(])/g)) {
+      const t = VARS.get(m[2]);
+      if (t && [...t].every((d) => /^(u16|s16|uint|int|u32|s32|i64|float|double)$/.test(d))) dupErrs.push(new CompileError(countNL(code.slice(0, m.index)) + 1, `reading the bytes of '${m[2]}' with a pointer is not supported in the Quick simulation`, `Use highByte(${m[2]}), lowByte(${m[2]}) or (${m[2]} >> 8) & 0xFF, or run the sketch in Real ATmega mode.`));
+    }
     code = code.replace(new RegExp('\\(\\s*' + QUAL + TYPE_ALT + MORE + '\\s*\\*+\\s*\\)(?=\\s*[\\w(&\\u0003])', 'g'), ''); // pointer casts: (void *)x
+    code = code.replace(/(?<![\w.$][ \t]*|[*&>])\b(u?int(?:8|16|32|64)_t)(?=[ \t]*\()/g, '($1)').replace(/\breturn[ \t]+(u?int(?:8|16|32|64)_t)(?=[ \t]*\()/g, 'return ($1)'); // uint8_t(x)
     code = convertCasts(code);
     // C's types in expressions: overflow, unsigned, int division, sizeof, overloaded functions
     const warnings = [], typeErrs = [];

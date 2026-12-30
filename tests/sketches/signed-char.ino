@@ -1,0 +1,4 @@
+char dir = -1; signed char sd = -2; char tab[] = {-1, 0, 1}; unsigned char uc = 200;
+int f(char c) { return c; }
+void setup() { Serial.begin(9600); int p = 10; p += dir; Serial.println(p); p = p + dir * 3; Serial.println(p); Serial.println((int)dir); dir = -dir; Serial.println((int)dir); p += sd; Serial.println(p); p += tab[0]; Serial.println(p); Serial.println(tab[0] + tab[2]); if (tab[0] < 0) Serial.println("neg"); dir = -5; if (dir < 0) Serial.println("neg2"); if (dir == -5) Serial.println("m5"); char c = 200; Serial.println((int)c); int q = c; Serial.println(q); byte b = c; Serial.println(b); Serial.println(uc + 0); Serial.println(c, DEC); Serial.println(f(-3)); c = 127; c++; Serial.println((int)c); Serial.println(abs(dir)); for (char i = 3; i >= 0; i--) Serial.print((int)i); Serial.println(); for (char i = -2; i < 2; i++) Serial.print((int)i); Serial.println(); Serial.println("#END"); }
+void loop() {}
