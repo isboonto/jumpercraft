@@ -290,6 +290,10 @@
     const N = (t, k, x) => ({ t, k: k || null, ...x });
     const cc = (n) => (n.k && n.k.ch ? N(around('__cc(', n.t, ')'), I(INT, false, n.k.lo, n.k.hi)) : n);
     const isInt = (n) => !!(n.k && n.k.i);
+    // a pointer: text (char *), or an array parameter / int *p
+    const isPtr = (k) => !!(k && (k.c || (k.arr && k.n === 1 && k.ptr)));
+    // s[i] = c of a String s: JavaScript's strings can't change, so s gets a new one
+    const charInto = (n, v) => `${lead(n.t)}${n.sc.base.trim()} = __s_setCharAt(${n.sc.base.trim()}, ${n.sc.ix.trim()}, ${v})`;
     // the value as type K: only marked when it can be outside K's range
     const wrap = (t, K, lo, hi, p) => {
       const c = wcode(K);
@@ -316,7 +320,7 @@
       if (/^(true|false)$/.test(name)) return BOOL;
       if (/^(HIGH|LOW)$/.test(name)) return I(INT, false, 0, 1);
       if (/^(A\d+|LED_BUILTIN|SDA|SCL|INPUT|OUTPUT|INPUT_PULLUP|INPUT_PULLDOWN|RISING|FALLING|CHANGE)$/.test(name)) return I(INT, false, 0, 255);
-      if (/^(PI|HALF_PI|TWO_PI|DEG_TO_RAD|RAD_TO_DEG|EULER)$/.test(name)) return FLOAT;
+      if (/^(PI|HALF_PI|TWO_PI|DEG_TO_RAD|RAD_TO_DEG|EULER|NAN|INFINITY)$/.test(name)) return FLOAT;
       if (/^B[01]{1,8}$/.test(name)) { const v = parseInt(name.slice(1), 2); return I(INT, false, v, v); }
       return null;
     }
@@ -341,9 +345,9 @@
         case 'strtoul': case 'millis': case 'micros': case 'pulseIn': case 'pulseInLong': case 'bit': case 'analogReadMilliVolts': return I(32, 1);
         case 'analogRead': return I(INT, false, 0, env.avr ? 1023 : 65535);
         case 'digitalRead': case 'bitRead': return I(INT, false, 0, 1);
-        case 'map': case 'random': case 'strtol': case 'atol': case 'long': case '__i': return I(32);
+        case 'lround': case 'map': case 'random': case 'strtol': case 'atol': case 'long': case '__i': return I(32);
         case 'round': return env.avr ? I(32) : FLOAT;
-        case 'int': case 'atoi': case 'memcmp': case 'sscanf': case 'strcmp': case 'strncmp': case 'strcasecmp': case 'toupper': case 'tolower': case '__cc': case '__div': return I(INT);
+        case 'int': case 'atoi': case 'memcmp': case 'sscanf': case 'strcmp': case 'strncmp': case 'strcasecmp': case 'toupper': case 'tolower': case '__cc': case '__cu': case '__div': return I(INT);
         case 'strlen': return I(INT, true, 0, 32767);
         case 'lowByte': case 'highByte': case 'byte': return I(8, 1);
         case 'word': case 'makeWord': return I(16, 1);
@@ -431,7 +435,7 @@
       } else if (t === '(' || t === '[') {
         const parts = group(t === '(' ? ')' : ']');
         const one = t === '(' && parts.length === 1 && parts[0].single ? parts[0] : null;
-        n = N(w + t + parts.map((x) => x.t).join(',') + (t === '(' ? ')' : ']'), one && one.k, { elem: undefined, at: one && one.at, inner1: one && (one.id || one.elem) });
+        n = N(w + t + parts.map((x) => x.t).join(',') + (t === '(' ? ')' : ']'), one && one.k, { elem: one && one.elem && one.star ? one.elem : undefined, at: one && one.at, inner1: one && (one.id || one.elem) });
       } else if (t === '{') { // the {} of an enum class
         n = N(w + '{' + group('}').map((x) => x.t).join(',') + '}');
       } else if (/^[A-Za-z_$]/.test(t)) {
@@ -465,12 +469,16 @@
           i++;
           const parts = group(']'), ix = parts.map((x) => x.t).join(',');
           const a = n.k;
-          let k = null, elem = null;
+          let k = null, elem = null, sc = null;
           if (a && a.arr) {
             if (a.n > 1) k = { arr: a.arr, n: a.n - 1, kind: a.kind };
             else { k = a.arr.unknown ? null : a.arr; if (k) elem = { base: n.t, ix, kind: a.kind }; }
-          } else if (a && (a.s || a.c)) k = CHAR;
-          n = N(n.t + q.w + '[' + ix + ']', k && k.ch ? { ...k, el: 1 } : k, { elem });
+          } else if (a && (a.s || a.c)) {
+            k = CHAR;
+            if (a.c) elem = { base: n.t, ix, kind: 'char' };
+            else if (n.id || n.elem) sc = { base: n.t, ix, name: n.id || n.elem.base.trim().replace(/\[[\s\S]*$/, '') };
+          }
+          n = N(n.t + q.w + '[' + ix + ']', k && k.ch ? { ...k, el: 1 } : k, { elem, sc });
         } else if ((q.t === '.' || q.t === '->' || q.t === '::') && toks[i + 1]) {
           const nm = toks[i + 1], isCall = (toks[i + 2] || {}).t === '(';
           i += 2;
@@ -514,12 +522,14 @@
             const r = Object.prototype.hasOwnProperty.call(METHOD, nm.t) ? METHOD[nm.t] : '';
             k = r === 'len' ? I(INT, true, 0, 32767) : r === 'f' ? FLOAT : r === 's' ? STR : r === 'c' ? TEXT : r ? kindT(r) : null;
             // the byte that was read, as a number (-1: nothing there)
-            if (/^(read|peek)$/.test(nm.t) && !(n.k && n.k.s) && !parts.some((x) => x.t.trim()) && n.id && (reader(n.id))) { text = around('__cc(', text, ')'); k = I(INT, false, -1, 255); }
+            if (/^(read|peek)$/.test(nm.t) && !(n.k && n.k.s) && !parts.some((x) => x.t.trim()) && n.id && (reader(n.id))) { text = around('__cu(', text, ')'); k = I(INT, false, -1, 255); }
           }
           n = N(text, k);
         } else if ((q.t === '++' || q.t === '--') && !/\n/.test(q.w)) {
           i++;
-          if (n.elem) n = N(`${lead(n.elem.base)}__ix(${n.elem.base.trim()}, ${n.elem.ix.trim()}, ${q.t === '++' ? 1 : -1}, ${env.kcode(n.elem.kind)}, 1)`, n.k);
+          if (n.sc) n = N(around('(', charInto(n, `__cc(${n.t.trim()}) ${q.t[0]} 1`), ')'), CHAR);
+          else if (n.id && isPtr(n.k)) n = N(`${lead(n.t)}__old(${n.id}, ${n.id} = __tp(${n.id}, ${q.t === '++' ? 1 : -1}))`, n.k);
+          else if (n.elem) n = N(`${lead(n.elem.base)}__ix(${n.elem.base.trim()}, ${n.elem.ix.trim()}, ${q.t === '++' ? 1 : -1}, ${env.kcode(n.elem.kind)}, 1)`, n.k);
           else n = N(n.t + q.w + q.t, n.k);
         } else if (q.t === '(') { // a call of something that isn't a plain name
           i++;
@@ -576,6 +586,8 @@
         if (args.length < lo || args.length > hi) error(tk.p, `too ${args.length < lo ? 'few' : 'many'} arguments to function '${name}'`, `${name}() needs ${lo === hi ? lo : lo + ' to ' + hi} argument${hi === 1 ? '' : 's'}, but gets ${args.length}.${name === 'digitalWrite' && args.length === 1 ? ' Write digitalWrite(pin, HIGH) or digitalWrite(pin, LOW).' : name === 'pinMode' && args.length === 1 ? ' Write pinMode(pin, OUTPUT), INPUT or INPUT_PULLUP.' : ''}`);
         else args.forEach((x, j) => { if (!x.single) return; parts[j] = intoNumber(x, /^(sqrt|pow)$/.test(name) ? 'double' : 'int', tk.p); if (parts[j] !== x && j === 0 && /^(pinMode|digital|analog|tone|noTone|pulseIn)/.test(name)) parts[j] = N(lead(x.t) + '0', I(INT, false, 0, 0)); }); // a pin number is one byte: 256 is 0
       }
+      // abs(c), map(c, …) of a char calculate with its number (min('a', c) stays a char)
+      if (!own && !env.fns.has(name) && (Object.prototype.hasOwnProperty.call(ARGS, name) || FLOAT_FN.has(name)) && !(/^(min|max|constrain)$/.test(name) && args.every((x) => x.k && x.k.ch))) args.forEach((x, j) => { if (x.single && x.k && x.k.ch && parts[j] === x) parts[j] = { ...cc(x), single: true }; });
       if (env.overloads.has(name)) {
         const f = pickOverload(env.overloads.get(name), args);
         return N(text(f.js), kindT(f.ret));
@@ -611,12 +623,25 @@
       let n = unary();
       const pre = tk.w + tk.t;
       if (tk.t === '++' || tk.t === '--') {
+        if (n.sc) return N(around('(', charInto({ ...n, t: tk.w + n.t.trim() }, `__cc(${n.t.trim()}) ${tk.t[0]} 1`), ')'), CHAR);
+        if (n.id && isPtr(n.k)) return N(`${tk.w}(${n.id} = __tp(${n.id}, ${tk.t === '++' ? 1 : -1}))`, n.k);
         if (n.elem) return N(`${tk.w}__ix(${n.elem.base.trim()}, ${n.elem.ix.trim()}, ${tk.t === '++' ? 1 : -1}, ${env.kcode(n.elem.kind)}, 0)`, n.k);
         return N(pre + n.t, n.k);
       }
       // *a of an array is its first element, *(a + i) is a[i]
-      if (tk.t === '*' && n.id && n.k && n.k.arr && n.k.n === 1) return N(`${tk.w}${n.t.trim()}[0]`, n.k.arr.unknown ? null : n.k.arr.ch ? { ...n.k.arr, el: 1 } : n.k.arr, { elem: n.k.arr.unknown ? null : { base: tk.w + n.t.trim(), ix: '0', kind: n.k.kind } });
-      if (tk.t === '*' && n.at) return { ...n.at, t: tk.w + n.at.t.trim(), elem: n.at.elem && { ...n.at.elem, base: tk.w + n.at.elem.base.trim() } };
+      if (tk.t === '*' && n.id && n.k && n.k.arr && n.k.n === 1) return N(`${tk.w}${n.t.trim()}[0]`, n.k.arr.unknown ? null : n.k.arr.ch ? { ...n.k.arr, el: 1 } : n.k.arr, { star: 1, elem: n.k.arr.unknown ? null : { base: tk.w + n.t.trim(), ix: '0', kind: n.k.kind } });
+      if (tk.t === '*' && n.at) return { ...n.at, t: tk.w + n.at.t.trim(), star: 1, elem: n.at.elem && { ...n.at.elem, base: tk.w + n.at.elem.base.trim() } };
+      // *p++, *text
+      if (tk.t === '*' && isPtr(n.k) && !(n.k.arr && n.k.arr.unknown)) { const b = tk.w + n.t.trim(), k = n.k.c ? CHAR : n.k.arr; return N(b + '[0]', k.ch ? { ...k, el: 1 } : k, { star: 1, elem: { base: b, ix: '0', kind: n.k.c ? 'char' : n.k.kind } }); }
+      // &a[i]: the array from there on;  &x: a place that holds the number x
+      if (tk.t === '&' && n.k && (n.k.i || n.k.f)) {
+        const own = n.id && !n.decl && (scoped(n.id) || (env.vars.has(n.id) && env.vars.get(n.id).size === 1 ? [...env.vars.get(n.id)][0] : ''));
+        const kind = n.elem ? n.elem.kind : own, k = kindT(kind);
+        if (k && (k.i || k.f)) {
+          const v = env.kcode(kind), x = n.t.trim();
+          return N(tk.w + (n.elem ? `__tp(${n.elem.base.trim()}, ${n.elem.ix.trim()})` : `__rp(() => ${x}, (__v) => { ${x} = ${v > 0 ? `__w(__v, ${v})` : kind === 'char' ? '__chr(__v)' : '__v'}; })`), k.ch ? TEXT : { arr: k, n: 1, ptr: true, kind }, { amp: n });
+        }
+      }
       if (tk.t === '*' || tk.t === '&') return N(pre + n.t, null, tk.t === '&' && (n.id || n.elem || n.inner1) ? { amp: n } : undefined);
       if (tk.t === '!') { n = cc(n); return N(pre + n.t, BOOL); }
       if (!n.k || !(n.k.i || n.k.f)) return N(pre + n.t, null);
@@ -646,10 +671,11 @@
         return (L.k && L.k.bl) && (R.k && R.k.bl) ? plain(BOOL) : N(around('!!(', L.t + sep + R.t, ')'), BOOL);
       }
       const cmp = PREC[op] === 6 || PREC[op] === 7;
+      if (PREC[op] === 7 && [L, R].every((n) => n.k && (n.k.c || n.k.arr)) && [L, R].some((n) => isPtr(n.k) && !n.lit)) return N(`${lead(L.t)}__td(${L.t.trim()}, ${R.t.trim()})${sep} 0`, BOOL); // p < end
       if (cmp) {
         if (isInt(L) && isInt(R)) {
           // characters are compared as text, except with a number or the end of a char array
-          if (L.k.ch !== R.k.ch || L.k.el || R.k.el || L.zero || R.zero) { L = cc(L); R = cc(R); }
+          if (L.k.ch !== R.k.ch || L.k.el || R.k.el || L.zero || R.zero || PREC[op] === 7) { L = cc(L); R = cc(R); }
           if (!L.k.ch) { const K = common(L.k, R.k); L = toU(L, K); R = toU(R, K); }
         } else if (L.k && R.k && ((L.k.ch && R.k.f) || (R.k.ch && L.k.f))) { L = cc(L); R = cc(R); }
         return plain(BOOL);
@@ -661,8 +687,15 @@
       // array + number: the place of an element (used by *(a + i) and pgm_read_byte(a + i))
       if (op === '+' && L.id && L.k && L.k.arr && L.k.n === 1 && isInt(R)) {
         const k = L.k.arr.unknown ? null : L.k.arr, base = L.t.trim(), ix = R.t.trim();
-        return N(L.t + sep + R.t, null, { at: N(`${base}[${ix}]`, k && k.ch ? { ...k, el: 1 } : k, { elem: k && { base, ix, kind: L.k.kind } }) });
+        return N(`${lead(L.t)}__tp(${base}, ${cc(R).t.trim()})`, { ...L.k, ptr: true }, { at: N(`${base}[${ix}]`, k && k.ch ? { ...k, el: 1 } : k, { elem: k && { base, ix, kind: L.k.kind } }) });
       }
+      // the same for text and other pointers: atoi(cmd + 3), p - 1
+      const ptr = (n) => isPtr(n.k) || !!(n.k && n.k.arr && n.k.n === 1);
+      if ((op === '+' || op === '-') && ptr(L) && isInt(R) && !R.k.ch) {
+        const base = L.t.trim(), ix = `${op === '-' ? '-' : ''}(${R.t.trim()})`, k = L.k.c ? CHAR : L.k.arr.unknown ? null : L.k.arr;
+        return N(`${lead(L.t)}__tp(${base}, ${ix})`, L.k.c ? TEXT : { ...L.k, ptr: true }, op === '+' ? { at: N(`${base}[${ix}]`, k && k.ch ? { ...k, el: 1 } : k, { elem: k && { base, ix, kind: L.k.c ? 'char' : L.k.kind } }) } : undefined);
+      }
+      if (op === '-' && ptr(L) && ptr(R)) return N(`${lead(L.t)}__td(${L.t.trim()}, ${R.t.trim()})`, I(INT));
       const num = (n) => n.k && (n.k.i || n.k.f);
       if (!num(L) || !num(R)) {
         return plain(((L.k && L.k.f) || (R.k && R.k.f)) && op !== '+' && PREC[op] >= 9 ? FLOAT : null);
@@ -737,12 +770,17 @@
         i++;
         let r = expr();
         noVoid(r, tk.p);
-        const base = n.id || (n.elem && n.elem.base.trim().replace(/\[[\s\S]*$/, ''));
+        const base = n.id || (n.sc && n.sc.name) || (n.elem && n.elem.base.trim().replace(/\[[\s\S]*$/, ''));
         if (base && isConst(base)) error(tk.p, n.id ? `assignment of read-only variable '${base}'` : `assignment of read-only location '${base}[…]'`, `${base} is const, so its value is fixed. Remove const if the sketch has to change it.`);
         else if (n.id && !scoped(n.id) && !env.vars.has(n.id) && env.fns.has(n.id)) error(tk.p, `assignment of function '${cname(env.fns.get(n.id)[0].ret)} ${n.id}()'`, `${n.id} is a function, so nothing can be stored in it. Use a variable with another name.`);
         else if (n.id && !scoped(n.id) && env.enums.has(n.id)) error(tk.p, 'lvalue required as left operand of assignment', `${n.id} is a constant of an enum, so it can't be changed.`);
         else if (n.id && n.k && n.k.arr && !n.k.ptr) error(tk.p, `incompatible types in assignment to the array '${n.id}'`, n.k.kind === 'char' ? `Text is copied into a char array with strcpy(${n.id}, …), or use a String.` : `Set one element: ${n.id}[0] = …;  (an array can't be changed as a whole).`);
         else if (n.k && n.k.f && r.k && !r.elem) intoNumber(r, 'float', tk.p);
+        if (n.sc) {
+          if (tk.t === '=') return N(charInto(n, intoNumber(r, 'char', tk.p).t.trim()), CHAR);
+          return N(charInto(n, `__cc(${n.t.trim()}) ${tk.t.slice(0, -1)} (${cc(r).t.trim()})`), CHAR);
+        }
+        if (n.id && isPtr(n.k) && (tk.t === '+=' || tk.t === '-=')) return N(`${n.t}${tk.w}= __tp(${n.id}, ${tk.t === '-=' ? '-' : ''}(${cc(r).t.trim()}))`, n.k);
         if (n.id && n.k && n.k.ch) r = r.inner ? oneChar(r, tk.p) : tk.t === '=' ? intoNumber(r, 'char', tk.p) : r;
         if (n.k && n.k.s && tk.t === '+=') r = joined(r);
         const e = n.elem;
@@ -870,7 +908,7 @@
             if (fn && env.fnRet.get(fn) === 'void') { if (r.k && !r.k.v) lenient(tk.p, "return-statement with a value, in function returning 'void'", `${fn}() is a void function, so it can't give a value back. Write its type instead of void, e.g.  int ${fn}() { … }`); } else noVoid(r, tk.p);
             const ret = fn && env.fnRet.has(fn) ? env.fnRet.get(fn) : null, kc = ret ? env.kcode(ret) : 0;
             if (kc > 0 || /^(float|double|char)$/.test(ret)) r = intoNumber(r, ret, tk.p);
-            if (kc > 0) r = N(around('__w(', r.wc && r.wc === norm(kc) ? r.raw : r.t, `, ${kc})`));
+            if (kc > 0) r = N(around('__w(', (lead(r.t) || ' ') + (r.wc && r.wc === norm(kc) ? r.raw : r.t).trimStart(), `, ${kc})`)); // (the space: return (int)x)
             else if (ret === 'char') r = N(around('__chr(', r.t, ')'));
             text += r.t;
           } else if (t === 'if' || t === 'while' || t === 'switch' || t === 'for') {

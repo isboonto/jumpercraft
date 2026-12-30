@@ -12,6 +12,7 @@ The tests start the real app (every script of `web/index.html`) with a small sta
 |---|---|
 | `sketches/*.ino` and `*.out` | The Quick simulation prints exactly what the real board prints |
 | `mistakes.txt` | Common mistakes are found before the sketch runs, on the right line |
+| `unsupported.test.mjs` | Valid C++ that the Quick simulation cannot do gives an error, never a wrong result |
 | `examples-1` … `examples-4` | Every built-in example runs for a second without an error or a warning |
 | `debugger.test.mjs` | Breakpoints, stepping, variables |
 | `power-supply.test.mjs` | The current limit of a power supply protects LEDs and bulbs |
