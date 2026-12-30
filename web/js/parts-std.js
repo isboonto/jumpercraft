@@ -18,7 +18,7 @@
     summary: () => '4 diodes, 2 A, 600 V',
     elements(c) {
       const P = c.n('+'), N = c.n('-'), a = c.n('~1'), b = c.n('~2');
-      return [[a, P], [b, P], [N, a], [N, b]].map(([A, K]) => ({ t: 'D', a: A, b: K, vf: 0.8, rs: 0.08 }));
+      return [[a, P], [b, P], [N, a], [N, b]].map(([A, K]) => ({ t: 'D', a: A, b: K, vf: 0.8, rs: 0.04, is: 7.03e-9, n: 1.808 }));
     },
     visualize(c) {
       const i = c.els.reduce((s, e) => s + Math.max(0, e.i), 0) / 2;

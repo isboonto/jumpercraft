@@ -743,7 +743,12 @@
     '{0}: the ultrasonic sensor needs 5 V on VCC and GND connected.': '{0}: เซนเซอร์อัลตราโซนิกต้องต่อ 5 V ที่ VCC และต่อ GND',
     '{0}: pulse SIG HIGH (OUTPUT) for about 5 µs, then switch the pin to INPUT and call pulseIn().': '{0}: ส่งพัลส์ HIGH ที่ SIG (OUTPUT) ประมาณ 5 µs แล้วเปลี่ยนขาเป็น INPUT และเรียก pulseIn()',
     '{0}: no trigger pulse seen on Trig. Pulse it HIGH for 10 µs before pulseIn().': '{0}: ไม่พบพัลส์ทริกเกอร์ที่ Trig ให้ส่ง HIGH นาน 10 µs ก่อนเรียก pulseIn()',
-    // the Schematic tab
+  };
+
+  // ------------------------------------------------------------ only in version 2
+  Object.assign(strings, {
+    'Data logger table (.csv)': 'ตารางจาก Data logger (.csv)',
+    'Truth table & Boolean expressions…': 'ตารางความจริงและนิพจน์บูลีน…',
     'Pictures in the parts list': 'รูปในรายการอุปกรณ์',
     'Devices': 'อุปกรณ์จริง',
     'Symbols': 'สัญลักษณ์',
@@ -752,6 +757,7 @@
     'Views of the same circuit': 'มุมมองของวงจรเดียวกัน',
     'Build the circuit with real parts on a breadboard': 'ต่อวงจรด้วยอุปกรณ์จริงบนเบรดบอร์ด',
     'Build the same circuit with schematic symbols': 'ต่อวงจรเดียวกันด้วยสัญลักษณ์วงจร',
+    'Lay out the same circuit as a printed circuit board': 'ออกแบบวงจรเดียวกันเป็นแผ่นวงจรพิมพ์',
     '✎ Wire': '✎ สายไฟ',
     '⏚ Ground': '⏚ กราวด์',
     '↻ Rotate': '↻ หมุน',
@@ -775,7 +781,35 @@
     'Still connected in the Schematic tab (dashed line). Delete the wire there to disconnect it.': 'ยังเชื่อมต่ออยู่ในแท็บผังวงจร (เส้นประ) ให้ลบสายในแท็บนั้นเพื่อตัดการเชื่อมต่อ',
     '{0} has no schematic symbol: it is on the Breadboard tab.': '{0t} ไม่มีสัญลักษณ์วงจร จึงอยู่ในแท็บเบรดบอร์ด',
     'Breadboard': 'เบรดบอร์ด',
-  };
+    'PCB': 'แผ่นวงจรพิมพ์ (PCB)',
+    'Current flow: moving dots show the current in the wires while the simulation runs (from + to −; faster = more current)': 'การไหลของกระแส: จุดเคลื่อนที่แสดงกระแสในสายระหว่างจำลอง (จาก + ไป −; ยิ่งเร็ว = กระแสยิ่งมาก)',
+    'Flow': 'กระแสไหล',
+    'Record the sound the circuit plays and save it as a WAV file': 'บันทึกเสียงที่วงจรเล่นเป็นไฟล์ WAV',
+    'Record the numbers the sketch prints as a table, and save them as CSV': 'บันทึกตัวเลขที่สเก็ตช์พิมพ์เป็นตาราง และบันทึกเป็น CSV',
+    '📋 Data logger': '📋 บันทึกข้อมูล (Data logger)',
+    'Logic': 'ลอจิก',
+    'Logic gates': 'ลอจิกเกต',
+    'Speaker (8 Ω)': 'ลำโพง 8 Ω (Speaker)',
+    'Sound sensor (microphone)': 'เซนเซอร์เสียง (Sound sensor, microphone)',
+    'Logic gate': 'ลอจิกเกต (Logic gate)',
+    'Logic input (switch)': 'อินพุตลอจิก สวิตช์ (Logic input)',
+    'Clock (square wave)': 'สัญญาณนาฬิกา คลื่นสี่เหลี่ยม (Clock)',
+    'Logic output (lamp)': 'เอาต์พุตลอจิก หลอดไฟ (Logic output)',
+    'Half adder': 'วงจรบวกครึ่ง (Half adder)',
+    'Full adder': 'วงจรบวกเต็ม (Full adder)',
+    'Multiplexer 4-to-1': 'มัลติเพล็กเซอร์ 4 เป็น 1 (Multiplexer 4-to-1)',
+    'D flip-flop': 'ดีฟลิปฟลอป (D flip-flop)',
+    'JK flip-flop': 'เจเคฟลิปฟลอป (JK flip-flop)',
+    'T flip-flop': 'ทีฟลิปฟลอป (T flip-flop)',
+    '4-bit counter': 'วงจรนับ 4 บิต (4-bit counter)',
+    'BCD to 7-segment decoder': 'ถอดรหัส BCD เป็น 7 ส่วน (BCD to 7-segment decoder)',
+    'Hex display (4 inputs)': 'จอเลขฐานสิบหก 4 อินพุต (Hex display)',
+    'Sound is not available here.': 'ใช้เสียงที่นี่ไม่ได้',
+    'Recording sound — press ⏺ again to stop and save it as a WAV file': 'กำลังบันทึกเสียง — กด ⏺ อีกครั้งเพื่อหยุดและบันทึกเป็นไฟล์ WAV',
+    'Nothing recorded.': 'ไม่มีเสียงที่บันทึกไว้',
+    'Nothing logged yet: print numbers from the sketch (Serial.println) and press Run.': 'ยังไม่มีข้อมูล: ให้สเก็ตช์พิมพ์ตัวเลข (Serial.println) แล้วกดรัน',
+    '{0}: {1} W is more than this small speaker takes (about 0.5–1 W).': '{0}: {1} W เกินกว่าที่ลำโพงเล็กนี้รับได้ (ประมาณ 0.5–1 W)',
+  });
 
   // ------------------------------------------------------------ help pages
   const k = (s) => s.split('+').map((x) => `<kbd>${x}</kbd>`).join('+');

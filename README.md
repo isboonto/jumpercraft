@@ -24,7 +24,7 @@ This needs Rust (rustup) and the Microsoft Edge WebView2 runtime, which comes wi
 
 Your work is autosaved. **Save** / **Open** keep projects as **JumperCraft project files (`.wbproj`)**, named after your project. In the desktop app these use native Windows file dialogs, and the installer registers `.wbproj` with Windows, so double-clicking a project file opens it in JumperCraft. Older `.json` projects still open.
 
-A `.wbproj` file is readable JSON with a header (`"format": "wirebench-project"`, `formatVersion`, the JumperCraft version that saved it, the save date, title and board), then one line per part and per wire, and the sketch — so projects work well in Git.
+A `.wbproj` file is readable JSON with a header (`"format": "wirebench-project"`, `formatVersion` (3 since 2.0, 2 in 1.x), the JumperCraft version that saved it, the save date, title and board), then one line per part and per wire, and the sketch — so projects work well in Git.
 
 ## Architecture
 
@@ -128,7 +128,7 @@ Your sketch is **translated from Arduino C++ into JavaScript** and runs in the b
 - Integer division truncates like C (`7 / 2` is 3, `millis() / 1000` gives whole seconds; `7.0 / 2` or a `float` operand gives 3.5), and values truncate and wrap to the size of their type, in calculations as well: `int` is 16-bit on the UNO R3, Nano and Mega (`300 * 200` overflows; write `300L * 200`) and 32-bit on the other boards, and unsigned numbers never go below 0. A constant calculation that overflows gives a warning.
 - Timing runs in real time with millisecond accuracy, not cycle accuracy.
 - On the UNO Q only the microcontroller (STM32) side runs. The Linux/Python side of App Lab isn't simulated, so `Bridge` calls are logged instead.
-- The Schematic tab (`web/js/schview.js`) edits the same circuit with symbols. `autoWire` draws its connections as jumper wires when the Breadboard tab opens (marked `sch` in the project file; they go when the connection is deleted in the schematic). A connection made only on the breadboard shows in the schematic as a dashed line until it is drawn there. No PCB view.
+- The Schematic tab (`web/js/schview.js`) edits the same circuit with symbols. `autoWire` draws its connections as jumper wires when the Breadboard tab opens (marked `sch` in the project file; they go when the connection is deleted in the schematic). A connection made only on the breadboard shows in the schematic as a dashed line until it is drawn there.
 
 **Real ATmega mode** (UNO R3, Nano, Mega 2560 — the menu above the sketch) runs the real compiled firmware instead, on an emulated ATmega328P or ATmega2560 ([avr8js](https://github.com/wokwi/avr8js) by Wokwi, MIT License), so any sketch and library that compiles for the board runs, with C integer behaviour and cycle-accurate timing inside the chip.
 
