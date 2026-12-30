@@ -1,7 +1,7 @@
 'use strict';
 // Help menu pages. Parts and boards are listed from the live part library so the help stays accurate.
 (function (WB) {
-  WB.VERSION = '1.8.3';
+  WB.VERSION = '1.8.4';
   const esc = (s) => WB.esc(s);
   const k = (s) => s.split('+').map((x) => `<kbd>${esc(x)}</kbd>`).join('+');
 
@@ -350,6 +350,7 @@
       </ul>
       <h3>What's new in 1.8</h3>
       <ul>
+        <li>1.8.4: fixes for the Quick simulation, checked against the real Arduino compiler. <b>Simple pointers</b> work: <code>swap(&amp;a, &amp;b)</code>, <code>sum(data + 2, 3)</code>, <code>while (*p) p++</code>; until now they gave wrong results without a message. <code>s[0] = 'X'</code> changes a String, <code>for (int &amp;x : list)</code> changes the list, and a <code>char</code> can be negative on the UNO R3, Nano and Mega. <code>return (int)x;</code>, a cast inside a cast, <code>uint8_t(x)</code>, <code>static_cast</code> and <code>State(x)</code> of an enum are accepted, and <code>NAN</code>, <code>INFINITY</code> and <code>lround</code> are known. In the Schematic tab, Duplicate keeps the shape of the breadboard wires.</li>
         <li>1.8.3: in the Schematic tab, tap <b>Space</b> to fit the drawing in view, or hold Space and drag to move it. The drawing also fits itself again when you open or close a side panel.</li>
         <li>1.8.2: in the Schematic tab, the mouse pointer turns into a finger when it is close to a pin, where a click starts or ends a wire. While you draw a wire it is a crosshair.</li>
         <li>1.8.1: an update from inside the app (<b>Help → Check for updates…</b>) leaves your shortcuts alone. A desktop shortcut that you deleted no longer comes back. The update to 1.8.1 itself can still add it one last time.</li>
